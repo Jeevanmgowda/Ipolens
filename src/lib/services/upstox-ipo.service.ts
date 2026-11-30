@@ -1,6 +1,6 @@
 import { IpoStatus, IssueType, UnifiedIPO } from '@/types/ipo';
 import { getRedisClient } from '@/lib/redis';
-import { getUpstoxMarketToken, getUpstoxUserToken } from '@/lib/upstox/token';
+import { getUpstoxMarketToken } from '@/lib/upstox/token';
 import { upstoxFetch } from '@/lib/upstox/client';
 import { isFalseOrDemoSymbol, isSameIpo } from '@/lib/utils/ipoDeduplication';
 
@@ -57,9 +57,10 @@ export class UpstoxIpoService {
   /**
    * Resolve Upstox Developer Access Token from environment
    */
-  private static async getAccessToken(scope: 'market' | 'user' = 'user'): Promise<string> {
-    // /ipos endpoints are account-scoped (daily OAuth token); quotes accept the Analytics Token.
-    return (scope === 'market' ? await getUpstoxMarketToken() : await getUpstoxUserToken()).token;
+  private static async getAccessToken(): Promise<string> {
+    // Get IPOs / Get IPO Details and quotes are GET APIs the read-only Analytics Token may call
+    // (Upstox docs: IPO is in the "no static IP needed" group), so prefer it, then the daily token.
+    return (await getUpstoxMarketToken()).token;
   }
 
   /**
@@ -95,7 +96,7 @@ export class UpstoxIpoService {
 
     // If no valid token configured, return live market fallback without throwing error
     if (!token) {
-      console.warn(`[UpstoxIpoService] No Upstox daily token available. Using live market fallback for status '${status}'.`);
+      console.warn(`[UpstoxIpoService] No Upstox token (UPSTOX_ANALYTICS_TOKEN / daily login) available. Using live market fallback for status '${status}'.`);
       return await this.getFallbackIpos(normalizedStatus, issueType);
     }
 
@@ -105,7 +106,7 @@ export class UpstoxIpoService {
         url += `&issue_type=${encodeURIComponent(issueType)}`;
       }
 
-      const res = await upstoxFetch(url, { scope: 'user', timeoutMs: process.env.NODE_ENV === 'test' ? 1000 : 3000 });
+      const res = await upstoxFetch(url, { scope: 'market', timeoutMs: process.env.NODE_ENV === 'test' ? 1000 : 3000 });
 
       if (!res.ok) {
         console.warn(`[UpstoxIpoService] HTTP ${res.status} from ${url}. Falling back to live market data.`);
@@ -171,7 +172,7 @@ export class UpstoxIpoService {
         url += `&issue_type=${encodeURIComponent(issueType)}`;
       }
 
-      const res = await upstoxFetch(url, { scope: 'user', timeoutMs: process.env.NODE_ENV === 'test' ? 1000 : 3000 });
+      const res = await upstoxFetch(url, { scope: 'market', timeoutMs: process.env.NODE_ENV === 'test' ? 1000 : 3000 });
 
       if (!res.ok) return [];
 
@@ -217,7 +218,7 @@ export class UpstoxIpoService {
 
     try {
       const url = `${this.baseUrl}/ipos/${encodeURIComponent(ipoId)}`;
-      const res = await upstoxFetch(url, { scope: 'user', timeoutMs: process.env.NODE_ENV === 'test' ? 1000 : 3000 });
+      const res = await upstoxFetch(url, { scope: 'market', timeoutMs: process.env.NODE_ENV === 'test' ? 1000 : 3000 });
 
       if (!res.ok) {
         console.warn(`[UpstoxIpoService] HTTP ${res.status} on details for '${ipoId}'. Using live fallback.`);
@@ -357,7 +358,7 @@ export class UpstoxIpoService {
     close: number;
     symbol: string;
   }>> {
-    const token = await this.getAccessToken('market');
+    const token = await this.getAccessToken();
     if (!token || instrumentKeys.length === 0) return {};
 
     const quotes: Record<string, any> = {};

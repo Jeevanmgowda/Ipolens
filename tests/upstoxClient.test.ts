@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { upstoxFetch, UpstoxTokenUnavailableError } from '@/lib/upstox/client';
 import { invalidateDailyToken, resetUpstoxTokenCacheForTesting, saveDailyToken } from '@/lib/upstox/token';
 import { makeJwt } from './helpers/upstoxJwt';
+import { UpstoxIpoService } from '@/lib/services/upstox-ipo.service';
 
 const saved = { analytics: process.env.UPSTOX_ANALYTICS_TOKEN, access: process.env.UPSTOX_ACCESS_TOKEN };
 
@@ -121,5 +122,17 @@ describe('upstoxFetch', () => {
 
     await upstoxFetch('https://api.upstox.com/v2/user/profile', { tokenOverride: override });
     expect(authOf(fetchMock.mock.calls[0])).toBe(`Bearer ${override}`);
+  });
+
+  it('calls the Upstox IPO list API with the Analytics Token (no daily login needed)', async () => {
+    const analytics = makeJwt(365 * 86400, 'ANALYTICS');
+    process.env.UPSTOX_ANALYTICS_TOKEN = analytics;
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"status":"success","data":[]}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await UpstoxIpoService.fetchLiveFromUpstox('open');
+    const ipoCall = fetchMock.mock.calls.find((c) => String(c[0]).includes('/v2/ipos'));
+    expect(ipoCall).toBeDefined();
+    expect(authOf(ipoCall!)).toBe(`Bearer ${analytics}`);
   });
 });
