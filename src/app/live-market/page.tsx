@@ -9,6 +9,7 @@ import { IpoCategoriesTabs, getEffectiveIpoStatus } from '@/components/live-mark
 import { IpoDetailModal } from '@/components/radar/IpoDetailModal';
 import { LiveGmpTrendChart } from '@/components/live-market/LiveGmpTrendChart';
 import { LiveStockPriceChart } from '@/components/live-market/LiveStockPriceChart';
+import { PreListingChart } from '@/components/live-market/PreListingChart';
 import { MultiPanBiddingModal } from '@/components/pans/MultiPanBiddingModal';
 import {
   LiveMarketIpoItem,
@@ -479,17 +480,21 @@ export default function LiveMarketPage() {
             </div>
 
             <div className="p-5 overflow-y-auto flex-1">
-              <LiveStockPriceChart
-                symbol={selectedIpoForStockChart.symbol}
-                companyName={selectedIpoForStockChart.companyName}
-                initialPrice={
-                  selectedIpoForStockChart.currentPrice ||
-                  selectedIpoForStockChart.listingPrice ||
-                  selectedIpoForStockChart.priceHigh ||
-                  selectedIpoForStockChart.priceLow ||
-                  100
-                }
-              />
+              {getEffectiveIpoStatus(selectedIpoForStockChart) === 'listed' ? (
+                <LiveStockPriceChart
+                  symbol={selectedIpoForStockChart.symbol}
+                  companyName={selectedIpoForStockChart.companyName}
+                  initialPrice={
+                    selectedIpoForStockChart.currentPrice ||
+                    selectedIpoForStockChart.listingPrice ||
+                    selectedIpoForStockChart.priceHigh ||
+                    selectedIpoForStockChart.priceLow ||
+                    100
+                  }
+                />
+              ) : (
+                <PreListingChart ipo={selectedIpoForStockChart} />
+              )}
             </div>
           </div>
         </div>
