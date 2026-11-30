@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useStableCallback } from '@/hooks/useStableCallback';
 import { useLiveIpoQuotes } from '@/hooks/useLiveIpoQuotes';
 import { LiveIpoSummary } from '@/types/ipo';
 import { isFalseOrDemoSymbol, isSameIpo } from '@/lib/utils/ipoDeduplication';
@@ -11,7 +12,7 @@ import {
 } from '@/types/liveMarket';
 import { LiveMarketHeader } from '@/components/live-market/LiveMarketHeader';
 import { IpoMarketOverview } from '@/components/live-market/IpoMarketOverview';
-import { IpoCategoriesTabs } from '@/components/live-market/IpoCategoriesTabs';
+import { IpoCategoriesTabs, computeLiveMarketOverview } from '@/components/live-market/IpoCategoriesTabs';
 import { IpoDetailModal } from './IpoDetailModal';
 import { LiveGmpTrendChart } from '@/components/live-market/LiveGmpTrendChart';
 import { LiveStockPriceChart } from '@/components/live-market/LiveStockPriceChart';
@@ -269,6 +270,56 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
     setDetailModalTab(tab);
   };
 
+  const resolvedStockChartIpo = selectedIpoForStockChart
+    ? (ipos.find(
+        (item) =>
+          (selectedIpoForStockChart.id && item.id === selectedIpoForStockChart.id) ||
+          isSameIpo(
+            item.symbol,
+            item.companyName,
+            selectedIpoForStockChart.symbol,
+            selectedIpoForStockChart.companyName
+          )
+      ) ?? selectedIpoForStockChart)
+    : null;
+
+
+  // Stable handlers so the memoized card list does not re-render when a modal opens.
+  const stableToggleWatchlist = useStableCallback(handleToggleWatchlist);
+  const stableOpenDetails = useStableCallback((ipo: LiveMarketIpoItem) => handleOpenDetails(ipo, 'overview'));
+  const stableOpenGmp = useStableCallback((ipo: LiveMarketIpoItem) => setSelectedIpoForGmp(ipo));
+  const stableOpenChart = useStableCallback((ipo: LiveMarketIpoItem) => setSelectedIpoForStockChart(ipo));
+  const stableAnalyzeAi = useStableCallback((symbol: string, companyName: string) => onAnalyzeAi(symbol, companyName));
+  const liveOverview = useMemo(() => computeLiveMarketOverview(ipos), [ipos]);
+
+  const liveLastUpdated = useMemo(() => {
+    let latestMs = 0;
+    for (const item of ipos) {
+      for (const ts of [item.quoteUpdatedAt, item.liveCheckedAt]) {
+        if (ts) {
+          const ms = new Date(ts).getTime();
+          if (Number.isFinite(ms) && ms > latestMs) latestMs = ms;
+        }
+      }
+    }
+    if (latestMs > 0) {
+      return new Date(latestMs).toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    }
+    return lastUpdated || 'Syncing...';
+  }, [ipos, lastUpdated]);
+
+  useEffect(() => {
+    if (onIposLoaded && ipos.length > 0) {
+      onIposLoaded(liveOverview.openCount);
+    }
+  }, [ipos.length, liveOverview.openCount, onIposLoaded]);
+
   return (
     <div className="space-y-6">
       {/* Error / Fallback Banner if API drops */}
@@ -291,7 +342,7 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
       {/* 1. LIVE MARKET HEADER TELEMETRY */}
       <LiveMarketHeader
         marketStatus={overviewData?.marketStatus || 'OPEN'}
-        lastUpdated={lastUpdated || 'Syncing...'}
+        lastUpdated={liveLastUpdated}
         isRefreshing={isRefreshing}
         connectionStatus={overviewData?.connectionStatus || (overviewData?.isMock ? 'DEMO' : 'LIVE')}
         isMock={overviewData?.isMock ?? false}
@@ -301,6 +352,10 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
 
       {/* 2. IPO MARKET OVERVIEW SUMMARY CARDS */}
       <IpoMarketOverview
+        overview={ipos.length > 0 ? liveOverview : overviewData?.overview}
+        topGainer={liveOverview.topGainer ?? overviewData?.topGainer}
+        topSubscribed={liveOverview.topSubscribed ?? overviewData?.topSubscribed}
+        topGmp={liveOverview.topGmp ?? overviewData?.topGmp}
         data={overviewData}
         loading={loading && !overviewData}
         onSelectIpo={(ipo) => handleOpenDetails(ipo, 'overview')}
@@ -310,17 +365,18 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
       <IpoCategoriesTabs
         ipos={ipos}
         watchlist={watchlist}
-        onToggleWatchlist={handleToggleWatchlist}
-        onOpenDetails={(ipo) => handleOpenDetails(ipo, 'overview')}
-        onOpenGmpTrend={(ipo) => setSelectedIpoForGmp(ipo)}
-        onOpenStockChart={(ipo) => setSelectedIpoForStockChart(ipo)}
-        onAnalyzeAi={onAnalyzeAi}
+        onToggleWatchlist={stableToggleWatchlist}
+        onOpenDetails={stableOpenDetails}
+        onOpenGmpTrend={stableOpenGmp}
+        onOpenStockChart={stableOpenChart}
+        onAnalyzeAi={stableAnalyzeAi}
       />
 
       {/* EXTENDED IPO DETAILS MODAL (Overview, Subscription progress bars, embedded GMP & Stock Charts) */}
       {selectedIpoForDetail && (
         <IpoDetailModal
           symbol={selectedIpoForDetail.symbol}
+          initialIpo={selectedIpoForDetail}
           isOpen={!!selectedIpoForDetail}
           onClose={() => setSelectedIpoForDetail(null)}
           onApplyWithPans={onApplyWithPans}
@@ -366,7 +422,7 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
       )}
 
       {/* DEDICATED LIVE STOCK PRICE CHART MODAL */}
-      {selectedIpoForStockChart && (
+      {resolvedStockChartIpo && (
         <div className="fixed inset-0 z-50 flex items-start justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md overflow-y-auto">
           <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl bg-[#0b101d] border border-white/10 shadow-2xl overflow-hidden my-auto sm:my-4">
             <div className="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between bg-slate-950/70">
@@ -376,10 +432,10 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-white leading-tight">
-                    {selectedIpoForStockChart.companyName} ({selectedIpoForStockChart.symbol})
+                    {resolvedStockChartIpo.companyName} ({resolvedStockChartIpo.symbol})
                   </h3>
                   <p className="text-xs text-slate-400">
-                    {selectedIpoForStockChart.isListed || selectedIpoForStockChart.status === 'Listed'
+                    {resolvedStockChartIpo.isListed || resolvedStockChartIpo.status === 'Listed'
                       ? 'Live Listed Market Feed • Real-Time NSE Exchange Feed'
                       : 'Pre-Listing IPO • Exchange Candlesticks Begin on Listing Day'}
                   </p>
@@ -394,21 +450,21 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
             </div>
 
             <div className="p-5 overflow-y-auto flex-1">
-              {selectedIpoForStockChart.isListed || selectedIpoForStockChart.status === 'Listed' ? (
+              {resolvedStockChartIpo.isListed || resolvedStockChartIpo.status === 'Listed' ? (
                 <NseLiveChart
-                  instrumentKey={selectedIpoForStockChart.symbol}
-                  symbol={selectedIpoForStockChart.symbol}
-                  companyName={selectedIpoForStockChart.companyName}
+                  instrumentKey={resolvedStockChartIpo.symbol}
+                  symbol={resolvedStockChartIpo.symbol}
+                  companyName={resolvedStockChartIpo.companyName}
                   initialPrice={
-                    selectedIpoForStockChart.currentPrice ||
-                    selectedIpoForStockChart.listingPrice ||
-                    selectedIpoForStockChart.priceHigh ||
-                    selectedIpoForStockChart.priceLow ||
+                    resolvedStockChartIpo.currentPrice ||
+                    resolvedStockChartIpo.listingPrice ||
+                    resolvedStockChartIpo.priceHigh ||
+                    resolvedStockChartIpo.priceLow ||
                     100
                   }
                 />
               ) : (
-                <PreListingChart ipo={selectedIpoForStockChart} />
+                <PreListingChart ipo={resolvedStockChartIpo} />
               )}
             </div>
           </div>

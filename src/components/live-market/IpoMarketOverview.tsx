@@ -40,7 +40,7 @@ export const IpoMarketOverview: React.FC<IpoMarketOverviewProps> = ({
   topGmp,
   onSelectIpo,
 }) => {
-  const activeOverview = data?.overview || overview || {
+  const activeOverview = overview || data?.overview || {
     upcomingCount: 0,
     openCount: 0,
     closingSoonCount: 0,

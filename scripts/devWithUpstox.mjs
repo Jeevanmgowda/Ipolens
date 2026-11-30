@@ -131,6 +131,55 @@ function startNextDev(nextArgs = []) {
   child.on('exit', (code, signal) => {
     process.exit(code ?? (signal ? 1 : 0));
   });
+
+  if (process.env.IPOLENS_WARMUP !== 'false') {
+    warmUp(resolvePort(nextArgs)).catch(() => {});
+  }
+}
+
+function resolvePort(args) {
+  const i = args.findIndex((a) => a === '-p' || a === '--port');
+  return Number(i >= 0 ? args[i + 1] : process.env.PORT) || 3000;
+}
+
+/**
+ * Turbopack compiles each route on its first request. Requesting the pages and IPO routes once
+ * after start-up means the first click on a card (Details, GMP, Chart) does not wait for a compile.
+ */
+async function warmUp(port) {
+  const base = `http://localhost:${port}`;
+  const get = (path) => fetch(base + path, { signal: AbortSignal.timeout(120_000) }).catch(() => null);
+  const deadline = Date.now() + 180_000;
+  while (Date.now() < deadline) {
+    const res = await get('/api/health');
+    if (res && res.status < 500) break;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  const started = Date.now();
+  await Promise.all(['/', '/live-market'].map(get));
+  const lists = await Promise.all(['/api/live-market', '/api/ipos/open', '/api/ipos/upcoming', '/api/ipos/closed', '/api/ipos/listed'].map(get));
+  let open = null;
+  let listed = null;
+  try { open = (await lists[1]?.json())?.data?.[0]?.symbol ?? null; } catch {}
+  try { listed = (await lists[4]?.json())?.data?.[0]?.symbol ?? null; } catch {}
+  const sym = encodeURIComponent(open || listed || 'NIFTY');
+  const lsym = encodeURIComponent(listed || open || 'NIFTY');
+  const today = new Date().toISOString().slice(0, 10);
+  await Promise.all(
+    [
+      `/api/ipos/${sym}`,
+      `/api/ipos/${sym}/subscription`,
+      `/api/ipos/${sym}/gmp/history?timeframe=7D`,
+      `/api/ipos/live-updates?symbols=${sym}`,
+      `/api/ipos/quotes?symbols=${lsym}`,
+      `/api/ipos/chart?symbol=${lsym}&range=1mo`,
+      `/api/ipos/charts?instrumentKey=${lsym}&interval=day&from=${today}&to=${today}`,
+      `/api/market/${lsym}/quote`,
+      `/api/market/${lsym}/ohlc?timeframe=1D`,
+      '/api/ipo-logo?symbol=NIFTY&name=NIFTY',
+    ].map(get)
+  );
+  console.log(`[36m[IPOLENS][0m ✓ Routes pre-compiled in ${Math.round((Date.now() - started) / 1000)}s (first clicks will be fast).`);
 }
 
 main();

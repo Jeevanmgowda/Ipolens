@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { LiveIpoDetail } from '@/types/ipo';
 import { IpoSubscriptionDetails, LiveMarketIpoItem } from '@/types/liveMarket';
 import { LiveBiddingChart } from './LiveBiddingChart';
@@ -32,6 +32,8 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { predictListingGain } from '@/services/mlListingGainModel';
+import { toLiveIpoDetail } from '@/lib/ipo/detailMapper';
+import { cachedJson, ipoDetailUrl, ipoSubscriptionUrl, TTL } from '@/lib/client/marketPrefetch';
 
 export interface IpoDetailModalProps {
   symbol: string | null;
@@ -40,6 +42,26 @@ export interface IpoDetailModalProps {
   onApplyWithPans?: (symbol: string, companyName: string, price: number, lotSize: number) => void;
   onAnalyzeAi?: (symbol: string, companyName: string) => void;
   initialTab?: 'overview' | 'financials' | 'ml_prediction' | 'gmp' | 'chart';
+  /** The card's data: shown immediately while the full details load in the background. */
+  initialIpo?: LiveMarketIpoItem | null;
+}
+
+// Recent detail responses, so reopening an IPO within a minute is instant.
+const DETAIL_CACHE_MS = 60_000;
+const detailCache = new Map<string, { at: number; detail: LiveIpoDetail; sub: IpoSubscriptionDetails | null }>();
+
+function subscriptionFromCard(ipo: LiveMarketIpoItem): IpoSubscriptionDetails | null {
+  if (!ipo.hasSubscriptionData) return null;
+  return {
+    symbol: ipo.symbol,
+    companyName: ipo.companyName,
+    retail: ipo.retailSubscription,
+    nii: ipo.niiSubscription,
+    qib: ipo.qibSubscription,
+    employee: ipo.employeeSubscription,
+    total: ipo.currentSubscription,
+    recordedAt: ipo.subscriptionUpdatedAt || ipo.lastUpdated || new Date().toISOString(),
+  };
 }
 
 export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
@@ -49,11 +71,25 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
   onApplyWithPans,
   onAnalyzeAi,
   initialTab = 'overview',
+  initialIpo = null,
 }) => {
-  const [detail, setDetail] = useState<LiveIpoDetail | null>(null);
-  const [subData, setSubData] = useState<IpoSubscriptionDetails | null>(null);
+  const [fetchedDetail, setDetail] = useState<LiveIpoDetail | null>(null);
+  const [fetchedSub, setSubData] = useState<IpoSubscriptionDetails | null>(null);
+
+  // First paint without waiting: a recent response for this IPO, else the card's own data.
+  const symbolKey = (symbol || '').toUpperCase();
+  const cardMatches = Boolean(initialIpo && initialIpo.symbol.toUpperCase() === symbolKey);
+  const instant = useMemo(() => {
+    const cached = detailCache.get(symbolKey);
+    if (cached) return { detail: cached.detail, sub: cached.sub };
+    if (initialIpo && cardMatches) return { detail: toLiveIpoDetail(initialIpo), sub: subscriptionFromCard(initialIpo) };
+    return null;
+  }, [symbolKey, initialIpo, cardMatches]);
+  const detail = fetchedDetail ?? instant?.detail ?? null;
+  const subData = fetchedSub ?? instant?.sub ?? null;
   const [activeSubTab, setActiveSubTab] = useState<'overview' | 'financials' | 'ml_prediction' | 'gmp' | 'chart'>(initialTab);
   const [loading, setLoading] = useState<boolean>(false);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   // Sync initial tab when changed
@@ -66,39 +102,52 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
   useEffect(() => {
     if (!symbol || !isOpen) return;
 
+    const key = symbol.toUpperCase();
+    const cached = detailCache.get(key);
+    if (cached && Date.now() - cached.at < DETAIL_CACHE_MS) return;
+    const haveSomething = Boolean(cached || (initialIpo && initialIpo.symbol.toUpperCase() === key));
+
     const fetchAllDetails = async () => {
-      setLoading(true);
+      if (haveSomething) setRefreshing(true);
+      else setLoading(true);
       setError(null);
+      let gotDetail: LiveIpoDetail | null = null;
+      let gotSub: IpoSubscriptionDetails | null = null;
       try {
         // Fetch primary detail & subscription details concurrently
         const [detailRes, subRes] = await Promise.allSettled([
-          fetch(`/api/ipos/${encodeURIComponent(symbol)}`),
-          fetch(`/api/ipos/${encodeURIComponent(symbol)}/subscription`),
+          cachedJson<{ success?: boolean; data?: LiveIpoDetail; error?: string }>(ipoDetailUrl(symbol), TTL.details),
+          cachedJson<{ success?: boolean; data?: IpoSubscriptionDetails }>(ipoSubscriptionUrl(symbol), TTL.details),
         ]);
 
-        if (detailRes.status === 'fulfilled') {
-          const json = await detailRes.value.json();
+        if (detailRes.status === 'fulfilled' && detailRes.value) {
+          const json = detailRes.value;
           if (json.success && json.data) {
+            gotDetail = json.data;
             setDetail(json.data);
-          } else {
+          } else if (!haveSomething) {
             setError(json.error || 'Failed to load details');
           }
         }
 
-        if (subRes.status === 'fulfilled') {
-          const sJson = await subRes.value.json();
+        if (subRes.status === 'fulfilled' && subRes.value) {
+          const sJson = subRes.value;
           if (sJson.success && sJson.data) {
+            gotSub = sJson.data;
             setSubData(sJson.data);
           }
         }
+        if (gotDetail) detailCache.set(key, { at: Date.now(), detail: gotDetail, sub: gotSub });
       } catch (err: any) {
-        setError(err.message || 'Network error fetching IPO details');
+        if (!haveSomething) setError(err.message || 'Network error fetching IPO details');
       } finally {
         setLoading(false);
+        setRefreshing(false);
       }
     };
 
     fetchAllDetails();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- initialIpo is only the first paint
   }, [symbol, isOpen]);
 
   if (!isOpen || !symbol) return null;
@@ -334,6 +383,13 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
             <div className="flex flex-col items-center justify-center py-16">
               <div className="w-8 h-8 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin mb-3" />
               <p className="text-xs text-slate-400 font-medium">Fetching real-time exchange telemetry...</p>
+            </div>
+          )}
+
+          {refreshing && !loading && (
+            <div className="flex items-center gap-2 text-[11px] text-slate-500 font-mono -mt-2">
+              <span className="w-3 h-3 border border-cyan-400 border-t-transparent rounded-full animate-spin" />
+              Updating live details…
             </div>
           )}
 
