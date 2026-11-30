@@ -21,6 +21,9 @@
  *   3. Interactive CLI Fallback:
  *      - Allows pasting the code or redirect URL directly if ports are busy.
  * 
+ *   0. Preferred: UPSTOX_ANALYTICS_TOKEN (1-year, read-only market data token).
+ *      When it is set, `npm run dev` verifies it once and skips the daily refresh entirely.
+ *
  *   4. Programmatic API for `scripts/devWithUpstox.mjs` / `npm run dev`:
  *      - checkTokenValidity(config): inspects JWT expiry instantly (<1ms).
  *      - refreshUpstoxToken(options): runs automated refresh and updates .env.local.
@@ -72,6 +75,7 @@ export function readEnvConfig(customEnvPath) {
     userPin: process.env.UPSTOX_PIN || '',
     totpKey: process.env.UPSTOX_TOTP_KEY || process.env.UPSTOX_TOTP_SECRET || '',
     accessToken: process.env.UPSTOX_ACCESS_TOKEN || '',
+    analyticsToken: process.env.UPSTOX_ANALYTICS_TOKEN || '',
     useMock: process.env.USE_MOCK_MARKET_DATA === 'true',
   };
 
@@ -89,6 +93,7 @@ export function readEnvConfig(customEnvPath) {
     const pin = getVal(/UPSTOX_PIN=([^\r\n]+)/);
     const totp = getVal(/UPSTOX_(?:TOTP_KEY|TOTP_SECRET)=([^\r\n]+)/);
     const token = getVal(/UPSTOX_ACCESS_TOKEN=([^\r\n]+)/);
+    const analytics = getVal(/UPSTOX_ANALYTICS_TOKEN=([^\r\n]+)/);
     const mock = getVal(/USE_MOCK_MARKET_DATA=([^\r\n]+)/);
 
     if (id && !id.startsWith('your_')) config.clientId = id;
@@ -98,6 +103,7 @@ export function readEnvConfig(customEnvPath) {
     if (pin && !pin.startsWith('your_')) config.userPin = pin;
     if (totp && !totp.startsWith('your_')) config.totpKey = totp;
     if (token && !token.startsWith('your_')) config.accessToken = token;
+    if (analytics && !analytics.startsWith('your_')) config.analyticsToken = analytics;
     if (mock) config.useMock = mock.toLowerCase() === 'true';
   }
 
@@ -791,6 +797,10 @@ async function main() {
     console.log('Get them from https://developer.upstox.com/ (Apps -> Create App)');
     console.log('Set Redirect URL in Upstox App to: ' + cfg.redirectUri + '\n');
     process.exit(1);
+  }
+
+  if (isIfNeeded && cfg.analyticsToken && cfg.analyticsToken.length >= 20) {
+    console.log('✓ UPSTOX_ANALYTICS_TOKEN is set: live market data does not need a daily token refresh.');
   }
 
   if (isIfNeeded) {
