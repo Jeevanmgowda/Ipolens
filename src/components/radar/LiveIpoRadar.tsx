@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useLiveIpoQuotes } from '@/hooks/useLiveIpoQuotes';
 import { LiveIpoSummary } from '@/types/ipo';
 import { isFalseOrDemoSymbol, isSameIpo } from '@/lib/utils/ipoDeduplication';
 import {
@@ -15,6 +16,7 @@ import { IpoDetailModal } from './IpoDetailModal';
 import { LiveGmpTrendChart } from '@/components/live-market/LiveGmpTrendChart';
 import { LiveStockPriceChart } from '@/components/live-market/LiveStockPriceChart';
 import { NseLiveChart } from '@/components/nse-live-chart';
+import { PreListingChart } from '@/components/live-market/PreListingChart';
 import {
   X,
   TrendingUp,
@@ -39,6 +41,8 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
   const [overviewData, setOverviewData] = useState<LiveMarketOverviewResponse | null>(null);
   const [ipos, setIpos] = useState<LiveMarketIpoItem[]>([]);
   const [watchlist, setWatchlist] = useState<string[]>([]);
+  // Live prices for listed IPOs: refresh cards in place.
+  useLiveIpoQuotes(ipos, setIpos, watchlist);
   const [alerts, setAlerts] = useState<MarketAlertItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
@@ -374,7 +378,11 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
                   <h3 className="text-base font-bold text-white leading-tight">
                     {selectedIpoForStockChart.companyName} ({selectedIpoForStockChart.symbol})
                   </h3>
-                  <p className="text-xs text-slate-400">Live Listed Market Feed • Real-Time NSE Exchange Feed</p>
+                  <p className="text-xs text-slate-400">
+                    {selectedIpoForStockChart.isListed || selectedIpoForStockChart.status === 'Listed'
+                      ? 'Live Listed Market Feed • Real-Time NSE Exchange Feed'
+                      : 'Pre-Listing IPO • Exchange Candlesticks Begin on Listing Day'}
+                  </p>
                 </div>
               </div>
               <button
@@ -386,18 +394,22 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
             </div>
 
             <div className="p-5 overflow-y-auto flex-1">
-              <NseLiveChart
-                instrumentKey={selectedIpoForStockChart.symbol}
-                symbol={selectedIpoForStockChart.symbol}
-                companyName={selectedIpoForStockChart.companyName}
-                initialPrice={
-                  selectedIpoForStockChart.currentPrice ||
-                  selectedIpoForStockChart.listingPrice ||
-                  selectedIpoForStockChart.priceHigh ||
-                  selectedIpoForStockChart.priceLow ||
-                  100
-                }
-              />
+              {selectedIpoForStockChart.isListed || selectedIpoForStockChart.status === 'Listed' ? (
+                <NseLiveChart
+                  instrumentKey={selectedIpoForStockChart.symbol}
+                  symbol={selectedIpoForStockChart.symbol}
+                  companyName={selectedIpoForStockChart.companyName}
+                  initialPrice={
+                    selectedIpoForStockChart.currentPrice ||
+                    selectedIpoForStockChart.listingPrice ||
+                    selectedIpoForStockChart.priceHigh ||
+                    selectedIpoForStockChart.priceLow ||
+                    100
+                  }
+                />
+              ) : (
+                <PreListingChart ipo={selectedIpoForStockChart} />
+              )}
             </div>
           </div>
         </div>

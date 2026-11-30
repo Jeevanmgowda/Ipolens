@@ -28,10 +28,13 @@ const MATRIX: Record<string, Access> = {
   'GET /api/ipos/live': 'public',
   'GET /api/ipos/open': 'public',
   'GET /api/ipos/upcoming': 'public',
-  'GET /api/ipo-logo': 'public', // company logo images (proxied third-party fetch; see audit follow-up)
+  'GET /api/ipos/quotes': 'public', // prices for IPOs listed in Supabase only, max 60, cached
+  'GET /api/ipos/live-updates': 'public', // stored card fields; bounded, de-duplicated refresh of active IPOs
+  'GET /api/ipo-logo': 'public', // company logos via safeGet: public IPs checked at DNS lookup, redirects re-validated, bounded LRU cache
   'GET /api/live-market': 'public',
   'GET /api/market/[symbol]/ohlc': 'public',
   'GET /api/market/[symbol]/quote': 'public',
+  'GET /api/market/quote': 'public',
   'GET /api/market/charts/[symbol]': 'public',
   'GET /api/market/stream': 'public', // capped per IP and in total (R14)
   'GET /api/health': 'public', // booleans only, no configuration values
