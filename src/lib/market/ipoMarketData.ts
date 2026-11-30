@@ -293,6 +293,12 @@ export async function getCandles(symbol: string, timeframe = '1D'): Promise<Mark
   }
 
   if (!chart || !rows.length) return [];
+  // A ticker can be reused: never show trading from before this IPO's listing day.
+  const { record } = await resolve(symbol);
+  if (record?.listingDate) {
+    const listedFrom = new Date(`${record.listingDate}T00:00:00+05:30`).getTime() / 1000;
+    rows = rows.filter((r) => r.t >= listedFrom);
+  }
   return rows.map((r) => {
     const d = new Date(r.t * 1000);
     return {
@@ -353,24 +359,40 @@ const RANGE_INTERVAL: Record<string, string> = {
 export async function getIpoChart(symbol: string, rangeInput = '1mo'): Promise<IpoChartData | null> {
   const range = RANGE_INTERVAL[rangeInput.toLowerCase()] ? rangeInput.toLowerCase() : '1mo';
   const sym = cleanSymbol(symbol);
-  const [chart, quote, { record }] = await Promise.all([
+  const [first, quote, { record }] = await Promise.all([
     fetchChart(sym, RANGE_INTERVAL[range], range, range === '1d' || range === '5d' ? 30_000 : 5 * 60_000),
     getLiveQuote(sym),
     resolve(sym),
   ]);
+  let chart = first;
   if (!chart || !quote) return null;
-  const m = chart.result.meta!;
-  const intraday = range === '1d' || range === '5d';
+  let intraday = range === '1d' || range === '5d';
   // A newly listed stock has no history before its listing day; drop anything earlier.
   const listedFrom = record?.listingDate ? new Date(`${record.listingDate}T00:00:00+05:30`).getTime() / 1000 : 0;
-  const points = series(chart.result)
-    .filter((r) => r.t >= listedFrom)
+  let rows = series(chart.result).filter((r) => r.t >= listedFrom);
+
+  // Yahoo often has only one daily bar for NSE Emerge (SME) stocks and just-listed issues:
+  // fall back to hourly bars for the month, then 15-minute bars for the week.
+  if (!intraday && rows.length < 3) {
+    for (const [interval, r] of [['60m', '1mo'], ['15m', '5d']] as const) {
+      const alt = await fetchChart(sym, interval, r, 60_000);
+      const altRows = alt ? series(alt.result).filter((x) => x.t >= listedFrom) : [];
+      if (alt && altRows.length > rows.length) {
+        chart = alt;
+        rows = altRows;
+        intraday = true;
+        break;
+      }
+    }
+  }
+  const m = chart.result.meta!;
+  const points = rows
     .map((r) => {
       const d = new Date(r.t * 1000);
       return {
         timestamp: r.t,
         date: intraday
-          ? d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })
+          ? d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
           : d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' }),
         time: d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }),
         price: round(r.close),

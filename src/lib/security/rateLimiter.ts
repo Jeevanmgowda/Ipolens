@@ -16,7 +16,7 @@ export interface RateLimitResult {
   resetSeconds: number;
 }
 
-export type RateLimitTier = 'auth' | 'mutating' | 'api' | 'scraper' | 'login' | 'ai' | 'assets';
+export type RateLimitTier = 'auth' | 'mutating' | 'api' | 'scraper' | 'login' | 'ai' | 'assets' | 'marketRead';
 
 const TIER_CONFIG: Record<RateLimitTier, { limit: number; windowMs: number }> = {
   auth: { limit: 10, windowMs: 60 * 1000 }, // 10 requests per minute
@@ -24,6 +24,7 @@ const TIER_CONFIG: Record<RateLimitTier, { limit: number; windowMs: number }> = 
   scraper: { limit: 5, windowMs: 60 * 1000 }, // 5 sync triggers per minute
   api: { limit: 120, windowMs: 60 * 1000 }, // 120 requests per minute
   assets: { limit: 600, windowMs: 60 * 1000 }, // logo images: one per IPO card, cached by the browser
+  marketRead: { limit: 600, windowMs: 60 * 1000 }, // public read-only IPO/market data polled by the dashboard cards
   ai: { limit: 30, windowMs: 60 * 60 * 1000 }, // 30 paid-AI calls per user per hour (keyed by user, not IP)
   login: { limit: 10, windowMs: 15 * 60 * 1000 }, // 10 sign-in attempts per account per 15 min (keyed by email hash, not IP)
 };

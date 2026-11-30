@@ -49,6 +49,8 @@ export async function proxy(request: NextRequest) {
       tier = 'scraper';
     } else if (pathname === '/api/ipo-logo') {
       tier = 'assets';
+    } else if (request.method === 'GET' && isPublicMarketRead(pathname)) {
+      tier = 'marketRead';
     } else if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(request.method)) {
       tier = 'mutating';
     }
@@ -121,3 +123,13 @@ export const config = {
     '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 };
+
+/** Public, read-only market data the dashboard cards poll (no user data, no paid APIs). */
+function isPublicMarketRead(pathname: string): boolean {
+  return (
+    pathname === '/api/live-market' ||
+    (pathname.startsWith('/api/ipos') && !pathname.startsWith('/api/ipos/sync')) ||
+    /^\/api\/market\/[^/]+\/(quote|ohlc)$/.test(pathname) ||
+    pathname.startsWith('/api/market/charts/')
+  );
+}

@@ -16,6 +16,7 @@ import { IpoDetailModal } from './IpoDetailModal';
 import { LiveGmpTrendChart } from '@/components/live-market/LiveGmpTrendChart';
 import { LiveStockPriceChart } from '@/components/live-market/LiveStockPriceChart';
 import { NseLiveChart } from '@/components/nse-live-chart';
+import { PreListingChart } from '@/components/live-market/PreListingChart';
 import {
   X,
   TrendingUp,
@@ -393,18 +394,22 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
             </div>
 
             <div className="p-5 overflow-y-auto flex-1">
-              <NseLiveChart
-                instrumentKey={selectedIpoForStockChart.symbol}
-                symbol={selectedIpoForStockChart.symbol}
-                companyName={selectedIpoForStockChart.companyName}
-                initialPrice={
-                  selectedIpoForStockChart.currentPrice ||
-                  selectedIpoForStockChart.listingPrice ||
-                  selectedIpoForStockChart.priceHigh ||
-                  selectedIpoForStockChart.priceLow ||
-                  100
-                }
-              />
+              {selectedIpoForStockChart.isListed || selectedIpoForStockChart.status === 'Listed' ? (
+                <NseLiveChart
+                  instrumentKey={selectedIpoForStockChart.symbol}
+                  symbol={selectedIpoForStockChart.symbol}
+                  companyName={selectedIpoForStockChart.companyName}
+                  initialPrice={
+                    selectedIpoForStockChart.currentPrice ||
+                    selectedIpoForStockChart.listingPrice ||
+                    selectedIpoForStockChart.priceHigh ||
+                    selectedIpoForStockChart.priceLow ||
+                    100
+                  }
+                />
+              ) : (
+                <PreListingChart ipo={selectedIpoForStockChart} />
+              )}
             </div>
           </div>
         </div>

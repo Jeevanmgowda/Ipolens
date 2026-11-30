@@ -43,6 +43,7 @@ const INSTRUMENT_KEYS: Record<string, string> = {
 };
 
 export class UpstoxChartService {
+  private static upstoxCooldownUntil = 0;
   private static baseUrl = 'https://api.upstox.com/v2';
   private static memoryCache = new Map<string, { data: CandleData[]; expiry: number }>();
 
@@ -107,7 +108,9 @@ export class UpstoxChartService {
       // Redis optional
     }
 
-    const token = this.getAccessToken();
+    // Skip Upstox for a while after it failed (expired token, timeouts) instead of making every
+    // chart wait for another timeout before falling back to exchange candles.
+    const token = Date.now() < UpstoxChartService.upstoxCooldownUntil ? null : this.getAccessToken();
 
     // If token not available, fetch live exchange candles directly from real market feed
     if (!token) {
@@ -156,6 +159,9 @@ export class UpstoxChartService {
           }
         }
 
+        if (res.status === 401 || res.status === 403 || res.status === 429) {
+          UpstoxChartService.upstoxCooldownUntil = Date.now() + 10 * 60_000;
+        }
         console.warn(`[UpstoxChartService] HTTP ${res.status} from ${url}. Fetching live exchange candles.`);
         const realCandles = await this.fetchRealExchangeCandles(instrumentKey, interval);
         return realCandles;
@@ -181,7 +187,8 @@ export class UpstoxChartService {
 
       return candles;
     } catch (err: any) {
-      console.warn(`[UpstoxChartService] Error fetching candles: ${err.message}. Fetching live exchange candles.`);
+      UpstoxChartService.upstoxCooldownUntil = Date.now() + 10 * 60_000;
+      console.warn(`[UpstoxChartService] Error fetching candles: ${err.message}. Using exchange candles for the next 10 min.`);
       return await this.fetchRealExchangeCandles(instrumentKey, interval);
     }
   }
