@@ -14,11 +14,23 @@ import { IpoRepository } from '@/lib/repositories/ipo.repository';
 import { isDatabaseConfigured } from '@/db';
 import { readSyncHealth } from '@/lib/ingestion/sync-health';
 
+export type IpoCategory = 'upcoming' | 'open' | 'closed' | 'listed';
+export type IpoDataSource = 'database' | 'nse-fallback' | 'mock';
+/** Why the dashboard is not showing database data. */
+export type IpoDataWarning = 'database-empty' | 'database-unreachable' | 'fallback-failed';
+
+export interface IpoListResult {
+  items: LiveMarketIpoItem[];
+  source: IpoDataSource;
+  warning?: IpoDataWarning;
+}
+
 export class IpoService {
   private static nseProvider = new NSEIPOProvider();
   private static mockProvider = new MockIPOProvider();
   private static supabaseProvider = new SupabaseIpoProvider();
   private static latestIposCache: LiveMarketIpoItem[] = [];
+  private static lastLoad: Omit<IpoListResult, 'items'> | null = null;
 
   /**
    * Determine whether to use mock demo IPO data or live exchange scraping
@@ -40,8 +52,8 @@ export class IpoService {
    * Generates overall Live Market Dashboard summary statistics
    */
   static async getOverview(): Promise<LiveMarketOverviewResponse> {
-    const provider = this.getProvider();
-    const all = await provider.getAllIpos();
+    const loaded = await this.loadAll();
+    const all = loaded.items;
     this.latestIposCache = all;
 
     const listed = all.filter((i) => isIpoListed(i));
@@ -73,7 +85,9 @@ export class IpoService {
       marketStatus: MarketService.getMarketStatus(),
       connectionStatus: this.isMockMode() ? 'DEMO' : 'LIVE',
       isMock: this.isMockMode(),
-      lastUpdated: await this.dataAsOf(),
+      lastUpdated: await this.dataAsOf(loaded.source),
+      dataSource: loaded.source,
+      ...(loaded.warning ? { dataWarning: loaded.warning } : {}),
       overview: {
         upcomingCount: upcoming.length,
         openCount: open.length,
@@ -88,43 +102,133 @@ export class IpoService {
   }
 
   /** "As of" time for the dashboard: the last successful sync into Supabase, in IST. */
-  private static async dataAsOf(): Promise<string> {
+  private static async dataAsOf(source: IpoDataSource): Promise<string> {
     const fmt = (d: Date) =>
       d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-    if (this.getProvider() !== this.supabaseProvider) return fmt(new Date());
+    if (source !== 'database') return fmt(new Date());
     const health = await readSyncHealth().catch(() => null);
     return health?.lastSuccessAt ? fmt(new Date(health.lastSuccessAt)) : 'not synced yet';
   }
 
+  /**
+   * Loads every IPO from the configured source. When the database is configured but empty
+   * (ingestion never ran) or unreachable, falls back to the live NSE/Upstox provider instead of
+   * showing an empty dashboard, and reports why via `warning`.
+   */
+  static async loadAll(): Promise<IpoListResult> {
+    if (this.isMockMode()) {
+      return this.remember({ items: await this.mockProvider.getAllIpos(), source: 'mock' });
+    }
+
+    let warning: IpoDataWarning | undefined;
+    if (isDatabaseConfigured()) {
+      try {
+        const items = await this.supabaseProvider.getAllIpos();
+        if (items.length > 0) return this.remember({ items, source: 'database' });
+        warning = 'database-empty';
+      } catch (err) {
+        console.warn('[IpoService] IPO database unavailable, using live NSE fallback:', (err as Error)?.message || err);
+        warning = 'database-unreachable';
+      }
+    }
+
+    try {
+      const items = await this.nseProvider.getAllIpos();
+      return this.remember({ items, source: 'nse-fallback', ...(warning ? { warning } : {}) });
+    } catch (err) {
+      console.warn('[IpoService] Live NSE IPO fallback failed:', (err as Error)?.message || err);
+      return this.remember({ items: [], source: 'nse-fallback', warning: warning || 'fallback-failed' });
+    }
+  }
+
+  private static remember(result: IpoListResult): IpoListResult {
+    this.lastLoad = { source: result.source, ...(result.warning ? { warning: result.warning } : {}) };
+    return result;
+  }
+
+  /** Source and warning of the most recent load (for status endpoints). */
+  static getLastLoadInfo(): Omit<IpoListResult, 'items'> | null {
+    return this.lastLoad;
+  }
+
+  /**
+   * Category filters. Database rows carry an authoritative lifecycle status; the live/mock
+   * providers derive it, so they keep their original listed/closed checks.
+   */
+  static filterCategory(items: LiveMarketIpoItem[], category: IpoCategory, source: IpoDataSource): LiveMarketIpoItem[] {
+    if (source === 'database') {
+      const status = { upcoming: 'Upcoming', open: 'Open', closed: 'Closed', listed: 'Listed' }[category];
+      return items.filter((i) => i.status === status);
+    }
+    switch (category) {
+      case 'upcoming':
+        return items.filter((i) => !isIpoListed(i) && i.status === 'Upcoming' && i.remainingTime !== 'Bidding Closed');
+      case 'open':
+        return items.filter((i) => !isIpoListed(i) && i.status === 'Open' && i.remainingTime !== 'Bidding Closed');
+      case 'closed':
+        return items.filter((i) => !isIpoListed(i) && (i.status === 'Closed' || i.remainingTime === 'Bidding Closed'));
+      case 'listed':
+        return items.filter((i) => isIpoListed(i));
+    }
+  }
+
+  /** One category plus where the data came from, for the /api/ipos/{category} routes. */
+  static async getIposWithMeta(category: IpoCategory): Promise<IpoListResult> {
+    const loaded = await this.loadAll();
+    return { ...loaded, items: this.filterCategory(loaded.items, category, loaded.source) };
+  }
+
   static async getAllIpos(): Promise<LiveMarketIpoItem[]> {
-    return this.getProvider().getAllIpos();
+    return (await this.loadAll()).items;
   }
 
   static async getUpcomingIpos(): Promise<LiveMarketIpoItem[]> {
-    return this.getProvider().getUpcomingIpos();
+    return (await this.getIposWithMeta('upcoming')).items;
   }
 
   static async getOpenIpos(): Promise<LiveMarketIpoItem[]> {
-    return this.getProvider().getOpenIpos();
+    return (await this.getIposWithMeta('open')).items;
   }
 
   static async getClosedIpos(): Promise<LiveMarketIpoItem[]> {
-    return this.getProvider().getClosedIpos();
+    return (await this.getIposWithMeta('closed')).items;
   }
 
   static async getListedIpos(): Promise<LiveMarketIpoItem[]> {
-    return this.getProvider().getListedIpos();
+    return (await this.getIposWithMeta('listed')).items;
+  }
+
+  /**
+   * Finds one IPO, preferring the database. Falls back to the live NSE provider when the
+   * database is unreachable or does not hold it (e.g. before the first ingestion), so cards
+   * shown from the fallback list still open.
+   */
+  private static async findIpo(idOrSymbol: string): Promise<{ ipo: LiveMarketIpoItem | null; fromDatabase: boolean }> {
+    if (this.isMockMode()) return { ipo: await this.mockProvider.getIpoDetails(idOrSymbol), fromDatabase: false };
+    if (isDatabaseConfigured()) {
+      try {
+        const ipo = await this.supabaseProvider.getIpoDetails(idOrSymbol);
+        if (ipo) return { ipo, fromDatabase: true };
+      } catch (err) {
+        console.warn('[IpoService] IPO database unavailable for detail lookup:', (err as Error)?.message || err);
+      }
+    }
+    try {
+      return { ipo: await this.nseProvider.getIpoDetails(idOrSymbol), fromDatabase: false };
+    } catch {
+      return { ipo: null, fromDatabase: false };
+    }
   }
 
   static async getIpoDetails(idOrSymbol: string): Promise<LiveMarketIpoItem | null> {
-    return this.getProvider().getIpoDetails(idOrSymbol);
+    return (await this.findIpo(idOrSymbol)).ipo;
   }
 
   static async getSubscription(idOrSymbol: string): Promise<IpoSubscriptionDetails | null> {
-    const ipo = await this.getIpoDetails(idOrSymbol);
+    const { ipo, fromDatabase } = await this.findIpo(idOrSymbol);
     if (!ipo) return null;
 
-    if (this.getProvider() === this.supabaseProvider) {
+    if (fromDatabase) {
       if (!ipo.hasSubscriptionData) return null;
       return {
         symbol: ipo.symbol,
@@ -167,10 +271,10 @@ export class IpoService {
     idOrSymbol: string,
     timeframe: '1D' | '7D' | '1M' | 'All' = '7D'
   ): Promise<GmpTrendResponse | null> {
-    const ipo = await this.getIpoDetails(idOrSymbol);
+    const { ipo, fromDatabase } = await this.findIpo(idOrSymbol);
     if (!ipo) return null;
 
-    if (this.getProvider() === this.supabaseProvider) {
+    if (fromDatabase) {
       return this.getStoredGmpHistory(ipo, timeframe);
     }
 
