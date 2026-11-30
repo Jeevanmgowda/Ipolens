@@ -5,6 +5,7 @@
  * 
  * Automatically manages Upstox market data access tokens when running `npm run dev`:
  * 1. Checks if USE_MOCK_MARKET_DATA is enabled or Upstox credentials are configured.
+ * 1b. If UPSTOX_ANALYTICS_TOKEN is set and valid: starts immediately (no daily refresh needed).
  * 2. Inspects existing UPSTOX_ACCESS_TOKEN for validity (JWT expiration in <1ms).
  * 3. If token is valid: starts Next.js dev server immediately (<50ms).
  * 4. If token is expired or missing:
@@ -22,7 +23,7 @@
 import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
-import { readEnvConfig, checkTokenValidity, refreshUpstoxToken } from './getUpstoxToken.mjs';
+import { readEnvConfig, checkTokenValidity, refreshUpstoxToken, verifyTokenWithUpstox } from './getUpstoxToken.mjs';
 
 async function main() {
   const rawArgs = process.argv.slice(2);
@@ -58,6 +59,22 @@ async function main() {
   if (config.useMock) {
     console.log('\x1b[33m[IPOLENS]\x1b[0m ℹ️  USE_MOCK_MARKET_DATA=true. Running dev server with simulated market data.\n');
     return startNextDev(nextArgs);
+  }
+
+  // Preferred path: the 1-year read-only Analytics Token covers all live market data,
+  // so no daily login (and no headless browser) is needed. Skipped by --refresh.
+  const analytics = (config.analyticsToken || '').trim();
+  if (!forceRefresh && analytics.length >= 20 && !analytics.startsWith('your_')) {
+    const check = await verifyTokenWithUpstox(analytics);
+    if (check === null) {
+      console.log('\x1b[33m[IPOLENS] ⚠️  Could not reach Upstox to verify UPSTOX_ANALYTICS_TOKEN (offline?). Using it anyway.\x1b[0m\n');
+      return startNextDev(nextArgs);
+    }
+    if (check.valid) {
+      console.log('\x1b[32m[IPOLENS] ✓ Upstox Analytics Token active: live market data needs no daily refresh.\x1b[0m\n');
+      return startNextDev(nextArgs);
+    }
+    console.log(`\x1b[33m[IPOLENS] ⚠️  UPSTOX_ANALYTICS_TOKEN rejected by Upstox (HTTP ${check.status ?? '?'}). Regenerate it in the developer portal. Falling back to the daily token.\x1b[0m`);
   }
 
   if (!config.clientId || !config.clientSecret) {

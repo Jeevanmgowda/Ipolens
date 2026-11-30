@@ -2,6 +2,8 @@ import { MarketQuoteData, MarketOhlcCandle } from '@/types/liveMarket';
 import { LISTED_IPOS_REGISTRY } from './listedIpoService';
 import { findMarketMetadata } from './nseIpoService';
 import { getLiveQuote, getCandles } from '@/lib/market/ipoMarketData';
+import { getUpstoxMarketToken, isUsableToken } from '@/lib/upstox/token';
+import { upstoxFetch } from '@/lib/upstox/client';
 
 /** Raised when no exchange data exists for a symbol (instead of returning a made-up price). */
 export class MarketDataUnavailableError extends Error {
@@ -39,7 +41,6 @@ export class UpstoxProvider implements MarketDataProvider {
 
   private clientId: string;
   private clientSecret: string;
-  private accessToken: string;
   private baseUrl = 'https://api.upstox.com/v2';
   private yahooFallback = new ExchangeDataProvider();
   private mockFallback = new MockMarketProvider();
@@ -50,16 +51,16 @@ export class UpstoxProvider implements MarketDataProvider {
   constructor() {
     this.clientId = process.env.UPSTOX_CLIENT_ID || '';
     this.clientSecret = process.env.UPSTOX_CLIENT_SECRET || '';
-    this.accessToken = process.env.UPSTOX_ACCESS_TOKEN || '';
   }
 
+  /** Synchronous env check (Analytics Token or daily token). */
   isConfigured(): boolean {
-    return (
-      Boolean(this.accessToken) &&
-      !this.accessToken.includes('your_') &&
-      !this.accessToken.includes('YOUR_') &&
-      this.accessToken.length > 20
-    );
+    return isUsableToken(process.env.UPSTOX_ANALYTICS_TOKEN) || isUsableToken(process.env.UPSTOX_ACCESS_TOKEN);
+  }
+
+  /** Full check, including a daily token stored in Redis / Postgres by the OAuth callback. */
+  private async hasToken(): Promise<boolean> {
+    return this.isConfigured() || Boolean((await getUpstoxMarketToken()).token);
   }
 
   isAvailable(): boolean {
@@ -139,15 +140,13 @@ export class UpstoxProvider implements MarketDataProvider {
     }
 
     // 1. If Upstox token is present and not in 429 rate limit cooldown, attempt official Upstox API v2 quote
-    if (this.isConfigured() && Date.now() >= UpstoxProvider.upstox429CooldownUntil) {
+    if (Date.now() >= UpstoxProvider.upstox429CooldownUntil && (await this.hasToken())) {
       const instrumentKey = this.resolveInstrumentKey(cleanSymbol);
       try {
-        const res = await fetch(`${this.baseUrl}/market-quote/quotes?instrument_key=${encodeURIComponent(instrumentKey)}`, {
-          headers: {
-            'Accept': 'application/json',
-            'Authorization': `Bearer ${this.accessToken}`,
-          },
-          signal: AbortSignal.timeout(2500),
+        // maxRetries 0: a 429 here sets the provider cooldown below instead of retrying.
+        const res = await upstoxFetch(`${this.baseUrl}/market-quote/quotes?instrument_key=${encodeURIComponent(instrumentKey)}`, {
+          timeoutMs: 2500,
+          maxRetries: 0,
         });
 
         if (res.ok) {
@@ -210,7 +209,7 @@ export class UpstoxProvider implements MarketDataProvider {
     const cleanSymbol = symbol.toUpperCase().replace(/\.NS$/, '').replace(/^NSE:/, '').trim();
 
     // 1. If Upstox token is present, attempt official Upstox API v2 OHLC
-    if (this.isConfigured()) {
+    if (await this.hasToken()) {
       const instrumentKey = this.resolveInstrumentKey(cleanSymbol);
       const isIntraday = ['1m', '5m', '15m', '30m', '1H'].includes(timeframe);
 
@@ -237,12 +236,7 @@ export class UpstoxProvider implements MarketDataProvider {
       }
 
       try {
-        const res = await fetch(url, {
-          headers: {
-            'Accept': 'application/json',
-            'Authorization': `Bearer ${this.accessToken}`,
-          },
-        });
+        const res = await upstoxFetch(url, { timeoutMs: 5000 });
 
         if (res.ok) {
           const json = await res.json();

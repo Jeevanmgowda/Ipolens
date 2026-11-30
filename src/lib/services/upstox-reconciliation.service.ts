@@ -272,13 +272,15 @@ export class UpstoxReconciliationService {
     tokenStatus: 'VALID' | 'EXPIRED' | 'MISSING' | 'PLACEHOLDER';
     message: string;
   } {
-    const token = tokenOverride !== undefined ? tokenOverride : (process.env.UPSTOX_ACCESS_TOKEN || '');
+    const token = tokenOverride !== undefined
+      ? tokenOverride
+      : (process.env.UPSTOX_ANALYTICS_TOKEN || process.env.UPSTOX_ACCESS_TOKEN || '');
 
     if (!token) {
       return {
         isConfigured: false,
         tokenStatus: 'MISSING',
-        message: 'UPSTOX_ACCESS_TOKEN environment variable not set. Running in fallback mode.',
+        message: 'Neither UPSTOX_ANALYTICS_TOKEN nor UPSTOX_ACCESS_TOKEN is set. Running in fallback mode.',
       };
     }
 
