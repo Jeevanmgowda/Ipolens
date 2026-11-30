@@ -18,7 +18,7 @@ export function PreListingChart({ ipo }: { ipo: LiveMarketIpoItem }) {
         <p>
           {ipo.companyName} is not trading yet, so there is no price chart.
           {listing ? ` Exchange candles start on the listing day (${listing}).` : ' Exchange candles start on the listing day.'}{' '}
-          Below is the recorded grey-market premium (GMP) trend and the listing price it implies.
+          Below is the {ipo.isAiPredictedGmp ? 'estimated' : 'recorded'} grey-market premium (GMP) trend and the listing price it implies.
         </p>
       </div>
       <LiveGmpTrendChart

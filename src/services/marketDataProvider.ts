@@ -45,6 +45,23 @@ export class UpstoxProvider implements MarketDataProvider {
   private mockFallback = new MockMarketProvider();
 
   private static upstox429CooldownUntil = 0;
+  /** Upstox unusable (expired token, timeouts): skip it entirely until then. */
+  private static upstoxDownUntil = 0;
+  /** Symbols Upstox does not know (HTTP 400/404, no candles): skip Upstox for them until then. */
+  private static unknownSymbolUntil = new Map<string, number>();
+
+  private static upstoxUsable(symbol: string): boolean {
+    const now = Date.now();
+    return now >= UpstoxProvider.upstoxDownUntil && now >= (UpstoxProvider.unknownSymbolUntil.get(symbol) ?? 0);
+  }
+
+  private static noteUpstoxFailure(symbol: string, status?: number): void {
+    if (status === 400 || status === 404) {
+      UpstoxProvider.unknownSymbolUntil.set(symbol, Date.now() + 6 * 3600_000);
+    } else {
+      UpstoxProvider.upstoxDownUntil = Date.now() + 10 * 60_000;
+    }
+  }
   private static quoteCache = new Map<string, { data: MarketQuoteData; expiry: number }>();
 
   constructor() {
@@ -139,7 +156,7 @@ export class UpstoxProvider implements MarketDataProvider {
     }
 
     // 1. If Upstox token is present and not in 429 rate limit cooldown, attempt official Upstox API v2 quote
-    if (this.isConfigured() && Date.now() >= UpstoxProvider.upstox429CooldownUntil) {
+    if (this.isConfigured() && Date.now() >= UpstoxProvider.upstox429CooldownUntil && UpstoxProvider.upstoxUsable(cleanSymbol)) {
       const instrumentKey = this.resolveInstrumentKey(cleanSymbol);
       try {
         const res = await fetch(`${this.baseUrl}/market-quote/quotes?instrument_key=${encodeURIComponent(instrumentKey)}`, {
@@ -186,9 +203,11 @@ export class UpstoxProvider implements MarketDataProvider {
           UpstoxProvider.upstox429CooldownUntil = Date.now() + 60000;
           console.warn(`[Upstox] Rate limit (HTTP 429) hit. Pausing Upstox quote requests for 60s; using live exchange feed.`);
         } else {
+          UpstoxProvider.noteUpstoxFailure(cleanSymbol, res.status);
           console.warn(`[Upstox] HTTP ${res.status} on quote for ${cleanSymbol}. Falling back to live exchange feed.`);
         }
       } catch (err: any) {
+        UpstoxProvider.noteUpstoxFailure(cleanSymbol);
         if (err.name !== 'TimeoutError') {
           console.warn(`[Upstox] Network error on quote for ${cleanSymbol}: ${err.message}. Trying live exchange feed.`);
         }
@@ -210,7 +229,7 @@ export class UpstoxProvider implements MarketDataProvider {
     const cleanSymbol = symbol.toUpperCase().replace(/\.NS$/, '').replace(/^NSE:/, '').trim();
 
     // 1. If Upstox token is present, attempt official Upstox API v2 OHLC
-    if (this.isConfigured()) {
+    if (this.isConfigured() && UpstoxProvider.upstoxUsable(cleanSymbol)) {
       const instrumentKey = this.resolveInstrumentKey(cleanSymbol);
       const isIntraday = ['1m', '5m', '15m', '30m', '1H'].includes(timeframe);
 
@@ -242,11 +261,14 @@ export class UpstoxProvider implements MarketDataProvider {
             'Accept': 'application/json',
             'Authorization': `Bearer ${this.accessToken}`,
           },
+          signal: AbortSignal.timeout(3000),
         });
 
+        if (!res.ok) UpstoxProvider.noteUpstoxFailure(cleanSymbol, res.status);
         if (res.ok) {
           const json = await res.json();
           const rawCandles = json.data?.candles || [];
+          if (!Array.isArray(rawCandles) || rawCandles.length === 0) UpstoxProvider.noteUpstoxFailure(cleanSymbol, 404);
 
           if (Array.isArray(rawCandles) && rawCandles.length > 0) {
             let candles: MarketOhlcCandle[] = rawCandles
@@ -279,6 +301,7 @@ export class UpstoxProvider implements MarketDataProvider {
           }
         }
       } catch (err: any) {
+        UpstoxProvider.noteUpstoxFailure(cleanSymbol);
         console.warn(`[Upstox] Error on OHLC for ${cleanSymbol}: ${err.message}. Trying live exchange feed.`);
       }
     }

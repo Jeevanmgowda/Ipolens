@@ -15,7 +15,7 @@ describe('Active IPO refresh', () => {
   let close: () => Promise<void>;
   beforeEach(async () => {
     ({ close } = await createTestDatabase());
-    clearSupabaseIpoCache();
+    clearSupabaseIpoCache({ hard: true });
   });
   afterEach(async () => close());
 
