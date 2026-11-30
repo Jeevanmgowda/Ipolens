@@ -23,6 +23,7 @@
 import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
+import net from 'net';
 import { readEnvConfig, checkTokenValidity, refreshUpstoxToken, verifyTokenWithUpstox } from './getUpstoxToken.mjs';
 
 async function main() {
@@ -50,6 +51,8 @@ async function main() {
   } else {
     console.log('\x1b[90m[IPOLENS] ℹ️  data/ipos.json not found. Run "npm run scrape" to scrape NSE, BSE & GMP data.\x1b[0m');
   }
+
+  await checkDatabaseReachable(config.envPath);
 
   if (skipToken) {
     console.log('\x1b[33m[IPOLENS]\x1b[0m ⏭️  Skipping Upstox token check (--skip-token).\n');
@@ -116,6 +119,64 @@ async function main() {
   }
 
   return startNextDev(nextArgs);
+}
+
+/** Reads DATABASE_URL / POSTGRES_URL from the environment or .env.local. */
+function readDatabaseUrl(envPath) {
+  let url = process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
+  if (!url && envPath && fs.existsSync(envPath)) {
+    const m = fs.readFileSync(envPath, 'utf8').match(/^\s*(?:DATABASE_URL|POSTGRES_URL)\s*=\s*(.+)$/m);
+    if (m) url = m[1].trim().replace(/^["']|["']$/g, '');
+  }
+  return url;
+}
+
+/** Same rule as src/db/connectionHint.ts (kept in sync; this script cannot import TypeScript). */
+function databaseConnectionHint(host) {
+  if (/^db\.[a-z0-9]+\.supabase\.co$/i.test(host)) {
+    return 'Supabase direct host (db.<project>.supabase.co) is IPv6-only. Use the "Session pooler" string from Supabase -> Connect (…pooler.supabase.com:5432) as DATABASE_URL. Also check the project is not paused.';
+  }
+  if (/\.pooler\.supabase\.com$/i.test(host)) {
+    return 'Check the Supabase project is not paused and DATABASE_URL credentials are current.';
+  }
+  return 'Check DATABASE_URL and that the database accepts connections from this machine.';
+}
+
+/**
+ * Quick TCP check (≤4s) so a broken DATABASE_URL is reported at startup, not as page errors.
+ * The app still starts: IPO pages fall back to live NSE data while the database is unreachable.
+ */
+async function checkDatabaseReachable(envPath) {
+  const raw = readDatabaseUrl(envPath);
+  if (!raw || !raw.startsWith('postgres')) return;
+  let host = '';
+  let port = 5432;
+  try {
+    // Password may contain '@'; host is after the last one.
+    const afterAt = raw.slice(raw.lastIndexOf('@') + 1);
+    const hp = afterAt.split(/[/?#]/)[0];
+    const idx = hp.lastIndexOf(':');
+    host = idx > -1 ? hp.slice(0, idx) : hp;
+    port = idx > -1 ? parseInt(hp.slice(idx + 1), 10) || 5432 : 5432;
+  } catch {
+    return;
+  }
+  if (!host) return;
+
+  const result = await new Promise((resolve) => {
+    const socket = net.connect({ host, port });
+    const done = (r) => { socket.destroy(); resolve(r); };
+    socket.setTimeout(4000, () => done('TIMEOUT'));
+    socket.once('connect', () => done('OK'));
+    socket.once('error', (e) => done(e.code || 'ERROR'));
+  });
+
+  if (result === 'OK') {
+    console.log(`\x1b[32m[IPOLENS] ✓ Database reachable (${host}:${port})\x1b[0m`);
+    return;
+  }
+  console.log(`\x1b[33m[IPOLENS] ⚠️  Database NOT reachable (${host}:${port} → ${result}). IPO pages will show live NSE data until this is fixed.\x1b[0m`);
+  console.log(`\x1b[33m[IPOLENS]    Fix: ${databaseConnectionHint(host)}\x1b[0m`);
 }
 
 /**
