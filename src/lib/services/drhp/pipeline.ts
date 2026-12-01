@@ -19,6 +19,13 @@ import { AiQuotaError, env } from './config';
 export const SYSTEM_OWNER = 'system';
 const STALE_RUNNING_MS = 15 * 60_000;
 
+/** Analyses running in this process (one per IPO). */
+const inflight = new Map<string, Promise<IpoDrhpStatus>>();
+
+export function isAnalysing(symbol: string): boolean {
+  return inflight.has(symbol.toUpperCase());
+}
+
 export type DocKind = 'RHP' | 'DRHP';
 
 export function offerDocumentFor(ipo: Pick<IpoRecord, 'extra'>): { url: string; kind: DocKind } | null {
@@ -39,6 +46,8 @@ export interface IpoDrhpStatus {
   error: string | null;
   /** The newest READY analysis for this IPO (may be from an older DRHP while the RHP is processed). */
   result: DrhpAnalysisResult | null;
+  /** While PROCESSING: what is happening now. */
+  stage: 'downloading' | 'indexing' | 'analysing' | null;
 }
 
 /** Documents for a symbol, newest first. */
@@ -74,12 +83,21 @@ export async function getIpoDrhpStatus(symbol: string): Promise<IpoDrhpStatus> {
   }
   const newestReady = analyses.find((a) => a.status === 'READY');
 
+  const running = inflight.has(sym);
   let state: IpoDrhpStatus['state'];
   if (!wanted && !docs.length) state = 'NO_DOCUMENT';
   else if (currentAnalysis?.status === 'READY') state = 'READY';
+  else if (running) state = 'PROCESSING';
   else if (current?.status === 'FAILED' || currentAnalysis?.status === 'FAILED') state = 'FAILED';
-  else if (current) state = 'PROCESSING';
+  else if (current) state = current.status === 'READY' && !currentAnalysis ? 'NOT_STARTED' : 'PROCESSING';
   else state = 'NOT_STARTED';
+
+  let stage: IpoDrhpStatus['stage'] = null;
+  if (state === 'PROCESSING') {
+    if (!current) stage = 'downloading';
+    else if (current.status !== 'READY') stage = 'indexing';
+    else stage = 'analysing';
+  }
 
   return {
     symbol: sym,
@@ -92,6 +110,7 @@ export async function getIpoDrhpStatus(symbol: string): Promise<IpoDrhpStatus> {
     analysedAt: newestReady ? newestReady.updatedAt.toISOString() : null,
     error: (currentAnalysis?.status === 'FAILED' ? currentAnalysis.error : current?.status === 'FAILED' ? current.error : null) ?? null,
     result: (newestReady?.result as DrhpAnalysisResult | null) ?? null,
+    stage,
   };
 }
 
@@ -133,7 +152,6 @@ export async function latestRatings(symbols: string[]): Promise<
   return out;
 }
 
-const inflight = new Map<string, Promise<IpoDrhpStatus>>();
 
 /**
  * Downloads, indexes and analyses the current offer document of one IPO. Re-uses an indexed

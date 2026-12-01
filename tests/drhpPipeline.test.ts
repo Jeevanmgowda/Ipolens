@@ -132,7 +132,7 @@ describe('DRHP results in the existing analyst screen', () => {
       narrative: { summary: 'Fair business.', pros: [{ point: 'Growing profits', page: 6 }], cons: [{ point: 'Mostly OFS', page: 3 }] },
       disclaimer: 'Not investment advice.',
     };
-    const ui = toUiAnalysis({ symbol: 'ABC', state: 'READY', documentId: 'd', documentKind: 'RHP', sourceUrl: 'u', pageCount: 412, analysisId: 1, analysedAt: '', error: null, result: result as never });
+    const ui = toUiAnalysis({ symbol: 'ABC', state: 'READY', documentId: 'd', documentKind: 'RHP', sourceUrl: 'u', pageCount: 412, analysisId: 1, analysedAt: '', error: null, result: result as never, stage: null });
     expect(ui.verdict).toBe('Neutral');
     expect(ui.verdictReason).toMatch(/6\.5\/10/);
     expect(ui.confidenceScore).toBe(65);

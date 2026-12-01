@@ -1,4 +1,5 @@
-import { NextResponse, after } from 'next/server';
+import { NextResponse } from 'next/server';
+import { afterResponse } from '@/lib/server/afterResponse';
 import { createHash, timingSafeEqual } from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -141,7 +142,7 @@ export async function POST(req: Request) {
       const [queue, analysedToday] = await Promise.all([pendingCandidates(), analysesStartedToday()]);
       const dailyLimit = drhpEnv().DRHP_AUTO_DAILY_LIMIT;
       const willRun = analysedToday < dailyLimit ? queue.slice(0, Math.min(max, dailyLimit - analysedToday)).map((r) => r.symbol) : [];
-      after(async () => {
+      afterResponse(async () => {
         const report = await runAutoAnalyses({ max }).catch((err) => ({ error: (err as Error).message }));
         await recordSyncRun({ mode, startedAt, ok: !('error' in report), summary: report }).catch(() => {});
         clearSupabaseIpoCache();

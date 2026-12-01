@@ -1,4 +1,5 @@
-import { NextResponse, after } from 'next/server';
+import { NextResponse } from 'next/server';
+import { afterResponse } from '@/lib/server/afterResponse';
 import { z } from 'zod';
 import { analyzeDrhpFiling, answerDrhpQuestion } from '@/services/geminiAnalyst';
 import { apiErrorResponse } from '@/lib/security/apiError';
@@ -21,7 +22,7 @@ export const maxDuration = 300;
 async function documentAnalysis(symbol: string, companyName?: string): Promise<Response> {
   const sym = symbol.toUpperCase();
   const status = await getIpoDrhpStatus(sym);
-  if (status.result) {
+  if (status.result && status.state === 'READY') {
     return NextResponse.json({ success: true, data: toUiAnalysis(status, companyName), state: status.state });
   }
   if (status.state === 'NO_DOCUMENT') {
@@ -30,23 +31,32 @@ async function documentAnalysis(symbol: string, companyName?: string): Promise<R
       { status: 404 }
     );
   }
+  let stage = status.stage;
   if (status.state !== 'PROCESSING') {
-    const limit = drhpEnv().DRHP_AUTO_DAILY_LIMIT;
+    // Started from the DRHP Analyst: its own daily allowance, separate from the background queue.
+    const limit = drhpEnv().DRHP_ONDEMAND_DAILY_LIMIT;
     if ((await analysesStartedToday()) >= limit) {
       return NextResponse.json(
-        { success: false, state: status.state, error: `Today's limit of ${limit} DRHP analyses is reached. ${sym} will be analysed automatically on the next run.` },
+        { success: false, state: status.state, error: `Today's limit of ${limit} DRHP analyses is reached. ${sym} will be analysed automatically on a later run.` },
         { status: 429 }
       );
     }
-    after(async () => {
+    afterResponse(async () => {
       await analyseIpo(sym).catch((err) => console.warn('[drhp] analysis failed', sym, (err as Error).message));
     });
+    stage = status.documentId ? 'analysing' : 'downloading';
   }
   return NextResponse.json(
     {
       success: false,
       state: 'PROCESSING',
-      error: `Reading ${sym}'s ${status.documentKind ?? 'offer document'}${status.pageCount ? ` (${status.pageCount} pages)` : ''}. The analysis is usually ready in a few minutes — try again shortly.`,
+      stage,
+      documentKind: status.documentKind,
+      pageCount: status.pageCount,
+      sourceUrl: status.sourceUrl,
+      // An older analysis (e.g. of the DRHP while the RHP is being read) can be shown meanwhile.
+      previous: status.result ? toUiAnalysis(status, companyName) : null,
+      error: `Reading ${sym}'s ${status.documentKind ?? 'offer document'}${status.pageCount ? ` (${status.pageCount} pages)` : ''} and checking the 4 checkpoints. This usually takes a few minutes.`,
     },
     { status: 202 }
   );

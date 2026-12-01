@@ -9,6 +9,8 @@ export interface DrhpConfig {
   GEMINI_FAST_MODEL: string;
   GEMINI_EMBED_MODEL: string;
   DRHP_AUTO_DAILY_LIMIT: number;
+  /** Analyses users may start from the DRHP Analyst per IST day (all IPOs together). */
+  DRHP_ONDEMAND_DAILY_LIMIT: number;
 }
 
 export function env(): DrhpConfig {
@@ -19,6 +21,10 @@ export function env(): DrhpConfig {
     GEMINI_FAST_MODEL: process.env.GEMINI_FAST_MODEL || 'gemini-flash-latest',
     GEMINI_EMBED_MODEL: process.env.GEMINI_EMBED_MODEL || 'gemini-embedding-001',
     DRHP_AUTO_DAILY_LIMIT: Number.isInteger(limit) && limit >= 0 ? Math.min(limit, 200) : 5,
+    DRHP_ONDEMAND_DAILY_LIMIT: (() => {
+      const n = Number(process.env.DRHP_ONDEMAND_DAILY_LIMIT);
+      return Number.isInteger(n) && n >= 0 ? Math.min(n, 500) : 20;
+    })(),
   };
 }
 

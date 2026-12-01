@@ -83,6 +83,18 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
   const [result, setResult] = useState<DrhpAnalysisResult | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  // RHP/DRHP analysis in progress on the server (started by clicking an IPO): polled until ready.
+  const [pending, setPending] = useState<{
+    symbol: string;
+    stage: 'downloading' | 'indexing' | 'analysing' | null;
+    documentKind: string | null;
+    pageCount: number | null;
+    startedAt: number;
+  } | null>(null);
+  const pollToken = useRef(0);
+  useEffect(() => () => {
+    pollToken.current++;
+  }, []);
   const [copied, setCopied] = useState<boolean>(false);
   const [liveIpos, setLiveIpos] = useState<LiveMarketIpoItem[]>([]);
   const [radarCategory, setRadarCategory] = useState<IpoCategoryTab>('open');
@@ -205,7 +217,42 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
     }
   }, [initialSymbol, initialCompanyName]);
 
+  /** Polls the IPO's analysis status until the 4-checkpoint result is ready, then loads it. */
+  const pollUntilReady = async (sym: string, name?: string) => {
+    const token = ++pollToken.current;
+    const started = Date.now();
+    while (pollToken.current === token && Date.now() - started < 15 * 60_000) {
+      await new Promise((r) => setTimeout(r, 5000));
+      if (pollToken.current !== token) return;
+      try {
+        const res = await fetch(`/api/ipos/${encodeURIComponent(sym)}/drhp`);
+        const json = await res.json();
+        const st = json?.data;
+        if (!st) continue;
+        if (st.state === 'READY') {
+          setPending(null);
+          await fetchAnalysis(sym, name);
+          return;
+        }
+        if (st.state === 'FAILED') {
+          setPending(null);
+          setError(st.error ? `The analysis did not finish: ${st.error}` : 'The analysis did not finish. Click the IPO again to retry.');
+          return;
+        }
+        setPending((p) => (p && p.symbol === sym ? { ...p, stage: st.stage ?? p.stage, documentKind: st.documentKind ?? p.documentKind, pageCount: st.pageCount ?? p.pageCount } : p));
+      } catch {
+        // keep polling
+      }
+    }
+    if (pollToken.current === token) {
+      setPending(null);
+      setError('This is taking longer than expected. The analysis keeps running; click the IPO again in a few minutes.');
+    }
+  };
+
   const fetchAnalysis = async (sym: string, name?: string, customText?: string) => {
+    pollToken.current++; // a new request cancels any earlier polling
+    setPending(null);
     setLoading(true);
     setError(null);
     const symToFetch = (sym || symbol).trim().toUpperCase();
@@ -228,6 +275,23 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
       });
 
       const json = await res.json();
+      if (res.status === 202 && json.state === 'PROCESSING') {
+        // The RHP/DRHP is being fetched and analysed on the server: show progress and wait for it.
+        setResult(json.previous ?? null);
+        setPending({
+          symbol: symToFetch,
+          stage: json.stage ?? 'downloading',
+          documentKind: json.documentKind ?? null,
+          pageCount: json.pageCount ?? null,
+          startedAt: Date.now(),
+        });
+        void pollUntilReady(symToFetch, nameToFetch);
+        return;
+      }
+      if (res.status === 401) {
+        setError('Sign in to analyse an IPO from its RHP/DRHP.');
+        return;
+      }
       if (json.success && json.data) {
         const enriched: DrhpAnalysisResult = { ...json.data };
         // Hydrate from Live IPO Radar when available
@@ -262,12 +326,9 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
             dayChangePercent: radarMatch.dayChangePercent ?? enriched.liveTelemetry?.dayChangePercent,
             tradedVolume: radarMatch.volume ?? enriched.liveTelemetry?.tradedVolume,
           };
-          if (radarMatch.issueSizeCr) {
-            enriched.issueStructure = {
-              freshIssueCr: enriched.issueStructure?.freshIssueCr || Math.round(radarMatch.issueSizeCr * 0.7),
-              ofsCr: enriched.issueStructure?.ofsCr || Math.round(radarMatch.issueSizeCr * 0.3),
-              totalSizeCr: radarMatch.issueSizeCr,
-            };
+          // Issue split comes from the offer document only (never estimated from the issue size).
+          if (radarMatch.issueSizeCr && enriched.issueStructure && !enriched.issueStructure.totalSizeCr) {
+            enriched.issueStructure = { ...enriched.issueStructure, totalSizeCr: radarMatch.issueSizeCr };
           }
         }
         setResult(enriched);
@@ -886,11 +947,51 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
             <Sparkles className="w-5 h-5 text-purple-400 absolute inset-0 m-auto animate-pulse" />
           </div>
           <div>
-            <p className="text-sm font-bold text-white">Institutional RAG Engine Ingesting DRHP...</p>
+            <p className="text-sm font-bold text-white">Loading the analysis...</p>
             <p className="text-xs text-slate-400 max-w-md mx-auto mt-1">
-              Building semantic vector index, extracting balance sheet disclosures, promoter integrity, peer valuations, and SEBI regulatory risk matrix.
+              Fetching the stored RHP/DRHP analysis for this IPO.
             </p>
           </div>
+        </div>
+      )}
+
+      {/* Analysis in progress on the server */}
+      {pending && !loading && (
+        <div className="p-6 rounded-2xl bg-slate-900/40 border border-purple-500/20 space-y-4 shadow-xl" role="status" aria-live="polite">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 border-2 border-purple-500/30 border-t-purple-400 rounded-full animate-spin shrink-0" />
+            <div>
+              <p className="text-sm font-bold text-white">
+                Analysing {pending.symbol}&apos;s {pending.documentKind ?? 'offer document'}
+                {pending.pageCount ? ` (${pending.pageCount} pages)` : ''}
+              </p>
+              <p className="text-xs text-slate-400">Usually ready in a few minutes. You can keep browsing; this page updates by itself.</p>
+            </div>
+          </div>
+          <ol className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            {([
+              ['downloading', 'Fetch the RHP/DRHP from SEBI/BSE/NSE'],
+              ['indexing', 'Read and index every page'],
+              ['analysing', 'Score the 4 checkpoints with page citations'],
+            ] as const).map(([key, label], i) => {
+              const order = ['downloading', 'indexing', 'analysing'];
+              const current = order.indexOf(pending.stage ?? 'downloading');
+              const done = i < current;
+              const active = i === current;
+              return (
+                <li
+                  key={key}
+                  className={`p-3 rounded-xl border ${active ? 'border-purple-400/50 bg-purple-500/10 text-white' : done ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-300' : 'border-white/5 bg-white/[0.02] text-slate-500'}`}
+                >
+                  <span className="font-mono mr-1">{done ? '✓' : `${i + 1}.`}</span>
+                  {label}
+                </li>
+              );
+            })}
+          </ol>
+          <p className="text-[11px] text-slate-500">
+            Checkpoints: 1. OFS vs fresh issue · 2. 3-year cash flow and P&amp;L · 3. valuation vs listed peers · 4. risks and growth.
+          </p>
         </div>
       )}
 
