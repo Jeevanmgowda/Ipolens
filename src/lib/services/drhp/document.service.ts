@@ -1,9 +1,9 @@
 import crypto from 'crypto';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 import { BROWSER_UA } from '@/lib/ingestion/http';
-import { BadRequestError } from './config';
-import { chunkPages, extractPdfPages, tagSections } from './document-parsing';
+import { AiQuotaError, BadRequestError } from './config';
+import { chunkPages, extractPdfPages, tagSections, type DrhpSection } from './document-parsing';
 import { embedTexts } from './gemini';
 
 /**
@@ -102,7 +102,9 @@ export async function registerPdf(input: {
   const existing = await db
     .select()
     .from(schema.drhpDocumentsTable)
-    .where(eq(schema.drhpDocumentsTable.sha256, sha256))
+    // Reuse only the same owner's copy: a user's private upload is never taken over by the shared
+    // (system) pipeline, and vice versa, even when the PDF is identical.
+    .where(and(eq(schema.drhpDocumentsTable.sha256, sha256), eq(schema.drhpDocumentsTable.userId, input.userId)))
     .orderBy(desc(schema.drhpDocumentsTable.createdAt))
     .limit(1);
   // Same file seen before: READY documents are reused as-is; others keep their stored pages and
@@ -146,8 +148,12 @@ export async function registerPdf(input: {
   return { document: doc, reused: false };
 }
 
-/** Chunks and embeds a registered document. Idempotent: clears previous chunks first. */
-export async function indexDocument(id: string): Promise<{ chunks: number }> {
+/**
+ * Chunks a registered document and stores every chunk for full-text search at once, so it can be
+ * analysed straight away. Embeddings are then added in small paced batches (see embedPendingChunks):
+ * Gemini's free tier only allows a few embedding tokens per minute, and a full RHP is ~1,000 chunks.
+ */
+export async function indexDocument(id: string, opts: { embedBudget?: number } = {}): Promise<{ chunks: number; embedded: number }> {
   const db = getDb();
   await setStatus(id, 'INDEXING', { error: null });
   try {
@@ -160,26 +166,87 @@ export async function indexDocument(id: string): Promise<{ chunks: number }> {
     const chunks = chunkPages(tagged);
     await db.delete(schema.drhpChunksTable).where(eq(schema.drhpChunksTable.documentId, id));
 
-    const BATCH = 50;
+    const BATCH = 200;
     for (let i = 0; i < chunks.length; i += BATCH) {
-      const slice = chunks.slice(i, i + BATCH);
-      const vectors = await embedTexts(slice.map((c) => c.content), 'RETRIEVAL_DOCUMENT');
       await db.insert(schema.drhpChunksTable).values(
-        slice.map((c, j) => ({
+        chunks.slice(i, i + BATCH).map((c) => ({
           documentId: id,
           chunkIndex: c.chunkIndex,
           pageStart: c.pageStart,
           pageEnd: c.pageEnd,
           section: c.section,
           content: c.content,
-          embedding: vectors[j],
+          embedding: null,
         }))
       );
     }
     await setStatus(id, 'READY', { chunkCount: chunks.length });
-    return { chunks: chunks.length };
+    const { embedded } = await embedPendingChunks(id, { maxChunks: opts.embedBudget ?? 40 });
+    return { chunks: chunks.length, embedded };
   } catch (err) {
     await setStatus(id, 'FAILED', { error: (err as Error).message.slice(0, 1000) });
     throw err;
   }
+}
+
+/** Sections the 4-factor checklist reads most: embedded first. */
+const EMBED_PRIORITY: DrhpSection[] = [
+  'cover',
+  'the_offer',
+  'objects_of_offer',
+  'capital_structure',
+  'basis_for_offer_price',
+  'risk_factors',
+  'mdna',
+  'our_business',
+  'litigation',
+  'financial_statements',
+  'industry_overview',
+  'management',
+  'other',
+];
+
+/**
+ * Adds embeddings to chunks that do not have one yet, priority sections first, in batches of 5
+ * with a pause between batches. Stops quietly at the budget or on a Gemini quota error; the next
+ * run continues. Never fails the document: full-text search already works without embeddings.
+ */
+export async function embedPendingChunks(
+  id: string,
+  opts: { maxChunks?: number; batchSize?: number; pauseMs?: number } = {}
+): Promise<{ embedded: number; remaining: number; stoppedByQuota: boolean }> {
+  const db = getDb();
+  const t = schema.drhpChunksTable;
+  const order = sql`array_position(${sql.raw(`ARRAY[${EMBED_PRIORITY.map((p) => `'${p}'`).join(',')}]::text[]`)}, ${t.section}::text)`;
+  const pending = await db
+    .select({ id: t.id, content: t.content })
+    .from(t)
+    .where(and(eq(t.documentId, id), isNull(t.embedding)))
+    .orderBy(order, asc(t.chunkIndex))
+    .limit(opts.maxChunks ?? 40);
+  const batchSize = opts.batchSize ?? 5;
+  let embedded = 0;
+  let stoppedByQuota = false;
+  for (let i = 0; i < pending.length; i += batchSize) {
+    const slice = pending.slice(i, i + batchSize);
+    try {
+      const vectors = await embedTexts(slice.map((c) => c.content), 'RETRIEVAL_DOCUMENT');
+      for (let j = 0; j < slice.length; j++) {
+        await db.update(t).set({ embedding: vectors[j] }).where(eq(t.id, slice[j].id));
+      }
+      embedded += slice.length;
+    } catch (err) {
+      if (err instanceof AiQuotaError) {
+        stoppedByQuota = true;
+        break;
+      }
+      throw err;
+    }
+    if (i + batchSize < pending.length) await new Promise((r) => setTimeout(r, opts.pauseMs ?? 4000));
+  }
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(t)
+    .where(and(eq(t.documentId, id), isNull(t.embedding)));
+  return { embedded, remaining: row?.n ?? 0, stoppedByQuota };
 }

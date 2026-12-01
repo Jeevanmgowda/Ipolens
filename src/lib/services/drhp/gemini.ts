@@ -37,7 +37,7 @@ export async function embedTexts(texts: string[], taskType: 'RETRIEVAL_DOCUMENT'
     const res = await guard(() => ai().models.embedContent({
       model: env().GEMINI_EMBED_MODEL,
       contents: batch,
-      config: { taskType, outputDimensionality: EMBEDDING_DIMENSIONS },
+      config: { taskType, outputDimensionality: EMBEDDING_DIMENSIONS, abortSignal: AbortSignal.timeout(60_000) },
     }));
     const vectors = (res.embeddings || []).map((e) => normalize(e.values || []));
     if (vectors.length !== batch.length) throw new Error('Gemini returned an unexpected number of embeddings.');
@@ -52,6 +52,29 @@ function normalize(v: number[]): number[] {
   return v.map((x) => x / n);
 }
 
+function isOverloaded(err: unknown): boolean {
+  const e = err as { status?: number; code?: number; message?: string };
+  const name = (err as { name?: string })?.name;
+  if (name === 'TimeoutError' || name === 'AbortError') return true;
+  return e?.status === 503 || e?.status === 500 || e?.code === 503 || e?.code === 500 || /UNAVAILABLE|high demand|overloaded|aborted|timed out|"code":\s*50[03]/i.test(e?.message || '');
+}
+
+/** Models tried in order: the requested one, then current Flash aliases (separate quotas/capacity). */
+export function modelChain(primary: string): string[] {
+  const fallbacks = (process.env.GEMINI_FALLBACK_MODELS || 'gemini-3.5-flash,gemini-flash-lite-latest')
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean);
+  return [...new Set([primary, ...fallbacks])];
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Schema-constrained JSON generation. Transient errors (503 "high demand", 500) are retried with
+ * back-off, then the next model in the chain is tried; a quota error on one model also moves on.
+ * AiQuotaError is thrown only when every model is out of quota.
+ */
 export async function generateJson<T extends z.ZodTypeAny>(opts: {
   schema: T;
   system: string;
@@ -59,17 +82,39 @@ export async function generateJson<T extends z.ZodTypeAny>(opts: {
   model?: string;
   temperature?: number;
 }): Promise<z.infer<T>> {
-  const res = await guard(() => ai().models.generateContent({
-    model: opts.model || env().GEMINI_ANALYSIS_MODEL,
-    contents: opts.prompt,
-    config: {
-      systemInstruction: opts.system,
-      temperature: opts.temperature ?? 0.1,
-      responseMimeType: 'application/json',
-      responseJsonSchema: z.toJSONSchema(opts.schema, { target: 'draft-7' }),
-    },
-  }));
-  const text = res.text;
-  if (!text) throw new Error('Gemini returned an empty response.');
-  return opts.schema.parse(JSON.parse(text));
+  let lastErr: unknown;
+  let allQuota = true;
+  for (const model of modelChain(opts.model || env().GEMINI_ANALYSIS_MODEL)) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const res = await ai().models.generateContent({
+          model,
+          contents: opts.prompt,
+          config: {
+            systemInstruction: opts.system,
+            temperature: opts.temperature ?? 0.1,
+            responseMimeType: 'application/json',
+            responseJsonSchema: z.toJSONSchema(opts.schema, { target: 'draft-7' }),
+            // A stuck call must not hang the analysis: give up and retry / try the next model.
+            abortSignal: AbortSignal.timeout(Number(process.env.GEMINI_TIMEOUT_MS) || 90_000),
+          },
+        });
+        const text = res.text;
+        if (!text) throw new Error('Gemini returned an empty response.');
+        return opts.schema.parse(JSON.parse(text));
+      } catch (err) {
+        lastErr = err;
+        if (isQuotaError(err)) break; // next model
+        allQuota = false;
+        if (isOverloaded(err) && attempt < 2) {
+          await sleep(2000 * 3 ** attempt);
+          continue;
+        }
+        if (isOverloaded(err)) break; // next model
+        throw err;
+      }
+    }
+  }
+  if (allQuota) throw new AiQuotaError('Gemini');
+  throw lastErr;
 }

@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 import { IpoRepository, todayIst, type IpoRecord } from '@/lib/repositories/ipo.repository';
-import { downloadOfferDocument, getDocument, indexDocument, registerPdf } from './document.service';
+import { downloadOfferDocument, embedPendingChunks, getDocument, indexDocument, registerPdf } from './document.service';
 import { runAndStoreAnalysis, type DrhpAnalysisResult } from './analyst.service';
 import { AiQuotaError, env } from './config';
 
@@ -17,6 +17,7 @@ import { AiQuotaError, env } from './config';
  */
 
 export const SYSTEM_OWNER = 'system';
+const STALE_RUNNING_MS = 15 * 60_000;
 
 export type DocKind = 'RHP' | 'DRHP';
 
@@ -66,7 +67,11 @@ export async function getIpoDrhpStatus(symbol: string): Promise<IpoDrhpStatus> {
   const analyses = await analysesFor(docs.map((d) => d.id));
 
   const current = wanted ? docs.find((d) => d.sourceUrl === wanted.url) : docs[0];
-  const currentAnalysis = current ? analyses.find((a) => a.documentId === current.id) : undefined;
+  let currentAnalysis = current ? analyses.find((a) => a.documentId === current.id) : undefined;
+  // A run that died mid-way (server restart) stays RUNNING: after 15 minutes treat it as failed.
+  if (currentAnalysis?.status === 'RUNNING' && Date.now() - currentAnalysis.createdAt.getTime() > STALE_RUNNING_MS) {
+    currentAnalysis = { ...currentAnalysis, status: 'FAILED', error: 'The previous analysis did not finish; it will be retried.' };
+  }
   const newestReady = analyses.find((a) => a.status === 'READY');
 
   let state: IpoDrhpStatus['state'];
@@ -183,6 +188,21 @@ export interface AutoRunReport {
   dailyLimit: number;
   processed: Array<{ symbol: string; state: string; error?: string }>;
   stoppedReason: string | null;
+  /** Embeddings added this run to already-indexed documents (semantic search fills in over time). */
+  embeddingsAdded: number;
+}
+
+/** Spends a small, paced embedding budget on one indexed document that still has gaps. */
+async function topUpEmbeddings(maxChunks = 40): Promise<number> {
+  const [doc] = await getDb()
+    .select({ id: schema.drhpChunksTable.documentId })
+    .from(schema.drhpChunksTable)
+    .innerJoin(schema.drhpDocumentsTable, eq(schema.drhpDocumentsTable.id, schema.drhpChunksTable.documentId))
+    .where(and(eq(schema.drhpDocumentsTable.userId, SYSTEM_OWNER), eq(schema.drhpDocumentsTable.status, 'READY'), sql`${schema.drhpChunksTable.embedding} is null`))
+    .limit(1);
+  if (!doc) return 0;
+  const { embedded } = await embedPendingChunks(doc.id, { maxChunks });
+  return embedded;
 }
 
 function priority(r: IpoRecord, today: string): number {
@@ -245,7 +265,8 @@ export async function runAutoAnalyses(opts: { max?: number; now?: Date; analyse?
   const dailyLimit = env().DRHP_AUTO_DAILY_LIMIT;
   const candidates = await pendingCandidates(opts.now);
   let analysedToday = await analysesStartedToday(opts.now);
-  const report: AutoRunReport = { candidates: candidates.length, analysedToday, dailyLimit, processed: [], stoppedReason: null };
+  const report: AutoRunReport = { candidates: candidates.length, analysedToday, dailyLimit, processed: [], stoppedReason: null, embeddingsAdded: 0 };
+  report.embeddingsAdded = await topUpEmbeddings().catch(() => 0);
 
   for (const ipo of candidates.slice(0, Math.max(1, opts.max ?? 1))) {
     if (analysedToday >= dailyLimit) {

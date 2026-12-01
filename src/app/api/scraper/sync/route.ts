@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { createHash, timingSafeEqual } from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -12,6 +12,8 @@ import { importSnapshot, type SnapshotFile } from '@/lib/ingestion/json-import';
 import { recordSyncRun, readSyncHealth } from '@/lib/ingestion/sync-health';
 import { refreshListedQuotes } from '@/lib/ingestion/quotes';
 import { clearSupabaseIpoCache } from '@/services/supabaseIpoProvider';
+import { analysesStartedToday, pendingCandidates, runAutoAnalyses } from '@/lib/services/drhp/pipeline';
+import { env as drhpEnv } from '@/lib/services/drhp/config';
 
 /**
  * IPO data sync into Supabase.
@@ -49,7 +51,8 @@ export async function GET(req?: Request) {
       new Request(req.url, {
         method: 'POST',
         headers: { authorization: req.headers.get('authorization') || '', 'content-type': 'application/json' },
-        body: JSON.stringify({ mode: 'live' }),
+        // Vercel Cron: `/api/scraper/sync?mode=drhp` runs the DRHP analyst queue; otherwise a live sync.
+        body: JSON.stringify({ mode: new URL(req.url).searchParams.get('mode') === 'drhp' ? 'drhp' : 'live' }),
       })
     );
   }
@@ -131,6 +134,25 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true, mode, report });
     }
 
+    if (mode === 'drhp') {
+      // DRHP analyst for every IPO. A large RHP takes several minutes, so the analysis runs after
+      // the response (within maxDuration); results appear via GET /api/ipos/[symbol]/drhp.
+      const max = intIn(body.max, 1, 5) ?? 1;
+      const [queue, analysedToday] = await Promise.all([pendingCandidates(), analysesStartedToday()]);
+      const dailyLimit = drhpEnv().DRHP_AUTO_DAILY_LIMIT;
+      const willRun = analysedToday < dailyLimit ? queue.slice(0, Math.min(max, dailyLimit - analysedToday)).map((r) => r.symbol) : [];
+      after(async () => {
+        const report = await runAutoAnalyses({ max }).catch((err) => ({ error: (err as Error).message }));
+        await recordSyncRun({ mode, startedAt, ok: !('error' in report), summary: report }).catch(() => {});
+        clearSupabaseIpoCache();
+      });
+      return NextResponse.json({
+        success: true,
+        mode,
+        report: { pending: queue.length, analysedToday, dailyLimit, started: willRun, next: queue.slice(0, 5).map((r) => r.symbol) },
+      });
+    }
+
     if (mode === 'import-json') {
       if (!fs.existsSync(SNAPSHOT_FILE)) {
         return NextResponse.json({ success: false, error: 'data/ipos.json not found.' }, { status: 404 });
@@ -143,7 +165,7 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json(
-      { success: false, error: 'mode must be one of "live", "backfill", "import-json".' },
+      { success: false, error: 'mode must be one of "live", "backfill", "import-json", "drhp".' },
       { status: 400 }
     );
   } catch (error) {

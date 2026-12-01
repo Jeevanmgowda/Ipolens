@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { getDb } from '@/db';
 import { embedTexts } from './gemini';
+import { AiQuotaError } from './config';
 import { SECTION_LABELS, type DrhpSection } from './document-parsing';
 
 export interface RetrievedChunk {
@@ -23,23 +24,57 @@ interface SearchRow {
   score: number | string;
 }
 
-/** Hybrid (pgvector + full-text, RRF-fused) search inside one document. */
+const STOP = new Set(
+  'the and for with from that this which into such our are was were has have had its their there these those other than then also any all per not'.split(' ')
+);
+
+/** Turns a natural-language query into an OR full-text query ("any of these words"). */
+export function orTsQuery(text: string): string | null {
+  const words = [...new Set((text.toLowerCase().match(/[a-z0-9]{3,}/g) || []).filter((w) => !STOP.has(w)))].slice(0, 14);
+  return words.length ? words.join(' | ') : null;
+}
+
+/**
+ * Hybrid search inside one document: Postgres full-text rank (any query word) fused with pgvector
+ * cosine similarity (only chunks that have embeddings) using Reciprocal Rank Fusion (k = 60).
+ * With no query embedding it is full-text only, so analysis works before embeddings exist.
+ */
 export async function retrieve(
   documentId: string,
   query: string,
-  opts: { k?: number; sections?: DrhpSection[]; embedding?: number[] } = {}
+  opts: { k?: number; sections?: DrhpSection[]; embedding?: number[] | null } = {}
 ): Promise<RetrievedChunk[]> {
-  const [vec] = opts.embedding ? [opts.embedding] : await embedTexts([query], 'RETRIEVAL_QUERY');
-  const vecLiteral = `[${vec.join(',')}]`;
-  const sections = opts.sections?.length ? opts.sections : null;
+  const k = opts.k ?? 8;
+  const tsq = orTsQuery(query);
+  const sectionFilter = opts.sections?.length
+    ? sql`and c.section = any(${sql`ARRAY[${sql.join(opts.sections.map((x) => sql`${x}`), sql`, `)}]::text[]`})`
+    : sql``;
+  const lexical = tsq
+    ? sql`select c.id, row_number() over (order by ts_rank_cd(c.fts, to_tsquery('english', ${tsq})) desc) as rank
+          from drhp_chunks c
+          where c.document_id = ${documentId} and c.fts @@ to_tsquery('english', ${tsq}) ${sectionFilter}
+          order by ts_rank_cd(c.fts, to_tsquery('english', ${tsq})) desc
+          limit ${k * 4}`
+    : sql`select null::int as id, null::bigint as rank where false`;
+  const vec = opts.embedding ? `[${opts.embedding.join(',')}]` : null;
+  const semantic = vec
+    ? sql`select c.id, row_number() over (order by c.embedding <=> ${vec}::vector) as rank
+          from drhp_chunks c
+          where c.document_id = ${documentId} and c.embedding is not null ${sectionFilter}
+          order by c.embedding <=> ${vec}::vector
+          limit ${k * 4}`
+    : sql`select null::int as id, null::bigint as rank where false`;
   const result = (await getDb().execute(sql`
-    select * from drhp_hybrid_search(
-      ${documentId},
-      ${query},
-      ${vecLiteral}::vector,
-      ${opts.k ?? 8},
-      ${sections ? sql`ARRAY[${sql.join(sections.map((s) => sql`${s}`), sql`, `)}]::text[]` : sql`NULL::text[]`}
-    )`)) as unknown as { rows?: SearchRow[] } | SearchRow[];
+    with lexical as (${lexical}), semantic as (${semantic}),
+    fused as (
+      select coalesce(s.id, l.id) as id,
+             coalesce(1.0 / (60 + s.rank), 0.0) + coalesce(1.0 / (60 + l.rank), 0.0) as score
+      from semantic s full outer join lexical l on s.id = l.id
+    )
+    select c.id, c.chunk_index, c.page_start, c.page_end, c.section, c.content, f.score::double precision as score
+    from fused f join drhp_chunks c on c.id = f.id
+    order by f.score desc
+    limit ${k}`)) as unknown as { rows?: SearchRow[] } | SearchRow[];
   const rows: SearchRow[] = Array.isArray(result) ? result : result.rows ?? [];
   return rows.map((r) => ({
     id: Number(r.id),
@@ -52,13 +87,23 @@ export async function retrieve(
   }));
 }
 
+/** Query embeddings when Gemini allows; null (full-text only) on quota errors. */
+async function queryEmbeddings(queries: string[]): Promise<Array<number[] | null>> {
+  try {
+    return await embedTexts(queries, 'RETRIEVAL_QUERY');
+  } catch (err) {
+    if (err instanceof AiQuotaError) return queries.map(() => null);
+    throw err;
+  }
+}
+
 /** Runs several queries and merges unique chunks in page order, for an LLM context window. */
 export async function retrieveMany(
   documentId: string,
   queries: string[],
   opts: { kPerQuery?: number; sections?: DrhpSection[]; maxChunks?: number } = {}
 ): Promise<RetrievedChunk[]> {
-  const embeddings = await embedTexts(queries, 'RETRIEVAL_QUERY');
+  const embeddings = await queryEmbeddings(queries);
   const seen = new Map<number, RetrievedChunk>();
   for (let i = 0; i < queries.length; i++) {
     const hits = await retrieve(documentId, queries[i], { k: opts.kPerQuery ?? 5, sections: opts.sections, embedding: embeddings[i] });

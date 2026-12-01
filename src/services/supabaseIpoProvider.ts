@@ -5,6 +5,7 @@ import type { LiveMarketIpoItem } from '@/types/liveMarket';
 import type { LiveIpoDetail, LiveIpoSummary } from '@/types/ipo';
 import type { IPODataProvider } from './ipoDataProvider';
 import { predictGmpForIpo } from './mlListingGainModel';
+import { latestRatings } from '@/lib/services/drhp/pipeline';
 
 /**
  * Reads every IPO from Supabase (written by the sync in src/lib/ingestion) and maps it to the
@@ -191,9 +192,14 @@ export class SupabaseIpoProvider implements IPODataProvider {
     // IPOs anyone can bid on yet, so they are left out of the market lists.
     const views = (await IpoRepository.listView()).filter((v) => v.status !== 'Upcoming' || Boolean(v.openDate));
     const quotes = await loadQuotes(views.filter((v) => v.status === 'Listed').map((v) => v.symbol));
+    const ratings = await latestRatings(views.map((v) => v.symbol)).catch(() => new Map());
     const now = new Date();
     const items = views
-      .map((v) => viewToLiveItem(v, quotes.get(v.symbol), now))
+      .map((v) => {
+        const item = viewToLiveItem(v, quotes.get(v.symbol), now);
+        const rating = ratings.get(v.symbol);
+        return rating ? { ...item, drhpRating: rating } : item;
+      })
       .sort((a, b) => {
         const s = ORDER[a.status] - ORDER[b.status];
         if (s !== 0) return s;
