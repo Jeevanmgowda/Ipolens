@@ -55,7 +55,7 @@ describe('Live market data for stored IPOs', () => {
   beforeEach(async () => {
     ({ close } = await createTestDatabase());
     clearMarketDataCaches();
-    clearSupabaseIpoCache();
+    clearSupabaseIpoCache({ hard: true });
     requested = [];
     vi.stubGlobal(
       'fetch',

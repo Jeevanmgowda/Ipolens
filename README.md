@@ -60,7 +60,8 @@ Configured variables:
 | `USE_MOCK_MARKET_DATA` | Free-development mode toggle | `true` |
 | `UPSTOX_CLIENT_ID` | Upstox Developer API Key (Client ID) | (Optional) |
 | `UPSTOX_CLIENT_SECRET` | Upstox App Secret | (Optional) |
-| `UPSTOX_ACCESS_TOKEN` | OAuth2 Bearer Access Token | (Optional) |
+| `UPSTOX_ANALYTICS_TOKEN` | 1-year read-only Analytics Token for live market data (recommended) | (Optional) |
+| `UPSTOX_ACCESS_TOKEN` | Daily OAuth2 access token (fallback; also stored in Redis/Postgres after login) | (Optional) |
 | `IPO_API_KEY` | External primary market API key | (Optional) |
 | `GMP_API_KEY` | Grey market premium aggregator key | (Optional) |
 | `REDIS_URL` | Redis URL for quotation caching | (Optional) |
@@ -75,7 +76,10 @@ Configured variables:
 2. Navigate to **Apps** and click **New App**.
 3. Set your Redirect URI to `http://localhost:3000/api/auth/callback/upstox`.
 4. Copy your **API Key** into `UPSTOX_CLIENT_ID` and **API Secret** into `UPSTOX_CLIENT_SECRET`.
-5. Authenticate via OAuth2 to generate your daily `UPSTOX_ACCESS_TOKEN`.
+5. **Recommended:** generate an **Analytics Token** for the app and set `UPSTOX_ANALYTICS_TOKEN`. It is read-only, valid for about a year, and covers quotes, historical candles and the V3 WebSocket feed, so live data never stops at the daily 3:30 AM IST expiry.
+6. Optional: authenticate via OAuth2 at `/api/auth/upstox` to generate a daily `UPSTOX_ACCESS_TOKEN`. The callback stores it in Redis + Postgres (`provider_tokens`), so all instances (including Vercel) use it without a restart.
+
+All Upstox calls go through `src/lib/upstox/client.ts` (`upstoxFetch`). It picks the Analytics Token first and then the daily token. It retries once with a newer token after a 401 and backs off on 429/5xx. When no token is available, services keep their NSE/Yahoo/mock fallbacks. `/api/auth/upstox/status` reports which token is active (`tokenKind`, `tokenSource`, `expiresAt`).
 
 #### Gemini AI (DRHP Prospectus Analysis)
 1. Visit **[Google AI Studio](https://aistudio.google.com/)**.

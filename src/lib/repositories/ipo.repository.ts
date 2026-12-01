@@ -220,6 +220,43 @@ function toRecord(r: typeof schema.iposTable.$inferSelect): IpoRecord {
   };
 }
 
+export interface GmpHistoryRow {
+  date: string;
+  gmp: number;
+  gmpPercent: number | null;
+  source: string;
+  fetchedAt: string;
+}
+
+function toGmpRow(r: typeof schema.ipoGmpHistoryTable.$inferSelect): GmpHistoryRow {
+  return {
+    date: r.recordedAt.toISOString().slice(0, 10),
+    gmp: Number(r.gmp),
+    gmpPercent: num(r.gmpPercent),
+    source: r.source || 'unknown',
+    fetchedAt: (r.fetchedAt || r.recordedAt).toISOString(),
+  };
+}
+
+const GMP_FRESH_MS = 60_000;
+const GMP_STALE_MS = 10 * 60_000;
+const gmpShared = globalThis as unknown as {
+  __ipolensGmpCache?: Map<string, { at: number; rows: GmpHistoryRow[] }>;
+  __ipolensGmpLoads?: Map<string, Promise<GmpHistoryRow[]>>;
+};
+const gmpCache = () => (gmpShared.__ipolensGmpCache ??= new Map());
+const gmpLoads = () => (gmpShared.__ipolensGmpLoads ??= new Map());
+
+/** Marks cached GMP history stale (served once more while it reloads); `null` clears all. */
+export function invalidateGmpHistory(symbol: string | null): void {
+  if (symbol === null) {
+    gmpCache().clear();
+    return;
+  }
+  const hit = gmpCache().get(symbol.toUpperCase());
+  if (hit) hit.at = Math.min(hit.at, Date.now() - GMP_FRESH_MS);
+}
+
 export class IpoRepository {
   static async upsert(rec: IpoUpsert): Promise<string> {
     const db = getDb();
@@ -387,6 +424,7 @@ export class IpoRepository {
     source: string
   ): Promise<number> {
     if (!points.length) return 0;
+    invalidateGmpHistory(symbol);
     const db = getDb();
     const existing = await db
       .select({
@@ -435,19 +473,67 @@ export class IpoRepository {
     return fresh.length;
   }
 
+  /** GMP history rows for many IPOs in one query (keyed by symbol, oldest first). */
+  static async gmpHistoryMany(symbols: string[]): Promise<Map<string, GmpHistoryRow[]>> {
+    const wanted = [...new Set(symbols.map((s) => s.toUpperCase()))];
+    const out = new Map<string, GmpHistoryRow[]>(wanted.map((s) => [s, []]));
+    if (!wanted.length) return out;
+    const rows = await getDb()
+      .select()
+      .from(schema.ipoGmpHistoryTable)
+      .where(inArray(schema.ipoGmpHistoryTable.symbol, wanted))
+      .orderBy(schema.ipoGmpHistoryTable.recordedAt);
+    for (const r of rows) out.get(r.symbol)?.push(toGmpRow(r));
+    return out;
+  }
+
+  /**
+   * GMP history through a process-wide cache: fresh for 60 s, then served stale (up to 10 min)
+   * while one background read refreshes it. Writes mark the symbol stale.
+   */
+  static async gmpHistoryCached(symbol: string): Promise<GmpHistoryRow[]> {
+    const key = symbol.toUpperCase();
+    const hit = gmpCache().get(key);
+    const age = hit ? Date.now() - hit.at : Infinity;
+    if (hit && age < GMP_FRESH_MS) return hit.rows;
+    const load = () => {
+      const running = gmpLoads().get(key);
+      if (running) return running;
+      const p = this.gmpHistory(key)
+        .then((rows) => {
+          gmpCache().set(key, { at: Date.now(), rows });
+          return rows;
+        })
+        .finally(() => gmpLoads().delete(key));
+      gmpLoads().set(key, p);
+      return p;
+    };
+    if (hit && age < GMP_STALE_MS) {
+      void load().catch(() => {});
+      return hit.rows;
+    }
+    return load();
+  }
+
+  /** Loads GMP history for several IPOs into the cache in one query (e.g. all open issues). */
+  static async preloadGmpHistory(symbols: string[]): Promise<void> {
+    const missing = symbols.map((s) => s.toUpperCase()).filter((s) => {
+      const hit = gmpCache().get(s);
+      return !hit || Date.now() - hit.at >= GMP_FRESH_MS;
+    });
+    if (!missing.length) return;
+    const many = await this.gmpHistoryMany(missing);
+    const now = Date.now();
+    for (const [sym, rows] of many) gmpCache().set(sym, { at: now, rows });
+  }
+
   static async gmpHistory(symbol: string) {
     const rows = await getDb()
       .select()
       .from(schema.ipoGmpHistoryTable)
       .where(eq(schema.ipoGmpHistoryTable.symbol, symbol.toUpperCase()))
       .orderBy(schema.ipoGmpHistoryTable.recordedAt);
-    return rows.map((r) => ({
-      date: r.recordedAt.toISOString().slice(0, 10),
-      gmp: Number(r.gmp),
-      gmpPercent: num(r.gmpPercent),
-      source: r.source || 'unknown',
-      fetchedAt: (r.fetchedAt || r.recordedAt).toISOString(),
-    }));
+    return rows.map(toGmpRow);
   }
 
   static async latestSubscription(symbol: string) {
@@ -473,10 +559,14 @@ export class IpoRepository {
   /** Builds the API view (one shape for every IPO endpoint) with latest subscription, GMP and AI prediction. */
   static async listView(filter?: { status?: IpoLifecycleStatus; symbols?: string[] }): Promise<IpoDbView[]> {
     const db = getDb();
-    let records = await this.listAll();
+    let records: IpoRecord[];
     if (filter?.symbols?.length) {
-      const wanted = new Set(filter.symbols.map((s) => s.toUpperCase()));
-      records = records.filter((r) => wanted.has(r.symbol));
+      // Only the requested IPOs: one indexed lookup instead of loading every row.
+      const wanted = [...new Set(filter.symbols.map((s) => s.toUpperCase()))];
+      const rows = await db.select().from(schema.iposTable).where(inArray(schema.iposTable.symbol, wanted));
+      records = rows.map(toRecord);
+    } else {
+      records = await this.listAll();
     }
     if (filter?.status) records = records.filter((r) => r.status === filter.status);
     if (!records.length) return [];

@@ -13,6 +13,7 @@ import {
 } from 'recharts';
 import { Flame, TrendingUp, Info, RefreshCw, AlertCircle, ArrowUpRight, ArrowDownRight } from 'lucide-react';
 import { GmpTrendResponse } from '@/types/liveMarket';
+import { cachedJson, gmpHistoryUrl, TTL } from '@/lib/client/marketPrefetch';
 
 interface LiveGmpTrendChartProps {
   symbol: string;
@@ -42,9 +43,8 @@ export const LiveGmpTrendChart: React.FC<LiveGmpTrendChartProps> = ({
   const fetchGmpTrend = async (tf: '1D' | '7D' | '1M' | 'All') => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/ipos/${encodeURIComponent(symbol)}/gmp/history?timeframe=${tf}`);
-      const json = await res.json();
-      if (json.success && json.data) {
+      const json = await cachedJson<{ success?: boolean; data?: GmpTrendResponse }>(gmpHistoryUrl(symbol, tf), TTL.gmp);
+      if (json?.success && json.data) {
         setData(json.data);
       }
     } catch (e) {

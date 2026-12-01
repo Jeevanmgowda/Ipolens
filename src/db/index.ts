@@ -2,6 +2,7 @@ import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from './schema';
+import { databaseConnectionHint } from './connectionHint';
 
 /**
  * PostgreSQL Database Connection with Drizzle ORM
@@ -37,6 +38,10 @@ let sqlConnection: ReturnType<typeof postgres> | null = null;
 let isDbCircuitOpen = false;
 let dbCircuitCooldownUntil = 0;
 let lastDbWarningTime = 0;
+let recentNetworkFailures: number[] = [];
+const CIRCUIT_FAILURE_THRESHOLD = 3;
+const CIRCUIT_WINDOW_MS = 30_000;
+const CIRCUIT_COOLDOWN_MS = 15_000;
 
 export function isDatabaseActive(): boolean {
   if (!isPostgresConfigured || dbClient === null) return false;
@@ -62,13 +67,21 @@ export function reportDatabaseFailure(operation: string, err: any): void {
     err?.message?.includes('ETIMEDOUT');
 
   if (isNetworkTimeout) {
-    isDbCircuitOpen = true;
-    dbCircuitCooldownUntil = Date.now() + 60_000;
-
+    // One slow connect (e.g. a cold TLS handshake to the pooler) must not take every IPO
+    // endpoint down: open the breaker only after repeated failures, and only briefly.
     const now = Date.now();
+    recentNetworkFailures = recentNetworkFailures.filter((t) => now - t < CIRCUIT_WINDOW_MS);
+    recentNetworkFailures.push(now);
+    if (recentNetworkFailures.length < CIRCUIT_FAILURE_THRESHOLD) return;
+
+    isDbCircuitOpen = true;
+    dbCircuitCooldownUntil = now + CIRCUIT_COOLDOWN_MS;
+    recentNetworkFailures = [];
     if (now - lastDbWarningTime > 60_000) {
+      const hint = databaseConnectionHint(connectionString);
       console.warn(
-        `[Database] PostgreSQL connection unreachable (${err?.cause?.code || err?.code || 'TIMEOUT'}). Activating in-memory store fallback for 60s.`
+        `[Database] PostgreSQL connection unreachable (${err?.cause?.code || err?.code || 'TIMEOUT'}). Pausing database access for ${CIRCUIT_COOLDOWN_MS / 1000}s.` +
+          (hint ? `\n[Database] Hint: ${hint}` : '')
       );
       lastDbWarningTime = now;
     }
@@ -77,16 +90,28 @@ export function reportDatabaseFailure(operation: string, err: any): void {
   }
 }
 
+const globalForDb = globalThis as unknown as {
+  __ipolensSql?: ReturnType<typeof postgres>;
+  __ipolensDb?: ReturnType<typeof drizzle<typeof schema>>;
+};
+
 if (isPostgresConfigured) {
   try {
-    sqlConnection = postgres(connectionString, {
-      max: 5,
-      idle_timeout: 20,
-      connect_timeout: 2,
-      prepare: false, // Recommended for Supabase / Neon connection pooler (PgBouncer)
-    });
-    dbClient = drizzle(sqlConnection, { schema });
-    console.log('[Database] PostgreSQL connection pool initialized with Drizzle ORM.');
+    if (globalForDb.__ipolensSql && globalForDb.__ipolensDb) {
+      sqlConnection = globalForDb.__ipolensSql;
+      dbClient = globalForDb.__ipolensDb;
+    } else {
+      sqlConnection = postgres(connectionString, {
+        max: 5,
+        idle_timeout: 20,
+        connect_timeout: 10,
+        prepare: false, // Recommended for Supabase / Neon connection pooler (PgBouncer)
+      });
+      dbClient = drizzle(sqlConnection, { schema });
+      globalForDb.__ipolensSql = sqlConnection;
+      globalForDb.__ipolensDb = dbClient;
+      console.log('[Database] PostgreSQL connection pool initialized with Drizzle ORM.');
+    }
   } catch (error) {
     console.warn('[Database] Notice: PostgreSQL connection initialization warning:', error);
   }

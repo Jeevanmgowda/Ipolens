@@ -1,51 +1,86 @@
 import { NextResponse } from 'next/server';
 import { requireAdminInProduction } from '@/lib/security/adminGuard';
+import { getUpstoxMarketToken, getUpstoxUserToken } from '@/lib/upstox/token';
+import { upstoxFetch } from '@/lib/upstox/client';
 
 export const dynamic = 'force-dynamic';
+
+/** Reliance on NSE: a liquid instrument used only to prove an Analytics Token can read quotes. */
+const PROBE_INSTRUMENT = 'NSE_EQ|INE002A01018';
 
 export async function GET(request: Request) {
   const denied = await requireAdminInProduction(request);
   if (denied) return denied;
 
-  const token = process.env.UPSTOX_ACCESS_TOKEN || '';
   const clientId = process.env.UPSTOX_CLIENT_ID || process.env.UPSTOX_API_KEY || '';
   const clientSecret = process.env.UPSTOX_CLIENT_SECRET || process.env.UPSTOX_API_SECRET || '';
+  const isProd = process.env.NODE_ENV === 'production';
 
-  if (!token || token.length < 20 || token.includes('your_')) {
+  const market = await getUpstoxMarketToken();
+  const userToken = await getUpstoxUserToken();
+
+  const base = {
+    configured: Boolean(clientId && clientSecret) || market.kind === 'analytics',
+    hasToken: Boolean(market.token),
+    tokenKind: market.kind,
+    tokenSource: market.source,
+    expiresAt: market.expiresAt?.toISOString() ?? null,
+    dailyTokenAvailable: Boolean(userToken.token),
+    dailyTokenExpiresAt: userToken.expiresAt?.toISOString() ?? null,
+    authUrl: '/api/auth/upstox',
+  };
+
+  if (!market.token) {
     return NextResponse.json({
-      configured: Boolean(clientId && clientSecret),
-      hasToken: false,
+      ...base,
       valid: false,
-      message: clientId ? 'Upstox App configured, but token needs generation.' : 'Upstox Client ID / Secret missing in .env.local',
-      authUrl: '/api/auth/upstox',
+      message: clientId
+        ? 'No Upstox token. Set UPSTOX_ANALYTICS_TOKEN for market data, or log in to generate a daily token.'
+        : 'Upstox Client ID / Secret missing and no UPSTOX_ANALYTICS_TOKEN set.',
     });
   }
 
   try {
-    const res = await fetch('https://api.upstox.com/v2/user/profile', {
-      headers: {
-        'Accept': 'application/json',
-        'Authorization': `Bearer ${token.trim()}`,
-      },
-    });
+    if (market.kind === 'analytics') {
+      // Analytics Tokens are read-only: /user/profile returns 403 by design, so probe a quote.
+      const res = await upstoxFetch(
+        `/v2/market-quote/quotes?instrument_key=${encodeURIComponent(PROBE_INSTRUMENT)}`,
+        { timeoutMs: 4000, maxRetries: 0 }
+      );
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        return NextResponse.json({
+          ...base,
+          valid: false,
+          status: res.status,
+          error: err.errors?.[0]?.message || 'Upstox rejected the Analytics Token.',
+          message: 'UPSTOX_ANALYTICS_TOKEN was rejected. Regenerate it in the Upstox developer portal.',
+        });
+      }
+      return NextResponse.json({
+        ...base,
+        valid: true,
+        user: 'Upstox Analytics Token (read-only)',
+        broker: 'Upstox Developer v2/v3',
+        message: 'Live market data active via the long-lived Analytics Token.',
+      });
+    }
 
+    const res = await upstoxFetch('/v2/user/profile', { scope: 'user', timeoutMs: 4000, maxRetries: 0 });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       return NextResponse.json({
-        configured: true,
-        hasToken: true,
+        ...base,
         valid: false,
         status: res.status,
         error: err.errors?.[0]?.message || 'Upstox token is expired or unauthorized.',
         message: 'Your daily Upstox token has expired (Upstox tokens expire daily). Click to refresh.',
-        authUrl: '/api/auth/upstox',
       });
     }
 
     const data = await res.json();
     return NextResponse.json({
-      configured: true,
-      hasToken: true,
+      ...base,
       valid: true,
       user: data.data?.user_name || data.data?.user_id || 'Upstox Trader',
       userId: data.data?.user_id,
@@ -55,12 +90,10 @@ export async function GET(request: Request) {
   } catch (error: any) {
     console.error('[API] /api/auth/upstox/status:', error);
     return NextResponse.json({
-      configured: true,
-      hasToken: true,
+      ...base,
       valid: false,
-      error: process.env.NODE_ENV === 'production' ? 'Upstox verification request failed.' : String(error?.message || error),
+      error: isProd ? 'Upstox verification request failed.' : String(error?.message || error),
       message: 'Failed to verify Upstox token connection.',
-      authUrl: '/api/auth/upstox',
     });
   }
 }

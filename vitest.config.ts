@@ -31,7 +31,9 @@ export default defineConfig({
   test: {
     environment: 'node',
     globals: true,
-    testTimeout: 15000,
+    // Route tests cold-import large module graphs (Next, Drizzle, Gemini) while other files run in
+    // parallel; 15 s made the first such test in a file flaky on slower machines.
+    testTimeout: 60000,
     hookTimeout: 15000,
     // Only run tests in the main tests/ directory
     include: ['tests/*.test.ts'],

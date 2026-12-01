@@ -40,7 +40,7 @@ export const IpoMarketOverview: React.FC<IpoMarketOverviewProps> = ({
   topGmp,
   onSelectIpo,
 }) => {
-  const activeOverview = data?.overview || overview || {
+  const activeOverview = overview || data?.overview || {
     upcomingCount: 0,
     openCount: 0,
     closingSoonCount: 0,
@@ -112,7 +112,7 @@ export const IpoMarketOverview: React.FC<IpoMarketOverviewProps> = ({
             </span>
             <span className="text-xs text-purple-400 block font-medium mt-0.5">Secondary Trading</span>
           </div>
-          <p className="text-[10px] text-slate-500 mt-2">Live NSE quotes active</p>
+          <p className="text-[10px] text-slate-500 mt-2">Exchange quotes (may be delayed)</p>
         </div>
 
         {/* Card 5: Total IPOs Tracked */}

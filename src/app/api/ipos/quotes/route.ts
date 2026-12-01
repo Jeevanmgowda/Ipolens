@@ -7,16 +7,14 @@ import { MarketDataService } from '@/lib/services/market-data.service';
 
 /**
  * Live (delayed up to ~15 min) prices for listed IPOs, used to refresh the cards in place.
- * GET /api/ipos/quotes?symbols=A,B,C — at most 60 symbols, and only IPOs that are listed in
- * Supabase, so this cannot be used as an open proxy to the quote source.
+ * GET /api/ipos/quotes?symbols=A,B,C — at most 60 symbols, and only IPOs in the listed set
+ * (Supabase, or the live NSE fallback when the database is down), so this cannot be used as
+ * an open proxy to the quote source. Quotes are saved to Supabase when it is reachable.
  */
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
-  if (!isDatabaseConfigured()) {
-    return NextResponse.json({ success: false, error: 'Database is not configured.' }, { status: 503 });
-  }
   const raw = new URL(request.url).searchParams.get('symbols') || '';
   const requested = [...new Set(raw.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean))].slice(0, 60);
   if (!requested.length) {
@@ -32,9 +30,18 @@ export async function GET(request: Request) {
       if (q) quotes[sym] = { ...q, symbol: sym };
     }
 
+    // Persisting quotes is best-effort: an unreachable database must not hide live prices.
     const entries = Object.values(quotes);
-    if (entries.length > 0) {
-      const db = getDb();
+    let db: ReturnType<typeof getDb> | null = null;
+    if (entries.length > 0 && isDatabaseConfigured()) {
+      try {
+        db = getDb();
+      } catch {
+        db = null;
+      }
+    }
+    if (db && entries.length > 0) {
+      const store = db;
       await Promise.all(
         entries.map((q) => {
           const values = {
@@ -49,7 +56,7 @@ export async function GET(request: Request) {
             changePercent: q.changePercent.toFixed(2),
             timestamp: new Date(q.timestamp),
           };
-          return db
+          return store
             .insert(schema.marketQuotesTable)
             .values(values)
             .onConflictDoUpdate({ target: schema.marketQuotesTable.symbol, set: values })

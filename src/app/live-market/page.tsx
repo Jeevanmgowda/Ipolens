@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useStableCallback } from '@/hooks/useStableCallback';
 import { useLiveIpoQuotes } from '@/hooks/useLiveIpoQuotes';
 import { Navbar } from '@/components/Navbar';
 import { LiveMarketHeader } from '@/components/live-market/LiveMarketHeader';
 import { IpoMarketOverview } from '@/components/live-market/IpoMarketOverview';
-import { IpoCategoriesTabs, getEffectiveIpoStatus } from '@/components/live-market/IpoCategoriesTabs';
+import { IpoCategoriesTabs, computeLiveMarketOverview, getEffectiveIpoStatus } from '@/components/live-market/IpoCategoriesTabs';
 import { IpoDetailModal } from '@/components/radar/IpoDetailModal';
 import { LiveGmpTrendChart } from '@/components/live-market/LiveGmpTrendChart';
 import { LiveStockPriceChart } from '@/components/live-market/LiveStockPriceChart';
@@ -27,6 +28,7 @@ import {
 import { useRouter } from 'next/navigation';
 import { getCanonicalSymbol, isSameIpo, isFalseOrDemoSymbol } from '@/lib/utils/ipoDeduplication';
 import { predictGmpForIpo } from '@/services/mlListingGainModel';
+import { ipoDataNotice, type IpoCategoryResponseMeta } from '@/lib/utils/ipoDataNotice';
 
 export default function LiveMarketPage() {
   const router = useRouter();
@@ -95,23 +97,34 @@ export default function LiveMarketPage() {
       ]);
 
       const allItems: LiveMarketIpoItem[] = [];
+      const categoryJsons: Array<IpoCategoryResponseMeta | null> = [];
 
       if (upcomingRes.status === 'fulfilled') {
         const uJson = await upcomingRes.value.json();
+        categoryJsons.push(uJson);
         if (uJson.success && Array.isArray(uJson.data)) allItems.push(...uJson.data);
       }
       if (openRes.status === 'fulfilled') {
         const oJson = await openRes.value.json();
+        categoryJsons.push(oJson);
         if (oJson.success && Array.isArray(oJson.data)) allItems.push(...oJson.data);
       }
       if (closedRes.status === 'fulfilled') {
         const cJson = await closedRes.value.json();
+        categoryJsons.push(cJson);
         if (cJson.success && Array.isArray(cJson.data)) allItems.push(...cJson.data);
       }
       if (listedRes.status === 'fulfilled') {
         const lJson = await listedRes.value.json();
+        categoryJsons.push(lJson);
         if (lJson.success && Array.isArray(lJson.data)) allItems.push(...lJson.data);
       }
+      // Rejected requests count as failures; explain fallback or empty data instead of silent zeros.
+      for (const r of [upcomingRes, openRes, closedRes, listedRes]) {
+        if (r.status === 'rejected') categoryJsons.push(null);
+      }
+      const dataNotice = ipoDataNotice(categoryJsons);
+      if (dataNotice) setErrorNotice(dataNotice);
 
       // Deduplicate by canonical symbol and company name across all category feeds
       const uniqueList: LiveMarketIpoItem[] = [];
@@ -275,59 +288,36 @@ export default function LiveMarketPage() {
   };
 
   // Dynamically compute live KPIs strictly synchronized with deduplicated effective IPO statuses
-  const liveOverview = useMemo(() => {
-    let upcomingCount = 0;
-    let openCount = 0;
-    let closedCount = 0;
-    let recentlyListedCount = 0;
-    let closingSoonCount = 0;
+  const liveOverview = useMemo(() => computeLiveMarketOverview(ipos), [ipos]);
 
+  const liveLastUpdated = useMemo(() => {
+    let latestMs = 0;
     for (const item of ipos) {
-      const eff = getEffectiveIpoStatus(item);
-      if (eff === 'open') {
-        openCount++;
-        if (item.isClosingSoon || (item.remainingTime && item.remainingTime.includes('Hours Left'))) {
-          closingSoonCount++;
+      for (const ts of [item.quoteUpdatedAt, item.liveCheckedAt]) {
+        if (ts) {
+          const ms = new Date(ts).getTime();
+          if (Number.isFinite(ms) && ms > latestMs) latestMs = ms;
         }
-      } else if (eff === 'upcoming') {
-        upcomingCount++;
-      } else if (eff === 'closed') {
-        closedCount++;
-      } else if (eff === 'listed') {
-        recentlyListedCount++;
       }
     }
+    if (latestMs > 0) {
+      return new Date(latestMs).toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    }
+    return lastUpdated || 'Syncing...';
+  }, [ipos, lastUpdated]);
 
-    const listed = ipos.filter((i) => getEffectiveIpoStatus(i) === 'listed');
-    const primary = ipos.filter((i) => getEffectiveIpoStatus(i) !== 'listed');
 
-    const validGainers = listed.filter((i) => i.currentPrice && i.dayChangePercent !== undefined);
-    const topGainer = validGainers.length > 0
-      ? [...validGainers].sort((a, b) => (b.dayChangePercent || 0) - (a.dayChangePercent || 0))[0]
-      : listed[0];
-
-    const validSubscribed = primary.filter((i) => (i.currentSubscription || 0) > 0);
-    const topSubscribed = validSubscribed.length > 0
-      ? [...validSubscribed].sort((a, b) => (b.currentSubscription || 0) - (a.currentSubscription || 0))[0]
-      : primary[0];
-
-    const validGmp = primary.filter((i) => (i.gmp || 0) > 0);
-    const topGmp = validGmp.length > 0
-      ? [...validGmp].sort((a, b) => (b.gmpPercent || 0) - (a.gmpPercent || 0))[0]
-      : primary[0];
-
-    return {
-      upcomingCount,
-      openCount,
-      closingSoonCount,
-      recentlyListedCount,
-      totalTrackedCount: ipos.length,
-      topGainer,
-      topSubscribed,
-      topGmp,
-    };
-  }, [ipos]);
-
+  // Stable handlers so the memoized card list does not re-render when a modal opens.
+  const stableToggleWatchlist = useStableCallback(handleToggleWatchlist);
+  const stableOpenDetails = useStableCallback((ipo: LiveMarketIpoItem) => handleOpenDetails(ipo, 'overview'));
+  const stableOpenGmp = useStableCallback((ipo: LiveMarketIpoItem) => setSelectedIpoForGmp(ipo));
+  const stableOpenChart = useStableCallback((ipo: LiveMarketIpoItem) => setSelectedIpoForStockChart(ipo));
   return (
     <div className="min-h-screen flex flex-col bg-[#060913] text-slate-100 selection:bg-emerald-500/30 selection:text-white">
       {/* Global Navigation Bar */}
@@ -361,7 +351,7 @@ export default function LiveMarketPage() {
         {/* 1. LIVE MARKET HEADER */}
         <LiveMarketHeader
           marketStatus={overviewData?.marketStatus || 'OPEN'}
-          lastUpdated={lastUpdated || 'Syncing...'}
+          lastUpdated={liveLastUpdated}
           isRefreshing={isRefreshing}
           connectionStatus={overviewData?.connectionStatus || (overviewData?.isMock ? 'DEMO' : 'LIVE')}
           isMock={overviewData?.isMock ?? true}
@@ -383,30 +373,20 @@ export default function LiveMarketPage() {
         <IpoCategoriesTabs
           ipos={ipos}
           watchlist={watchlist}
-          onToggleWatchlist={handleToggleWatchlist}
-          onOpenDetails={(ipo) => handleOpenDetails(ipo, 'overview')}
-          onOpenGmpTrend={(ipo) => setSelectedIpoForGmp(ipo)}
-          onOpenStockChart={(ipo) => setSelectedIpoForStockChart(ipo)}
+          onToggleWatchlist={stableToggleWatchlist}
+          onOpenDetails={stableOpenDetails}
+          onOpenGmpTrend={stableOpenGmp}
+          onOpenStockChart={stableOpenChart}
+          prefetchSurface="live-market"
         />
       </main>
 
-      {/* FOOTER */}
-      <footer className="border-t border-white/5 py-6 bg-slate-950/80 text-xs text-slate-500 mt-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <img src="/logo.png" alt="IPOLENS" className="h-6 w-auto object-contain opacity-80" />
-            <span>• Live IPO Market & Real-Time Trading Intelligence</span>
-          </div>
-          <div className="text-slate-400 font-mono text-[11px] text-center sm:text-right">
-            Upstox Market Feed V3 Architecture • Direct NSE Order Book • SEBI Regulatory Disclaimer Compliant
-          </div>
-        </div>
-      </footer>
 
       {/* EXTENDED IPO DETAILS MODAL (Requirement 4, 5, 6) */}
       {selectedIpoForDetail && (
         <IpoDetailModal
           symbol={selectedIpoForDetail.symbol}
+          initialIpo={selectedIpoForDetail}
           isOpen={!!selectedIpoForDetail}
           onClose={() => setSelectedIpoForDetail(null)}
           onApplyWithPans={handleApplyWithPans}

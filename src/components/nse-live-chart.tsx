@@ -27,6 +27,7 @@ import { TradingViewChart } from './radar/TradingViewChart';
 import { AiStockPrediction } from '@/types/ai-prediction';
 import { AiStockPredictionPanel } from './charts/AiStockPredictionPanel';
 import { requestAiPrediction } from '@/lib/client/aiPrediction';
+import { cachedJson, radarCandlesUrl, TTL } from '@/lib/client/marketPrefetch';
 
 interface NseLiveChartProps {
   instrumentKey: string;
@@ -119,32 +120,13 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
   const fetchCandles = async (tfValue: string) => {
     setLoading(true);
     try {
-      const tfObj = TIMEFRAMES.find((t) => t.value === tfValue) || TIMEFRAMES[0];
-      const today = new Date().toISOString().split('T')[0];
-      let fromDate: string;
-
-      if (tfValue === '1D') {
-        fromDate = today;
-      } else if (tfValue === '1W') {
-        const d = new Date();
-        d.setDate(d.getDate() - 7);
-        fromDate = d.toISOString().split('T')[0];
-      } else if (tfValue === '1M') {
-        const d = new Date();
-        d.setDate(d.getDate() - 30);
-        fromDate = d.toISOString().split('T')[0];
-      } else {
-        const d = new Date();
-        d.setFullYear(d.getFullYear() - 1);
-        fromDate = d.toISOString().split('T')[0];
-      }
-
-      const res = await fetch(
-        `/api/ipos/charts?instrumentKey=${encodeURIComponent(activeInstrumentKey)}&interval=${tfObj.interval}&from=${fromDate}&to=${today}`
+      // Same URL as the card's hover prefetch, so a prefetched response is reused.
+      const json = await cachedJson<{ success?: boolean; candles?: CandleData[] }>(
+        radarCandlesUrl(activeInstrumentKey, tfValue),
+        TTL.candles
       );
-      const json = await res.json();
 
-      if (json.success && Array.isArray(json.candles)) {
+      if (json?.success && Array.isArray(json.candles)) {
         setCandles(json.candles);
         fetchAiPrediction(json.candles);
       }
@@ -258,7 +240,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
               <span className="font-mono font-bold text-white text-base">NSE:{displaySymbol}</span>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Live NSE Exchange Feed
+                NSE market data (may be delayed)
               </span>
             </div>
             <div className="flex items-baseline gap-2.5">
@@ -374,7 +356,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
           <div className="w-full h-80 flex flex-col items-center justify-center gap-3">
             <RefreshCw className="w-6 h-6 text-cyan-400 animate-spin" />
             <div className="space-y-1 text-center font-mono text-xs text-slate-400">
-              <p>Connecting to Live NSE Exchange Data Pipeline...</p>
+              <p>Loading market data…</p>
               <p className="text-[10px] text-slate-500">Querying real historical candlestick data for {displaySymbol}</p>
             </div>
           </div>

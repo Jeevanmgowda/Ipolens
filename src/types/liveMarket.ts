@@ -170,6 +170,10 @@ export interface LiveMarketOverviewResponse {
   topSubscribed?: LiveMarketIpoItem;
   topGmp?: LiveMarketIpoItem;
   alerts?: MarketAlertItem[];
+  /** Where the IPO list came from ('database' | 'nse-fallback' | 'mock'). */
+  dataSource?: 'database' | 'nse-fallback' | 'mock';
+  /** Set when the database could not be used ('database-empty' | 'database-unreachable' | 'fallback-failed'). */
+  dataWarning?: 'database-empty' | 'database-unreachable' | 'fallback-failed';
 }
 
 export interface MarketAlertItem {

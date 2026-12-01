@@ -13,6 +13,7 @@ import {
 import { predictGmpForIpo } from '@/services/mlListingGainModel';
 import { IpoLogo } from '@/components/ui/IpoLogo';
 import { DrhpRatingBadge } from './DrhpRatingBadge';
+import { prefetchForCard } from '@/lib/client/marketPrefetch';
 import {
   Search,
   Filter,
@@ -73,6 +74,8 @@ interface IpoCategoriesTabsProps {
   onOpenDetails: (ipo: LiveMarketIpoItem) => void;
   onOpenGmpTrend: (ipo: LiveMarketIpoItem) => void;
   onOpenStockChart: (ipo: LiveMarketIpoItem) => void;
+  /** Which chart the page opens, so hovering a button prefetches the right data. */
+  prefetchSurface?: 'radar' | 'live-market';
   onAnalyzeAi?: (symbol: string, companyName: string) => void;
 }
 
@@ -198,13 +201,155 @@ export function getEffectiveIpoStatus(ipo: LiveMarketIpoItem): 'open' | 'upcomin
   return 'upcoming';
 }
 
-export const IpoCategoriesTabs: React.FC<IpoCategoriesTabsProps> = ({
+export function deduplicateAndEnrichIpos(ipos: LiveMarketIpoItem[]): LiveMarketIpoItem[] {
+  const result: LiveMarketIpoItem[] = [];
+  for (const rawIpo of ipos) {
+    if (isFalseOrDemoSymbol(rawIpo.symbol)) continue;
+    const canonical = getCanonicalSymbol(rawIpo.symbol);
+    const isDupIdx = result.findIndex((existing) =>
+      isSameIpo(existing.symbol, existing.companyName, canonical, rawIpo.companyName)
+    );
+
+    const rawPrices = String(rawIpo.priceBand || '').replace(/,/g, '').match(/\d+(?:\.\d+)?/g);
+    const parsedMax = rawPrices && rawPrices.length > 0 ? parseFloat(rawPrices[rawPrices.length - 1]) : 100;
+    const parsedMin = rawPrices && rawPrices.length > 0 ? parseFloat(rawPrices[0]) : parsedMax;
+    const pHigh = rawIpo.priceHigh || rawIpo.issuePrice || rawIpo.priceLow || (rawPrices ? parsedMax : 0);
+    const pLow = rawIpo.priceLow || parsedMin || pHigh;
+
+    const series: 'EQ' | 'SME' | 'DEBT' = rawIpo.series === 'DEBT' ? 'DEBT' : (rawIpo.series === 'SME' ? 'SME' : 'EQ');
+    const lot = series === 'DEBT' ? 1 : (rawIpo.lotSize && rawIpo.lotSize > 0 ? rawIpo.lotSize : 0); // 0 = unknown, shown as —
+    const minInv = rawIpo.minInvestment || (lot && pHigh ? pHigh * lot : 0);
+
+    const sanitized: LiveMarketIpoItem = {
+      ...rawIpo,
+      symbol: canonical || rawIpo.symbol,
+      id: (canonical || rawIpo.symbol).toLowerCase(),
+      priceHigh: pHigh,
+      priceLow: pLow,
+      series,
+      lotSize: lot,
+      minInvestment: minInv,
+    };
+
+    if (isDupIdx === -1) {
+      result.push(sanitized);
+    } else {
+      const existing = result[isDupIdx];
+      const isMergedListed = getEffectiveIpoStatus(existing) === 'listed' || getEffectiveIpoStatus(sanitized) === 'listed';
+      const chosenSeries: 'EQ' | 'SME' | 'DEBT' = (existing.series === 'SME' || sanitized.series === 'SME') ? 'SME' : (existing.series === 'DEBT' || sanitized.series === 'DEBT' ? 'DEBT' : 'EQ');
+      const chosenLot = chosenSeries === 'DEBT' ? 1 : (existing.lotSize > 0 ? existing.lotSize : sanitized.lotSize);
+      const chosenMinInv = existing.minInvestment || sanitized.minInvestment || existing.priceHigh * chosenLot;
+
+      result[isDupIdx] = {
+        ...existing,
+        ...sanitized,
+        symbol: canonical || existing.symbol,
+        id: (canonical || existing.symbol).toLowerCase(),
+        series: chosenSeries,
+        lotSize: chosenLot,
+        minInvestment: chosenMinInv,
+        status: isMergedListed ? 'Listed' : (existing.status === 'Open' || sanitized.status === 'Open' ? 'Open' : (sanitized.status || existing.status)),
+        isListed: isMergedListed,
+        gmp: (sanitized.gmp && sanitized.gmp > 0) ? sanitized.gmp : existing.gmp,
+        gmpPercent: (sanitized.gmpPercent && sanitized.gmpPercent > 0) ? sanitized.gmpPercent : existing.gmpPercent,
+        isAiPredictedGmp: sanitized.isAiPredictedGmp ?? existing.isAiPredictedGmp,
+      };
+    }
+  }
+
+  // Pass 2: Predict GMP for any Open or Upcoming IPO with flat 0 or missing GMP!
+  return result.map((item) => {
+    const eff = getEffectiveIpoStatus(item);
+    if (eff !== 'listed' && item.series !== 'DEBT' && !item.hasGmpData && !item.isAiPredictedGmp && (!item.gmp || item.gmp <= 0) && item.priceHigh > 0) {
+      const pHigh = item.priceHigh || item.priceLow || item.issuePrice || 0;
+      const ml = predictGmpForIpo({
+        symbol: item.symbol,
+        companyName: item.companyName,
+        price: pHigh,
+        series: item.series,
+        currentSubscription: item.currentSubscription || 0,
+        qibSubscription: item.qibSubscription || 0,
+        retailSubscription: item.retailSubscription || 0,
+        niiSubscription: item.niiSubscription || 0,
+        status: eff === 'open' ? 'Open' : 'Upcoming',
+      });
+      if (ml.predictedGmp > 0) {
+        return {
+          ...item,
+          gmp: ml.predictedGmp,
+          gmpPercent: ml.predictedGainPct,
+          isAiPredictedGmp: true,
+          predictedListingPrice: ml.predictedListingPrice,
+        };
+      }
+    }
+    return item;
+  });
+}
+
+export function computeLiveMarketOverview(ipos: LiveMarketIpoItem[]) {
+  const deduped = deduplicateAndEnrichIpos(ipos);
+  let upcomingCount = 0;
+  let openCount = 0;
+  let closedCount = 0;
+  let recentlyListedCount = 0;
+  let closingSoonCount = 0;
+
+  for (const item of deduped) {
+    const eff = getEffectiveIpoStatus(item);
+    if (eff === 'open') {
+      openCount++;
+      if (item.isClosingSoon || (item.remainingTime && (item.remainingTime.includes('Hours Left') || item.remainingTime === 'Closes today'))) {
+        closingSoonCount++;
+      }
+    } else if (eff === 'upcoming') {
+      upcomingCount++;
+    } else if (eff === 'closed') {
+      closedCount++;
+    } else if (eff === 'listed') {
+      recentlyListedCount++;
+    }
+  }
+
+  const listed = deduped.filter((i) => getEffectiveIpoStatus(i) === 'listed');
+  const primary = deduped.filter((i) => getEffectiveIpoStatus(i) !== 'listed');
+
+  const validGainers = listed.filter((i) => i.currentPrice && i.dayChangePercent !== undefined);
+  const topGainer = validGainers.length > 0
+    ? [...validGainers].sort((a, b) => (b.dayChangePercent || 0) - (a.dayChangePercent || 0))[0]
+    : listed[0];
+
+  const validSubscribed = primary.filter((i) => (i.currentSubscription || 0) > 0);
+  const topSubscribed = validSubscribed.length > 0
+    ? [...validSubscribed].sort((a, b) => (b.currentSubscription || 0) - (a.currentSubscription || 0))[0]
+    : primary[0];
+
+  const validGmp = primary.filter((i) => (i.gmp || 0) > 0);
+  const topGmp = validGmp.length > 0
+    ? [...validGmp].sort((a, b) => (b.gmpPercent || 0) - (a.gmpPercent || 0))[0]
+    : primary[0];
+
+  return {
+    upcomingCount,
+    openCount,
+    closedCount,
+    closingSoonCount,
+    recentlyListedCount,
+    totalTrackedCount: deduped.length,
+    topGainer,
+    topSubscribed,
+    topGmp,
+  };
+}
+
+const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
   ipos,
   watchlist,
   onToggleWatchlist,
   onOpenDetails,
   onOpenGmpTrend,
   onOpenStockChart,
+  prefetchSurface = 'radar',
   onAnalyzeAi,
 }) => {
   const [activeTab, setActiveTab] = useState<IpoCategoryTab>('open');
@@ -213,93 +358,14 @@ export const IpoCategoriesTabs: React.FC<IpoCategoriesTabsProps> = ({
   const [watchlistOnly, setWatchlistOnly] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<'gmp' | 'subscription' | 'issuesize' | 'listingdate' | 'price' | 'change' | 'drhp'>('gmp');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
+  // Render cards in pages: drawing all ~360 listed IPOs at once froze the page on every update.
+  const PAGE_SIZE = 24;
+  const filterKey = [activeTab, searchQuery, seriesFilter, watchlistOnly, sortBy, viewMode].join('|');
+  const [shown, setShown] = useState<{ key: string; count: number }>({ key: filterKey, count: PAGE_SIZE });
+  const visibleCount = shown.key === filterKey ? shown.count : PAGE_SIZE;
 
   // Deduplicate ipos by canonical symbol and company name so NO tab or grid ever renders duplicate cards!
-  const deduplicatedIpos = useMemo(() => {
-    const result: LiveMarketIpoItem[] = [];
-    for (const rawIpo of ipos) {
-      if (isFalseOrDemoSymbol(rawIpo.symbol)) continue;
-      const canonical = getCanonicalSymbol(rawIpo.symbol);
-      const isDupIdx = result.findIndex((existing) =>
-        isSameIpo(existing.symbol, existing.companyName, canonical, rawIpo.companyName)
-      );
-
-      const rawPrices = String(rawIpo.priceBand || '').replace(/,/g, '').match(/\d+(?:\.\d+)?/g);
-      const parsedMax = rawPrices && rawPrices.length > 0 ? parseFloat(rawPrices[rawPrices.length - 1]) : 100;
-      const parsedMin = rawPrices && rawPrices.length > 0 ? parseFloat(rawPrices[0]) : parsedMax;
-      const pHigh = rawIpo.priceHigh || rawIpo.issuePrice || rawIpo.priceLow || (rawPrices ? parsedMax : 0);
-      const pLow = rawIpo.priceLow || parsedMin || pHigh;
-
-      const series: 'EQ' | 'SME' | 'DEBT' = rawIpo.series === 'DEBT' ? 'DEBT' : (rawIpo.series === 'SME' ? 'SME' : 'EQ');
-      const lot = series === 'DEBT' ? 1 : (rawIpo.lotSize && rawIpo.lotSize > 0 ? rawIpo.lotSize : 0); // 0 = unknown, shown as —
-      const minInv = rawIpo.minInvestment || (lot && pHigh ? pHigh * lot : 0);
-
-      const sanitized: LiveMarketIpoItem = {
-        ...rawIpo,
-        symbol: canonical || rawIpo.symbol,
-        id: (canonical || rawIpo.symbol).toLowerCase(),
-        priceHigh: pHigh,
-        priceLow: pLow,
-        series,
-        lotSize: lot,
-        minInvestment: minInv,
-      };
-
-      if (isDupIdx === -1) {
-        result.push(sanitized);
-      } else {
-        const existing = result[isDupIdx];
-        const isMergedListed = getEffectiveIpoStatus(existing) === 'listed' || getEffectiveIpoStatus(sanitized) === 'listed';
-        const chosenSeries: 'EQ' | 'SME' | 'DEBT' = (existing.series === 'SME' || sanitized.series === 'SME') ? 'SME' : (existing.series === 'DEBT' || sanitized.series === 'DEBT' ? 'DEBT' : 'EQ');
-        const chosenLot = chosenSeries === 'DEBT' ? 1 : (existing.lotSize > 0 ? existing.lotSize : sanitized.lotSize);
-        const chosenMinInv = existing.minInvestment || sanitized.minInvestment || existing.priceHigh * chosenLot;
-
-        result[isDupIdx] = {
-          ...existing,
-          ...sanitized,
-          symbol: canonical || existing.symbol,
-          id: (canonical || existing.symbol).toLowerCase(),
-          series: chosenSeries,
-          lotSize: chosenLot,
-          minInvestment: chosenMinInv,
-          status: isMergedListed ? 'Listed' : (existing.status === 'Open' || sanitized.status === 'Open' ? 'Open' : (sanitized.status || existing.status)),
-          isListed: isMergedListed,
-          gmp: (sanitized.gmp && sanitized.gmp > 0) ? sanitized.gmp : existing.gmp,
-          gmpPercent: (sanitized.gmpPercent && sanitized.gmpPercent > 0) ? sanitized.gmpPercent : existing.gmpPercent,
-          isAiPredictedGmp: sanitized.isAiPredictedGmp ?? existing.isAiPredictedGmp,
-        };
-      }
-    }
-
-    // Pass 2: Predict GMP for any Open or Upcoming IPO with flat 0 or missing GMP!
-    return result.map((item) => {
-      const eff = getEffectiveIpoStatus(item);
-      if (eff !== 'listed' && item.series !== 'DEBT' && !item.hasGmpData && !item.isAiPredictedGmp && (!item.gmp || item.gmp <= 0) && item.priceHigh > 0) {
-        const pHigh = item.priceHigh || item.priceLow || item.issuePrice || 0;
-        const ml = predictGmpForIpo({
-          symbol: item.symbol,
-          companyName: item.companyName,
-          price: pHigh,
-          series: item.series,
-          currentSubscription: item.currentSubscription || 0,
-          qibSubscription: item.qibSubscription || 0,
-          retailSubscription: item.retailSubscription || 0,
-          niiSubscription: item.niiSubscription || 0,
-          status: eff === 'open' ? 'Open' : 'Upcoming',
-        });
-        if (ml.predictedGmp > 0) {
-          return {
-            ...item,
-            gmp: ml.predictedGmp,
-            gmpPercent: ml.predictedGainPct,
-            isAiPredictedGmp: true,
-            predictedListingPrice: ml.predictedListingPrice,
-          };
-        }
-      }
-      return item;
-    });
-  }, [ipos]);
+  const deduplicatedIpos = useMemo(() => deduplicateAndEnrichIpos(ipos), [ipos]);
 
   // Counts by category (strictly categorized by effective bidding lifecycle)
   const counts = useMemo(() => {
@@ -354,6 +420,7 @@ export const IpoCategoriesTabs: React.FC<IpoCategoriesTabsProps> = ({
         return 0;
       });
   }, [deduplicatedIpos, activeTab, seriesFilter, watchlistOnly, searchQuery, sortBy, watchlist]);
+  const visibleIpos = useMemo(() => filteredIpos.slice(0, visibleCount), [filteredIpos, visibleCount]);
 
   return (
     <div className="space-y-5">
@@ -524,7 +591,7 @@ export const IpoCategoriesTabs: React.FC<IpoCategoriesTabsProps> = ({
       ) : viewMode === 'grid' ? (
         /* Card Grid View */
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredIpos.map((ipo) => {
+          {visibleIpos.map((ipo) => {
             const isWatchlisted = watchlist.includes(ipo.symbol.toUpperCase());
             const effStatus = getEffectiveIpoStatus(ipo);
             const isOpen = effStatus === 'open';
@@ -837,6 +904,8 @@ export const IpoCategoriesTabs: React.FC<IpoCategoriesTabsProps> = ({
                 <div className="grid grid-cols-4 gap-1.5 pt-1 border-t border-white/10">
                   <button
                     onClick={() => onOpenDetails(ipo)}
+                      onMouseEnter={() => prefetchForCard(ipo, 'details', prefetchSurface)}
+                      onFocus={() => prefetchForCard(ipo, 'details', prefetchSurface)}
                     className="py-1.5 px-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 hover:text-white text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1 shadow-sm"
                   >
                     <Eye className="w-3 h-3 text-cyan-400" />
@@ -846,6 +915,8 @@ export const IpoCategoriesTabs: React.FC<IpoCategoriesTabsProps> = ({
                   {isListed ? (
                     <button
                       onClick={() => onOpenStockChart(ipo)}
+                      onMouseEnter={() => prefetchForCard(ipo, 'chart', prefetchSurface)}
+                      onFocus={() => prefetchForCard(ipo, 'chart', prefetchSurface)}
                       className="col-span-2 py-1.5 px-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 hover:text-cyan-100 text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1 shadow-md shadow-cyan-500/10"
                     >
                       <TrendingUp className="w-3 h-3 text-cyan-400 animate-pulse" />
@@ -855,6 +926,8 @@ export const IpoCategoriesTabs: React.FC<IpoCategoriesTabsProps> = ({
                     <>
                       <button
                         onClick={() => onOpenGmpTrend(ipo)}
+                      onMouseEnter={() => prefetchForCard(ipo, 'gmp', prefetchSurface)}
+                      onFocus={() => prefetchForCard(ipo, 'gmp', prefetchSurface)}
                         className="py-1.5 px-1.5 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/30 text-purple-300 hover:text-purple-200 text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1"
                       >
                         <Flame className="w-3 h-3 text-purple-400" />
@@ -863,6 +936,8 @@ export const IpoCategoriesTabs: React.FC<IpoCategoriesTabsProps> = ({
 
                       <button
                         onClick={() => onOpenStockChart(ipo)}
+                      onMouseEnter={() => prefetchForCard(ipo, 'chart', prefetchSurface)}
+                      onFocus={() => prefetchForCard(ipo, 'chart', prefetchSurface)}
                         className="py-1.5 px-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 hover:text-cyan-200 text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1"
                       >
                         <TrendingUp className="w-3 h-3 text-cyan-400" />
@@ -923,7 +998,7 @@ export const IpoCategoriesTabs: React.FC<IpoCategoriesTabsProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
-                {filteredIpos.map((ipo) => {
+                {visibleIpos.map((ipo) => {
                   const isWatchlisted = watchlist.includes(ipo.symbol.toUpperCase());
                   const effStatus = getEffectiveIpoStatus(ipo);
                   const isListed = effStatus === 'listed';
@@ -1118,6 +1193,8 @@ export const IpoCategoriesTabs: React.FC<IpoCategoriesTabsProps> = ({
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             onClick={() => onOpenDetails(ipo)}
+                      onMouseEnter={() => prefetchForCard(ipo, 'details', prefetchSurface)}
+                      onFocus={() => prefetchForCard(ipo, 'details', prefetchSurface)}
                             className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-[11px] font-medium transition cursor-pointer"
                           >
                             Details
@@ -1125,6 +1202,8 @@ export const IpoCategoriesTabs: React.FC<IpoCategoriesTabsProps> = ({
                           {isListed ? (
                             <button
                               onClick={() => onOpenStockChart(ipo)}
+                      onMouseEnter={() => prefetchForCard(ipo, 'chart', prefetchSurface)}
+                      onFocus={() => prefetchForCard(ipo, 'chart', prefetchSurface)}
                               className="px-3 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 font-bold text-[11px] transition cursor-pointer flex items-center gap-1"
                             >
                               <TrendingUp className="w-3 h-3 text-cyan-400" />
@@ -1134,12 +1213,16 @@ export const IpoCategoriesTabs: React.FC<IpoCategoriesTabsProps> = ({
                             <>
                               <button
                                 onClick={() => onOpenGmpTrend(ipo)}
+                      onMouseEnter={() => prefetchForCard(ipo, 'gmp', prefetchSurface)}
+                      onFocus={() => prefetchForCard(ipo, 'gmp', prefetchSurface)}
                                 className="px-2.5 py-1 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 text-[11px] font-medium transition cursor-pointer"
                               >
                                 GMP
                               </button>
                               <button
                                 onClick={() => onOpenStockChart(ipo)}
+                      onMouseEnter={() => prefetchForCard(ipo, 'chart', prefetchSurface)}
+                      onFocus={() => prefetchForCard(ipo, 'chart', prefetchSurface)}
                                 className="px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 text-[11px] font-medium transition cursor-pointer"
                               >
                                 Chart
@@ -1166,6 +1249,20 @@ export const IpoCategoriesTabs: React.FC<IpoCategoriesTabsProps> = ({
           </div>
         </div>
       )}
+      {filteredIpos.length > visibleCount && (
+        <div className="flex justify-center pt-2">
+          <button
+            type="button"
+            onClick={() => setShown({ key: filterKey, count: visibleCount + PAGE_SIZE })}
+            className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 text-xs font-semibold transition cursor-pointer"
+          >
+            Show {Math.min(PAGE_SIZE, filteredIpos.length - visibleCount)} more ({filteredIpos.length - visibleCount} remaining)
+          </button>
+        </div>
+      )}
     </div>
   );
 };
+
+/** Memoized: opening a modal or other page state changes no longer redraw every card. */
+export const IpoCategoriesTabs = React.memo(IpoCategoriesTabsView);

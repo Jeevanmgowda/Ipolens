@@ -3,6 +3,10 @@
 import React, { useState, useEffect } from 'react';
 import { FamilyPanProfile, PanRelationship } from '@/types/pan';
 import { maskPan, isValidPan } from '@/services/duplicateEnforcer';
+import { useToast } from '@/components/ui/Toast';
+
+/** The sample-family loader writes invented PANs, so it is a development aid only. */
+const SHOW_SAMPLE_LOADER = process.env.NODE_ENV !== 'production';
 import {
   Users,
   UserPlus,
@@ -22,6 +26,7 @@ interface PanManagerProps {
 }
 
 export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
+  const toast = useToast();
   const [profiles, setProfiles] = useState<FamilyPanProfile[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
@@ -82,6 +87,7 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
 
       const json = await res.json();
       if (json.success) {
+        toast.success(`Saved ${name.trim()}'s PAN profile.`);
         setIsModalOpen(false);
         setName('');
         setPan('');
@@ -101,13 +107,17 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
   const handleDeletePan = async (id: string, profileName: string) => {
     if (!confirm(`Are you sure you want to remove the profile for ${profileName}?`)) return;
     try {
-      const res = await fetch(`/api/pans?id=${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/pans?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
       const json = await res.json();
       if (json.success) {
+        toast.success(`Removed ${profileName}'s profile.`);
         fetchProfiles();
+      } else {
+        toast.error(json.error || 'Could not remove the profile.');
       }
     } catch (err) {
       console.error('Failed to delete PAN:', err);
+      toast.error('Could not reach the server. Please try again.');
     }
   };
 
@@ -204,14 +214,16 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
               <UserPlus className="w-4 h-4" />
               <span>Add First Family PAN</span>
             </button>
+            {SHOW_SAMPLE_LOADER && (
             <button
               onClick={handleLoadSamplePans}
               disabled={loadingSample}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 text-purple-300 font-semibold text-xs border border-purple-500/30 cursor-pointer transition disabled:opacity-50"
             >
               <Sparkles className="w-4 h-4 text-purple-400" />
-              <span>{loadingSample ? 'Loading Demo Profiles...' : 'Load 4 Demo Family Accounts'}</span>
+              <span>{loadingSample ? 'Loading sample profiles…' : 'Load sample family (dev only)'}</span>
             </button>
+            )}
           </div>
         </div>
       ) : (
