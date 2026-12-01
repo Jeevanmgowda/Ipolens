@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { CONTACT_EMAIL } from '@/lib/site';
 import { useRouter } from 'next/navigation';
@@ -33,6 +33,69 @@ export default function SignInPage() {
   const [isGoogleModalOpen, setIsGoogleModalOpen] = useState(false);
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const forgotTriggerRef = useRef<HTMLButtonElement>(null);
+  const forgotDialogRef = useRef<HTMLDivElement>(null);
+  const wasForgotOpenRef = useRef(false);
+
+  useEffect(() => {
+    const dialog = forgotDialogRef.current;
+    if (!showForgotModal || !dialog) {
+      if (wasForgotOpenRef.current) {
+        wasForgotOpenRef.current = false;
+        forgotTriggerRef.current?.focus();
+      }
+      return;
+    }
+
+    wasForgotOpenRef.current = true;
+    const FOCUSABLE_SELECTOR =
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+    const getFocusables = () =>
+      Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+        (el) => !el.hasAttribute('disabled') && el.tabIndex !== -1
+      );
+
+    const initialFocusTarget = getFocusables()[0] ?? dialog;
+    initialFocusTarget.focus();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setShowForgotModal(false);
+        return;
+      }
+
+      if (e.key !== 'Tab') return;
+
+      const focusables = getFocusables();
+      if (focusables.length === 0) {
+        e.preventDefault();
+        dialog.focus();
+        return;
+      }
+
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+
+      if (e.shiftKey) {
+        if (!active || !dialog.contains(active) || active === first) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (!active || !dialog.contains(active) || active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showForgotModal]);
 
   const handleGoogleAccountSelect = async (payload: GoogleAuthPayload) => {
     setGoogleLoading(true);
@@ -165,6 +228,7 @@ export default function SignInPage() {
               Password
             </label>
             <button
+              ref={forgotTriggerRef}
               type="button"
               onClick={() => setShowForgotModal(true)}
               className="text-[11px] font-medium text-cyan-400 hover:text-cyan-300 transition cursor-pointer"
@@ -234,7 +298,9 @@ export default function SignInPage() {
       {/* Forgot Password Dialog */}
       {showForgotModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#02040a]/85 backdrop-blur-md"
+          ref={forgotDialogRef}
+          tabIndex={-1}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#02040a]/85 backdrop-blur-md focus:outline-none"
           role="dialog"
           aria-modal="true"
           aria-labelledby="forgot-title"
