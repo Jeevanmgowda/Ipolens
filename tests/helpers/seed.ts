@@ -1,5 +1,5 @@
 import { getDb, schema } from '@/db';
-import { encryptPan, maskPan } from '@/lib/security/panEncryption';
+import { encryptPan, hashPanForLookup, maskPan } from '@/lib/security/panEncryption';
 import { createSession } from '@/lib/security/session';
 import { hashPassword } from '@/lib/security/passwordHash';
 import { IpoRepository } from '@/lib/repositories/ipo.repository';
@@ -51,6 +51,7 @@ export async function seedApplication(userId: string, opts: { id: string; pan: s
     relationship: 'Self',
     pan: maskPan(opts.pan),
     panEncrypted: encryptPan(opts.pan),
+    panHash: hashPanForLookup(opts.pan),
     broker: 'Zerodha',
   });
   const lots = opts.lots ?? 1;

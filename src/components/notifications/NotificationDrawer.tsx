@@ -1,6 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
+import { useAuth } from '@/context/AuthContext';
+import { useToast } from '@/components/ui/Toast';
 import {
   Bell,
   X,
@@ -12,6 +15,7 @@ import {
   Send,
   Sliders,
   Check,
+  ExternalLink,
 } from 'lucide-react';
 
 interface NotificationItem {
@@ -22,7 +26,14 @@ interface NotificationItem {
   symbol?: string;
   read: boolean;
   createdAt: string;
+  metadata?: { url?: string | null; registrarUrl?: string | null; registrarName?: string | null } | null;
 }
+
+/** How often the bell re-checks while the tab is visible (allotment alerts arrive from the server cron). */
+const POLL_MS = 60_000;
+const ALLOTMENT_TYPES = new Set(['ALLOTMENT_OUT', 'ALLOTMENT_RESULT']);
+const isHttps = (u?: string | null): u is string => Boolean(u && /^https:\/\/[^\s]+$/.test(u));
+const isLocalPath = (u?: string | null): u is string => Boolean(u && u.startsWith('/') && !u.startsWith('//'));
 
 interface NotificationDrawerProps {
   isOpen: boolean;
@@ -38,6 +49,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<'feed' | 'channels'>('feed');
+  const { isAuthenticated } = useAuth();
+  const toast = useToast();
+  /** Ids already shown, so a poll only announces alerts that are new since the last load. */
+  const seenIds = useRef<Set<string> | null>(null);
 
   // Channel toggles simulation
   const [webPushEnabled, setWebPushEnabled] = useState<boolean>(true);
@@ -50,8 +65,14 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
       const res = await fetch('/api/notifications');
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
-        setNotifications(json.data);
-        const unread = json.data.filter((n: any) => !n.read).length;
+        const items = json.data as NotificationItem[];
+        if (seenIds.current) {
+          const fresh = items.filter((n) => !n.read && !seenIds.current!.has(n.id) && ALLOTMENT_TYPES.has(n.type));
+          for (const n of fresh.slice(0, 3)) toast.info(`${n.title}. Open the bell for the registrar link.`);
+        }
+        seenIds.current = new Set(items.map((n) => n.id));
+        setNotifications(items);
+        const unread = items.filter((n) => !n.read).length;
         if (onCountChange) onCountChange(unread);
       }
     } catch (err) {
@@ -62,8 +83,24 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   };
 
   useEffect(() => {
+    if (!isAuthenticated) return;
+    // Loads from the server; state is set after the request resolves.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchNotifications();
-  }, [isOpen]);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') fetchNotifications();
+    }, POLL_MS);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') fetchNotifications();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+    // fetchNotifications only reads state setters and refs; re-run on open/close and sign-in changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, isAuthenticated]);
 
   const handleMarkAsRead = async (id: string) => {
     setNotifications((prev) =>
@@ -198,7 +235,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                 </button>
               </div>
 
-              {loading ? (
+              {loading && isAuthenticated ? (
                 <div className="space-y-2">
                   {[1, 2, 3].map((i) => (
                     <div key={i} className="h-20 rounded-xl bg-slate-900/60 animate-pulse border border-white/5" />
@@ -225,6 +262,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                             <span className="p-1 rounded bg-amber-500/20 text-amber-400">
                               <TrendingUp className="w-3.5 h-3.5" />
                             </span>
+                          ) : ALLOTMENT_TYPES.has(notif.type) ? (
+                            <span className="p-1 rounded bg-emerald-500/20 text-emerald-400">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            </span>
                           ) : notif.type === 'LOCKIN_EXPIRY' ? (
                             <span className="p-1 rounded bg-purple-500/20 text-purple-400">
                               <Lock className="w-3.5 h-3.5" />
@@ -249,6 +290,31 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                       </div>
 
                       <p className="text-xs mt-1.5 text-slate-300 leading-relaxed">{notif.message}</p>
+
+                      {(isHttps(notif.metadata?.registrarUrl) || isLocalPath(notif.metadata?.url)) && (
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {isHttps(notif.metadata?.registrarUrl) && (
+                            <a
+                              href={notif.metadata!.registrarUrl!}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                            >
+                              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                              Check on {notif.metadata?.registrarName || 'registrar'}
+                            </a>
+                          )}
+                          {isLocalPath(notif.metadata?.url) && (
+                            <Link
+                              href={notif.metadata!.url!}
+                              onClick={onClose}
+                              className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/20"
+                            >
+                              {notif.type === 'ALLOTMENT_OUT' ? 'Note your result' : 'Open'}
+                            </Link>
+                          )}
+                        </div>
+                      )}
 
                       <div className="flex items-center justify-between mt-2 pt-2 border-t border-white/5 text-[10px] text-slate-500">
                         {notif.symbol ? (
