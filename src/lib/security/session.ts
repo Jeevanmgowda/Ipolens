@@ -1,8 +1,18 @@
 import crypto from 'crypto';
-import { db, isDatabaseActive, reportDatabaseFailure, schema } from '@/db';
-import { eq, and, gt } from 'drizzle-orm';
+import { getDb, isDatabaseConfigured, reportDatabaseFailure, schema, type Database } from '@/db';
+import { count, eq, and, gt } from 'drizzle-orm';
 import { registeredUsersStore, secureLegacyPrimaryPan, toPublicUser } from '@/services/authStore';
 import { User } from '@/types/auth';
+
+function getSessionDb(): Database | null {
+  if (!isDatabaseConfigured()) return null;
+  try {
+    return getDb();
+  } catch (err) {
+    reportDatabaseFailure('accessing session DB', err);
+    return null;
+  }
+}
 
 /**
  * Enterprise Session & Route Security Service
@@ -53,9 +63,10 @@ export async function createSession(
   const createdAt = new Date();
 
   // Save to PostgreSQL if configured
-  if (isDatabaseActive() && db) {
+  const activeDb = getSessionDb();
+  if (activeDb) {
     try {
-      await db.insert(schema.sessionsTable).values({
+      await activeDb.insert(schema.sessionsTable).values({
         id: token,
         userId,
         expiresAt,
@@ -88,10 +99,12 @@ function isIdle(lastSeenAt: Date, now: number): boolean {
 /** Records activity in memory and, at most every few minutes, in the database. */
 function touchSession(session: ActiveSession, now: number): void {
   session.lastSeenAt = new Date(now);
-  if (!isDatabaseActive() || !db) return;
+  const activeDb = getSessionDb();
+  if (!activeDb) return;
   if (session.lastSeenPersistedAt && now - session.lastSeenPersistedAt < LAST_SEEN_WRITE_INTERVAL_MS) return;
   session.lastSeenPersistedAt = now;
-  db.update(schema.sessionsTable)
+  activeDb
+    .update(schema.sessionsTable)
     .set({ lastSeenAt: session.lastSeenAt })
     .where(eq(schema.sessionsTable.id, session.token))
     .catch((err: unknown) => reportDatabaseFailure('updating session last_seen_at', err));
@@ -104,6 +117,7 @@ function touchSession(session: ActiveSession, now: number): void {
 export async function validateSession(token: string): Promise<string | null> {
   if (!token) return null;
   const now = Date.now();
+  const activeDb = getSessionDb();
 
   // Check in-memory cache first
   const cached = inMemorySessions.get(token);
@@ -113,16 +127,16 @@ export async function validateSession(token: string): Promise<string | null> {
       return null;
     }
     const fresh = !cached.checkedAt || now - cached.checkedAt < SESSION_RECHECK_MS;
-    if (fresh || !isDatabaseActive() || !db) {
+    if (fresh || !activeDb) {
       touchSession(cached, now);
       return cached.userId;
     }
   }
 
   // Check database if configured
-  if (isDatabaseActive() && db) {
+  if (activeDb) {
     try {
-      const rows = await db
+      const rows = await activeDb
         .select()
         .from(schema.sessionsTable)
         .where(
@@ -177,9 +191,10 @@ export async function validateSession(token: string): Promise<string | null> {
 export async function destroySession(token: string): Promise<boolean> {
   inMemorySessions.delete(token);
 
-  if (isDatabaseActive() && db) {
+  const activeDb = getSessionDb();
+  if (activeDb) {
     try {
-      await db.delete(schema.sessionsTable).where(eq(schema.sessionsTable.id, token));
+      await activeDb.delete(schema.sessionsTable).where(eq(schema.sessionsTable.id, token));
       return true;
     } catch (err) {
       reportDatabaseFailure('deleting session from DB', err);
@@ -226,15 +241,10 @@ export async function getAuthenticatedUser(request: Request): Promise<User | nul
   const userId = await validateSession(token);
   if (!userId) return null;
 
-  // Find user in registeredUsersStore or DB
-  const user = registeredUsersStore.find((u) => u.id === userId);
-  if (user) {
-    return toPublicUser(user);
-  }
-
-  if (isDatabaseActive() && db) {
+  const activeDb = getSessionDb();
+  if (activeDb) {
     try {
-      const rows = await db
+      const rows = await activeDb
         .select()
         .from(schema.usersTable)
         .where(eq(schema.usersTable.id, userId))
@@ -245,13 +255,19 @@ export async function getAuthenticatedUser(request: Request): Promise<User | nul
         const { primaryPan } = r.primaryPanHash
           ? { primaryPan: r.primaryPan || undefined }
           : await secureLegacyPrimaryPan(r.id, r.primaryPan);
+        const panRows = await activeDb
+          .select({ total: count() })
+          .from(schema.familyPansTable)
+          .where(eq(schema.familyPansTable.userId, r.id));
+        const panCount = Number(panRows[0]?.total ?? 0);
         return toPublicUser({
           id: r.id,
           name: r.name,
           email: r.email,
-          role: r.role as any,
-          investorCategory: r.investorCategory as any,
+          role: r.role as User['role'],
+          investorCategory: r.investorCategory as User['investorCategory'],
           primaryPan,
+          panCount: panCount > 0 ? panCount : primaryPan ? 1 : 0,
           avatarUrl: r.avatarUrl || undefined,
           createdAt: r.createdAt.toISOString(),
         });
@@ -259,6 +275,12 @@ export async function getAuthenticatedUser(request: Request): Promise<User | nul
     } catch (err) {
       reportDatabaseFailure('querying user profile from DB', err);
     }
+  }
+
+  // Fallback for unit-test accounts seeded only in memory.
+  const user = registeredUsersStore.find((u) => u.id === userId);
+  if (user) {
+    return toPublicUser(user);
   }
 
   return null;

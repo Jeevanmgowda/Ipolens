@@ -107,12 +107,38 @@ describe('POST /api/auth/google', () => {
     expect(res.status).toBe(401);
   });
 
-  it('does not return the session token in the response body', async () => {
+  it('rejects a credential-less payload even outside production', async () => {
     const res = await googlePost(jsonRequest('http://localhost/api/auth/google', 'POST', { email: 'dev.demo@gmail.com', name: 'Dev' }));
-    const json = await res.json();
-    expect(json.success).toBe(true);
-    expect(json.token).toBeUndefined();
-    expect(res.headers.get('set-cookie')).toContain('ipolens_session=');
+    expect(res.status).toBe(401);
+    expect(res.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('does not return the session token in the response body for a verified ID token', async () => {
+    vi.stubEnv('GOOGLE_CLIENT_ID', CLIENT_ID);
+    const nonce = 'test-nonce-12345';
+    const token = signIdToken(validClaims({ email: 'verified.demo@gmail.com', nonce }));
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ keys: [jwk] }), { status: 200, headers: { 'content-type': 'application/json' } })
+    );
+    try {
+      const req = new Request('http://localhost/api/auth/google', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          cookie: `ipolens_g_nonce=${nonce}`,
+        },
+        body: JSON.stringify({ credential: token }),
+      });
+      const res = await googlePost(req);
+      const json = await res.json();
+      expect(res.status).toBe(200);
+      expect(json.success).toBe(true);
+      expect(json.user?.email).toBe('verified.demo@gmail.com');
+      expect(json.token).toBeUndefined();
+      expect(res.headers.get('set-cookie')).toContain('ipolens_session=');
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
 
@@ -156,7 +182,7 @@ describe('Per-user data isolation', () => {
 // Keep the shared in-memory user store from leaking test accounts into other suites.
 afterEach(() => {
   for (let i = registeredUsersStore.length - 1; i >= 0; i--) {
-    if (/(victim\.account|alice\.isolation|bob\.isolation|dev\.demo)@gmail\.com/.test(registeredUsersStore[i].email)) {
+    if (/(victim\.account|alice\.isolation|bob\.isolation|dev\.demo|verified\.demo)@gmail\.com/.test(registeredUsersStore[i].email)) {
       registeredUsersStore.splice(i, 1);
     }
   }
