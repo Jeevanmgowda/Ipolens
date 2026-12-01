@@ -60,7 +60,7 @@ async function handle(request: NextRequest, requestId: string): Promise<NextResp
   // 3. Rate Limiting across API Endpoints
   if (pathname.startsWith('/api/')) {
     let tier: RateLimitTier = 'api';
-    if (pathname.startsWith('/api/auth/')) {
+    if (pathname.startsWith('/api/auth/') && !(request.method === 'GET' && pathname === '/api/auth/me')) {
       tier = 'auth';
     } else if (pathname.startsWith('/api/scraper/')) {
       tier = 'scraper';

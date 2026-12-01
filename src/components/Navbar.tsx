@@ -275,8 +275,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               alt="IPOLENS"
               width={127}
               height={36}
+              loading="eager"
               priority
-              className="h-9 w-auto object-contain drop-shadow-[0_0_12px_rgba(16,185,129,0.25)]"
+              style={{ width: 'auto', height: '2.25rem' }}
+              className="object-contain drop-shadow-[0_0_12px_rgba(16,185,129,0.25)]"
             />
             <span className="hidden 2xl:block text-[11px] text-slate-400 font-medium leading-tight max-w-[180px]">
               IPO research and tracking
