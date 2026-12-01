@@ -17,6 +17,10 @@ import {
   AlertTriangle,
   Smartphone,
   MessageCircle,
+  NotebookPen,
+  BellRing,
+  Trash2,
+  Undo2,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/components/ui/Toast';
@@ -92,7 +96,34 @@ interface AlertSettings {
   accountInDatabase: boolean;
 }
 
-type Tab = 'single' | 'family' | 'alerts' | 'registrars' | 'parser';
+type Tab = 'single' | 'family' | 'results' | 'alerts' | 'registrars' | 'parser';
+
+type NotedOutcome = 'ALLOTTED' | 'NOT_ALLOTTED' | 'PENDING';
+
+interface ResultApplication {
+  id: string;
+  holderName: string;
+  relationship: string;
+  panNumber: string;
+  lots: number;
+  shares: number;
+  blockedAmount: number;
+  allotmentStatus: string;
+  allottedShares: number;
+  recordedByUser: boolean;
+}
+
+interface ResultNote {
+  id: string;
+  applicationId: string | null;
+  holderLabel: string;
+  outcome: NotedOutcome;
+  sharesAllotted: number;
+  note: string | null;
+  updatedAt: string;
+}
+
+const NOTED_LABEL: Record<NotedOutcome, string> = { ALLOTTED: 'Allotted', NOT_ALLOTTED: 'Not allotted', PENDING: 'Pending' };
 
 const STATUS_META: Record<Status, { label: string; tone: string; Icon: React.ComponentType<{ className?: string }> }> = {
   ALLOTTED: { label: 'Allotted', tone: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300', Icon: CheckCircle2 },
@@ -175,6 +206,20 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
   const [savingAlerts, setSavingAlerts] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
 
+  // results (noted by the user) and the allotment-day alert
+  const [following, setFollowing] = useState(false);
+  const [followBusy, setFollowBusy] = useState(false);
+  const [resultApps, setResultApps] = useState<ResultApplication[]>([]);
+  const [notes, setNotes] = useState<ResultNote[]>([]);
+  const [resultsLoading, setResultsLoading] = useState(false);
+  const [appShares, setAppShares] = useState<Record<string, string>>({});
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [noteLabel, setNoteLabel] = useState('');
+  const [noteOutcome, setNoteOutcome] = useState<NotedOutcome>('ALLOTTED');
+  const [noteShares, setNoteShares] = useState('');
+  const [noteText, setNoteText] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+
   // parser
   const [pasteText, setPasteText] = useState('');
   const [scan, setScan] = useState<AllotmentScanResult | null>(null);
@@ -213,6 +258,134 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
   useEffect(() => {
     if (isAuthenticated && tab === 'alerts') loadAlerts();
   }, [isAuthenticated, tab, loadAlerts]);
+
+  const loadResults = useCallback(async (forSymbol: string) => {
+    setResultsLoading(true);
+    try {
+      const res = await fetch(`/api/allotment/notes?symbol=${encodeURIComponent(forSymbol)}`);
+      const json = res.ok ? await res.json() : null;
+      if (json?.success) {
+        setResultApps(json.data.applications ?? []);
+        setNotes(json.data.notes ?? []);
+        setFollowing(Boolean(json.data.following));
+      }
+    } catch {
+      /* the registrar link still works */
+    } finally {
+      setResultsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated || !symbol) return;
+    // Fetching on symbol change; state is set after the request resolves.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadResults(symbol);
+  }, [isAuthenticated, symbol, loadResults]);
+
+  const toggleFollow = async () => {
+    if (!symbol) return;
+    setFollowBusy(true);
+    try {
+      const res = following
+        ? await fetch(`/api/allotment/follow?symbol=${encodeURIComponent(symbol)}`, { method: 'DELETE' })
+        : await fetch('/api/allotment/follow', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ symbol }),
+          });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success) {
+        setFollowing(!following);
+        toast.success(
+          following
+            ? 'Allotment-day alert turned off.'
+            : 'You will get an alert with the registrar link on allotment day. Turn on push or WhatsApp in Alerts to get it outside IPOLENS.'
+        );
+      } else {
+        toast.error(json?.error || 'Could not update the alert.');
+      }
+    } catch {
+      toast.error('Could not reach the server.');
+    } finally {
+      setFollowBusy(false);
+    }
+  };
+
+  const postNote = async (body: Record<string, unknown>) => {
+    const res = await fetch('/api/allotment/notes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol, ...body }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) throw new Error(json?.error || 'Could not save the result.');
+  };
+
+  const recordApplication = async (app: ResultApplication, outcome: NotedOutcome) => {
+    const shares = Number(appShares[app.id] || 0);
+    if (outcome === 'ALLOTTED' && !(shares > 0)) {
+      toast.error('Enter how many shares were allotted first.');
+      return;
+    }
+    setSavingId(app.id);
+    try {
+      await postNote({ applicationId: app.id, outcome, sharesAllotted: outcome === 'ALLOTTED' ? shares : 0 });
+      toast.success(`${app.holderName}: ${NOTED_LABEL[outcome].toLowerCase()} saved to your applications and portfolio.`);
+      await loadResults(symbol);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const removeNote = async (id: string) => {
+    setSavingId(id);
+    try {
+      const res = await fetch(`/api/allotment/notes?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Could not remove the result.');
+      await loadResults(symbol);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const saveFreeNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!noteLabel.trim()) {
+      toast.error('Add whose application this is.');
+      return;
+    }
+    setSavingNote(true);
+    try {
+      await postNote({
+        holderLabel: noteLabel.trim(),
+        outcome: noteOutcome,
+        sharesAllotted: noteOutcome === 'ALLOTTED' ? Number(noteShares || 0) : 0,
+        note: noteText.trim() || undefined,
+      });
+      toast.success('Result noted.');
+      setNoteLabel('');
+      setNoteShares('');
+      setNoteText('');
+      await loadResults(symbol);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  /** Opens the results tab with the note form prefilled (from a PAN check or a pasted result). */
+  const startNote = (prefill: { label?: string; outcome?: NotedOutcome; shares?: number }) => {
+    if (prefill.label) setNoteLabel(prefill.label);
+    if (prefill.outcome) setNoteOutcome(prefill.outcome);
+    if (prefill.shares !== undefined) setNoteShares(String(prefill.shares));
+    setTab('results');
+  };
 
   const selected = useMemo(() => ipos.find((i) => i.symbol === symbol) ?? null, [ipos, symbol]);
 
@@ -354,6 +527,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
   const tabs: Array<{ id: Tab; label: string; Icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'single', label: 'Check a PAN', Icon: Search },
     { id: 'family', label: 'Family check', Icon: Users },
+    { id: 'results', label: 'My results', Icon: NotebookPen },
     { id: 'alerts', label: 'Alerts', Icon: Bell },
     { id: 'registrars', label: 'Registrar links', Icon: Link2 },
     { id: 'parser', label: 'Paste result', Icon: ClipboardPaste },
@@ -463,7 +637,25 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
                 </span>
               </p>
             </div>
-            <RegistrarButton href={selected.fallbackUrl} />
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {isAuthenticated && (
+                <button
+                  type="button"
+                  onClick={toggleFollow}
+                  disabled={followBusy}
+                  aria-pressed={following}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50 ${
+                    following
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                      : 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20'
+                  }`}
+                >
+                  {following ? <BellRing className="h-3.5 w-3.5" aria-hidden="true" /> : <Bell className="h-3.5 w-3.5" aria-hidden="true" />}
+                  {following ? 'Alert on for allotment day' : 'Notify me on allotment day'}
+                </button>
+              )}
+              <RegistrarButton href={selected.fallbackUrl} />
+            </div>
           </div>
         ) : (
           !iposLoading && <p className="text-sm text-slate-400">No IPO selected.</p>
@@ -553,6 +745,19 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
               <p className="text-sm text-slate-300">{result.message}</p>
               <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
                 <RegistrarButton href={result.fallbackUrl} label={`Verify on ${result.registrar}`} />
+                <button
+                  type="button"
+                  onClick={() =>
+                    startNote({
+                      label: `PAN ${result.panNumber}`,
+                      outcome: result.status === 'NOT_ALLOTTED' ? 'NOT_ALLOTTED' : 'ALLOTTED',
+                      shares: result.status === 'ALLOTTED' ? result.sharesAllotted : undefined,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20"
+                >
+                  <NotebookPen className="h-3.5 w-3.5" aria-hidden="true" /> Note this result
+                </button>
                 <span>Checked {new Date(result.checkedAt).toLocaleString('en-IN')}</span>
               </div>
             </div>
@@ -640,10 +845,216 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
               {(family.totals.manual > 0 || family.totals.pending > 0) && (
                 <p className="text-xs text-slate-400">
                   Some results need the registrar&rsquo;s site or aren&rsquo;t published yet.{' '}
-                  <RegistrarButton href={family.fallbackUrl} label={`Open ${family.registrar}`} />
+                  <RegistrarButton href={family.fallbackUrl} label={`Open ${family.registrar}`} />{' '}
+                  then{' '}
+                  <button type="button" onClick={() => setTab('results')} className="font-semibold text-cyan-300 underline underline-offset-2">
+                    note each result
+                  </button>
+                  .
                 </p>
               )}
             </div>
+          )}
+        </section>
+      )}
+
+      {/* My results */}
+      {tab === 'results' && (
+        <section className="space-y-4">
+          <p className="text-sm text-slate-400">
+            Check on the registrar&rsquo;s site, then note each result here. Results on applications you recorded in Family
+            PANs also update your applications, portfolio and P&amp;L.
+            {selected && (
+              <>
+                {' '}
+                <RegistrarButton href={selected.fallbackUrl} label={`Open ${selected.registrar}`} />
+              </>
+            )}
+          </p>
+          {authLoading ? null : !isAuthenticated ? (
+            signInPrompt
+          ) : resultsLoading && !resultApps.length && !notes.length ? (
+            <div className="flex items-center gap-2 text-sm text-slate-400">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading your results…
+            </div>
+          ) : (
+            <>
+              {resultApps.length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-sm font-semibold text-white">Your recorded applications</h3>
+                  <ul className="space-y-2">
+                    {resultApps.map((app) => {
+                      const status = (['ALLOTTED', 'NOT_ALLOTTED'].includes(app.allotmentStatus) ? app.allotmentStatus : 'PENDING') as Status;
+                      const linkedNote = notes.find((n) => n.applicationId === app.id);
+                      return (
+                        <li
+                          key={app.id}
+                          className="flex flex-col gap-3 rounded-xl border border-white/10 bg-slate-900/60 p-3 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-slate-100">
+                              {app.holderName} <span className="font-mono text-xs text-slate-400">{app.panNumber}</span>
+                            </p>
+                            <p className="mt-0.5 text-xs text-slate-500">
+                              {app.relationship} · {app.shares} shares applied · {inr(app.blockedAmount)} blocked
+                            </p>
+                            <div className="mt-1.5 flex items-center gap-2">
+                              <StatusBadge status={status} />
+                              {status === 'ALLOTTED' && <span className="text-xs text-emerald-300">{app.allottedShares} shares</span>}
+                              {app.recordedByUser && <span className="text-[11px] text-slate-500">noted by you</span>}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <label htmlFor={`shares-${app.id}`} className="sr-only">
+                              Shares allotted to {app.holderName}
+                            </label>
+                            <input
+                              id={`shares-${app.id}`}
+                              type="number"
+                              inputMode="numeric"
+                              min={1}
+                              max={app.shares}
+                              value={appShares[app.id] ?? ''}
+                              onChange={(e) => setAppShares((s) => ({ ...s, [app.id]: e.target.value }))}
+                              placeholder="Shares"
+                              className="w-24 rounded-lg border border-white/10 bg-slate-950 px-2 py-1.5 text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              disabled={savingId === app.id}
+                              onClick={() => recordApplication(app, 'ALLOTTED')}
+                              className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-black hover:bg-emerald-400 disabled:opacity-50"
+                            >
+                              Allotted
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingId === app.id}
+                              onClick={() => recordApplication(app, 'NOT_ALLOTTED')}
+                              className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 disabled:opacity-50"
+                            >
+                              Not allotted
+                            </button>
+                            {linkedNote && app.recordedByUser && (
+                              <button
+                                type="button"
+                                disabled={savingId === linkedNote.id}
+                                onClick={() => removeNote(linkedNote.id)}
+                                title="Undo the result you noted"
+                                className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-1.5 text-xs text-slate-300 hover:bg-white/5 disabled:opacity-50"
+                              >
+                                <Undo2 className="h-3.5 w-3.5" aria-hidden="true" /> Undo
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+
+              <form onSubmit={saveFreeNote} className="space-y-3 rounded-2xl border border-white/10 bg-slate-900/70 p-4">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
+                  <NotebookPen className="h-4 w-4 text-cyan-400" aria-hidden="true" /> Note a result
+                </h3>
+                <p className="text-xs text-slate-500">
+                  For applications you didn&rsquo;t record in IPOLENS. Use a name or a masked PAN; full PANs are masked automatically.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto]">
+                  <label className="sr-only" htmlFor="note-label">
+                    Whose application
+                  </label>
+                  <input
+                    id="note-label"
+                    value={noteLabel}
+                    onChange={(e) => setNoteLabel(e.target.value)}
+                    maxLength={128}
+                    placeholder="Whose application (e.g. Mom, Zerodha)"
+                    className="rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                  />
+                  <label className="sr-only" htmlFor="note-outcome">
+                    Result
+                  </label>
+                  <select
+                    id="note-outcome"
+                    value={noteOutcome}
+                    onChange={(e) => setNoteOutcome(e.target.value as NotedOutcome)}
+                    className="rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white focus:border-cyan-500 focus:outline-none"
+                  >
+                    <option value="ALLOTTED">Allotted</option>
+                    <option value="NOT_ALLOTTED">Not allotted</option>
+                    <option value="PENDING">Not published yet</option>
+                  </select>
+                  <label className="sr-only" htmlFor="note-shares">
+                    Shares allotted
+                  </label>
+                  <input
+                    id="note-shares"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    value={noteShares}
+                    onChange={(e) => setNoteShares(e.target.value)}
+                    disabled={noteOutcome !== 'ALLOTTED'}
+                    placeholder="Shares"
+                    className="w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none disabled:opacity-40 sm:w-28"
+                  />
+                </div>
+                <label className="sr-only" htmlFor="note-text">
+                  Note
+                </label>
+                <textarea
+                  id="note-text"
+                  rows={2}
+                  maxLength={500}
+                  value={noteText}
+                  onChange={(e) => setNoteText(e.target.value)}
+                  placeholder="Note (optional), e.g. application number or refund date"
+                  className="w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={savingNote || !symbol}
+                  className="inline-flex items-center gap-2 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-black hover:bg-cyan-400 disabled:opacity-50"
+                >
+                  {savingNote && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+                  Save result
+                </button>
+              </form>
+
+              {notes.filter((n) => !n.applicationId).length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-sm font-semibold text-white">Your noted results</h3>
+                  <ul className="space-y-2">
+                    {notes
+                      .filter((n) => !n.applicationId)
+                      .map((n) => (
+                        <li key={n.id} className="flex items-start justify-between gap-3 rounded-xl border border-white/10 bg-slate-900/60 p-3">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-slate-100">{n.holderLabel}</p>
+                            <div className="mt-1 flex items-center gap-2">
+                              <StatusBadge status={n.outcome} />
+                              {n.outcome === 'ALLOTTED' && <span className="text-xs text-emerald-300">{n.sharesAllotted} shares</span>}
+                            </div>
+                            {n.note && <p className="mt-1.5 whitespace-pre-wrap break-words text-xs text-slate-400">{n.note}</p>}
+                            <p className="mt-1 text-[11px] text-slate-600">Noted {new Date(n.updatedAt).toLocaleString('en-IN')}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeNote(n.id)}
+                            disabled={savingId === n.id}
+                            aria-label={`Delete the result for ${n.holderLabel}`}
+                            className="rounded-lg p-1.5 text-slate-500 hover:bg-white/5 hover:text-rose-300 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              )}
+            </>
           )}
         </section>
       )}
@@ -652,8 +1063,9 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
       {tab === 'alerts' && (
         <section className="space-y-4">
           <p className="text-sm text-slate-400">
-            Get one alert when allotment results are out and one when each recorded application is allotted or not.
-            Alerts also appear in the bell menu.
+            On allotment day you get one alert with the registrar link for every IPO you applied to or chose
+            &ldquo;Notify me on allotment day&rdquo; for, plus one per recorded application once its result is known.
+            Alerts appear in the bell menu while IPOLENS is open; turn on push or WhatsApp to get them anywhere.
           </p>
           {authLoading ? null : !isAuthenticated ? (
             signInPrompt
@@ -772,6 +1184,21 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
                 {scan.sharesAllotted !== undefined && <> · {scan.sharesAllotted} shares allotted</>}
               </p>
               <p className="mt-1 text-xs text-slate-500">Confidence {Math.round(scan.rawConfidence * 100)}%</p>
+              {isAuthenticated && (scan.status === 'Allotted' || scan.status === 'Not Allotted') && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    startNote({
+                      label: scan.panMatched ? `PAN ${scan.panMatched}` : undefined,
+                      outcome: scan.status === 'Allotted' ? 'ALLOTTED' : 'NOT_ALLOTTED',
+                      shares: scan.status === 'Allotted' ? scan.sharesAllotted : undefined,
+                    })
+                  }
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20"
+                >
+                  <NotebookPen className="h-3.5 w-3.5" aria-hidden="true" /> Save as my result
+                </button>
+              )}
             </div>
           )}
         </section>

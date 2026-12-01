@@ -19,11 +19,19 @@ export interface AllotmentNotice {
   outcome: NoticeOutcome;
   symbol: string;
   companyName: string;
+  /** Empty for an IPO-level "allotment out" alert that is not tied to one application. */
   holderName: string;
   panMasked: string;
   sharesAllotted: number;
   refundAmount: number;
+  /** Registrar shown in the alert, with its official allotment page. */
+  registrarName?: string;
+  registrarUrl?: string;
+  /** How many of the user's recorded applications this IPO alert covers. */
+  applicationCount?: number;
 }
+
+const safeHttpsUrl = (u?: string) => (u && /^https:\/\/[^\s]+$/.test(u) ? u : undefined);
 
 /** Adds +91 when a 10-digit Indian mobile number is given without a country code. */
 export function formatIndianWhatsApp(phone: string): string | null {
@@ -38,9 +46,17 @@ export function formatIndianWhatsApp(phone: string): string | null {
 
 export function messageFor(n: AllotmentNotice): { title: string; body: string } {
   if (n.outcome === 'ALLOTMENT_OUT') {
+    const where = safeHttpsUrl(n.registrarUrl)
+      ? ` Check on ${n.registrarName || 'the registrar'}: ${n.registrarUrl}`
+      : n.registrarName
+        ? ` Check on ${n.registrarName}.`
+        : '';
+    const apps = n.applicationCount
+      ? ` You recorded ${n.applicationCount} application${n.applicationCount === 1 ? '' : 's'}; note each result in IPOLENS.`
+      : '';
     return {
-      title: `Allotment out: ${n.companyName}`,
-      body: `Allotment results for ${n.companyName} are expected today. IPOLENS is checking ${n.holderName}'s application (${n.panMasked}).`,
+      title: `Allotment out today: ${n.companyName}`,
+      body: `Allotment results for ${n.companyName} are due today.${where}${apps}`,
     };
   }
   if (n.outcome === 'ALLOTTED') {
@@ -122,7 +138,11 @@ export const defaultSenders: ChannelSenders = {
       form.set('ContentSid', templateSid);
       form.set(
         'ContentVariables',
-        JSON.stringify({ 1: n.holderName, 2: n.companyName, 3: String(n.sharesAllotted), 4: n.refundAmount.toLocaleString('en-IN') })
+        JSON.stringify(
+          n.outcome === 'ALLOTMENT_OUT'
+            ? { 1: n.companyName, 2: n.registrarName || 'the registrar', 3: safeHttpsUrl(n.registrarUrl) || '' }
+            : { 1: n.holderName, 2: n.companyName, 3: String(n.sharesAllotted), 4: n.refundAmount.toLocaleString('en-IN') }
+        )
       );
     } else {
       // Free-form text only works inside WhatsApp's 24-hour session window; templates are needed otherwise.
@@ -179,7 +199,13 @@ export async function notifyAllotmentOutcome(
             title,
             message: body,
             symbol: n.symbol.toUpperCase(),
-            metadata: { applicationId: n.applicationId, outcome: n.outcome },
+            metadata: {
+              applicationId: n.applicationId,
+              outcome: n.outcome,
+              url,
+              registrarName: n.registrarName ?? null,
+              registrarUrl: safeHttpsUrl(n.registrarUrl) ?? null,
+            },
           });
           return 'SENT';
         }),

@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, notInArray } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 import { IpoRepository } from '@/lib/repositories/ipo.repository';
 
@@ -72,6 +72,16 @@ export class PnLCalculationService {
           set: { quantity: values.quantity, averageBuyPrice: values.averageBuyPrice, currentPrice: values.currentPrice, updatedAt: values.updatedAt },
         });
     }
+    // A result that was corrected back (e.g. noted as allotted by mistake) must not leave stale rows.
+    const journal = schema.portfolioPnlJournalTable;
+    const finalIds = finals.map((a) => a.id);
+    await db
+      .delete(journal)
+      .where(finalIds.length ? and(eq(journal.userId, userId), notInArray(journal.applicationId, finalIds)) : eq(journal.userId, userId));
+    const holdings = schema.portfolioHoldingsTable;
+    const kept = [...bySymbol.keys()];
+    const ipoHoldings = and(eq(holdings.userId, userId), eq(holdings.isIpoAllotment, true), eq(holdings.importedFromBroker, 'IPO allotment'));
+    await db.delete(holdings).where(kept.length ? and(ipoHoldings, notInArray(holdings.symbol, kept)) : ipoHoldings);
     return { journalRows: finals.length, holdings: bySymbol.size };
   }
 

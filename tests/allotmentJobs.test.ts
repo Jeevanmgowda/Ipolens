@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { getDb, schema } from '@/db';
 import { globalMemoryFallback } from '@/lib/redis';
 import { AllotmentGatewayService } from '@/lib/services/allotment/engine/gateway';
-import { announceAllotmentOut, runAllotmentCycle, selectDueApplications } from '@/lib/services/allotment/engine/jobs';
+import { announceAllotmentOut, announcementKey, runAllotmentCycle, selectDueApplications } from '@/lib/services/allotment/engine/jobs';
+import { followIpo } from '@/lib/services/allotment/engine/notes';
 import { getRegistrarHealth, recordRegistrarHealth } from '@/lib/services/allotment/engine/health';
 import type { AdapterOutcome, RegistrarAdapter } from '@/lib/services/allotment/engine/types';
 import { isAllotmentPublished, isInAllotmentWindow, todayInIst } from '@/lib/allotmentWindow';
@@ -40,16 +41,32 @@ describe('allotment cron jobs', () => {
     expect(await selectDueApplications(50, new Date('2026-11-02T06:00:00Z'))).toHaveLength(0);
   });
 
-  it('announces "allotment out" once per application', async () => {
+  it('announces "allotment out" once per user and IPO, with the registrar link', async () => {
     await seedApplication(userId, { id: 'a1', pan: 'AAAAA1111A' });
+    await seedApplication(userId, { id: 'a2', pan: 'BBBBB2222B' });
     expect(await announceAllotmentOut(NOW)).toBe(1);
     expect(await announceAllotmentOut(NOW)).toBe(0); // deduplicated by notification_log
     const notes = await getDb().select().from(schema.notificationsTable);
     expect(notes).toHaveLength(1);
     expect(notes[0].type).toBe('ALLOTMENT_OUT');
+    expect(notes[0].message).toContain('mpms.mufg.com');
+    expect(notes[0].message).toContain('2 applications');
+    expect(notes[0].metadata).toMatchObject({ url: '/allotment/TESTIPO', registrarUrl: expect.stringMatching(/^https:\/\//) });
     // Not announced more than two days after the allotment date.
-    await seedApplication(userId, { id: 'a2', pan: 'BBBBB2222B' });
+    await getDb().delete(schema.notificationLogTable);
     expect(await announceAllotmentOut(new Date('2026-11-10T06:00:00Z'))).toBe(0);
+  });
+
+  it('alerts users who follow an IPO, from 10:00 IST on the allotment date', async () => {
+    await followIpo(userId, 'testipo');
+    // 2026-11-04 03:00 UTC = 08:30 IST on the allotment date: too early.
+    expect(await announceAllotmentOut(new Date('2026-11-04T03:00:00Z'))).toBe(0);
+    // 05:00 UTC = 10:30 IST.
+    expect(await announceAllotmentOut(new Date('2026-11-04T05:00:00Z'))).toBe(1);
+    const [note] = await getDb().select().from(schema.notificationsTable);
+    expect(note.title).toBe('Allotment out today: Test IPO Limited');
+    expect(note.message).not.toContain('application');
+    expect(announcementKey(userId, 'TESTIPO').length).toBeLessThanOrEqual(64);
   });
 
   it('runs a cycle: final results persisted and notified, failures left pending', async () => {

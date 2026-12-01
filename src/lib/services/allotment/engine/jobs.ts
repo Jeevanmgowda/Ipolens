@@ -1,7 +1,8 @@
 import { and, asc, eq, gte, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 import { todayIst } from '@/lib/repositories/ipo.repository';
-import { effectiveRegistrarSlug } from '@/lib/registrars';
+import { createHash } from 'crypto';
+import { effectiveRegistrarSlug, fallbackAllotmentUrl, getRegistrar } from '@/lib/registrars';
 import { notifyAllotmentOutcome } from '@/lib/services/notification.service';
 import { PnLCalculationService } from '@/lib/services/pnl.service';
 import { AllotmentGatewayService } from './gateway';
@@ -41,46 +42,73 @@ export async function selectDueApplications(limit = 50, now = new Date()) {
     .limit(limit);
 }
 
+/** Hour (IST) on the allotment date from which "allotment out" alerts go out. */
+export const ANNOUNCE_HOUR_IST = 10;
+
+/** Stable notification_log key for one user's IPO-level alert (fits varchar(64)). */
+export function announcementKey(userId: string, symbol: string): string {
+  return `out:${symbol.toUpperCase()}:${createHash('sha256').update(userId).digest('hex').slice(0, 16)}`;
+}
+
 /**
- * "Allotment out" detection: PENDING applications whose IPO's allotment date is today (or within the
- * last two days, in case a run was missed) get one ALLOTMENT_OUT notice per channel (deduplicated by
- * notification_log), before the result itself is known.
+ * Sends one "allotment out today" alert per user and IPO, with the registrar's allotment link, to
+ * everyone who recorded a still-pending application or asked to be notified (allotment_follows).
+ * Runs from the allotment date at ANNOUNCE_HOUR_IST until two days after; notification_log keeps it
+ * to one alert per channel.
  */
-export async function announceAllotmentOut(now = new Date(), limit = 200): Promise<number> {
+export async function announceAllotmentOut(now = new Date(), limit = 500): Promise<number> {
   const today = todayIst(now);
-  const rows = await getDb()
-    .select({
-      id: schema.ipoApplicationsTable.id,
-      userId: schema.ipoApplicationsTable.userId,
-      symbol: schema.ipoApplicationsTable.ipoSymbol,
-      companyName: schema.ipoApplicationsTable.companyName,
-      holderName: schema.ipoApplicationsTable.holderName,
-      panNumber: schema.ipoApplicationsTable.panNumber,
-    })
-    .from(schema.ipoApplicationsTable)
-    .innerJoin(schema.iposTable, eq(schema.iposTable.symbol, schema.ipoApplicationsTable.ipoSymbol))
-    .where(
-      and(
-        eq(schema.ipoApplicationsTable.allotmentStatus, 'PENDING'),
-        isNotNull(schema.iposTable.allotmentDate),
-        lte(schema.iposTable.allotmentDate, today),
-        gte(schema.iposTable.allotmentDate, shift(today, -2))
-      )
-    )
-    .limit(limit);
+  const istHour = new Date(now.getTime() + 5.5 * 3600 * 1000).getUTCHours();
+  const latest = istHour >= ANNOUNCE_HOUR_IST ? today : shift(today, -1);
+  const earliest = shift(today, -2);
+  const ipos = schema.iposTable;
+  const apps = schema.ipoApplicationsTable;
+  const follows = schema.allotmentFollowsTable;
+  const dueWindow = and(isNotNull(ipos.allotmentDate), lte(ipos.allotmentDate, latest), gte(ipos.allotmentDate, earliest));
+
+  const [appRows, followRows] = await Promise.all([
+    getDb()
+      .select({ userId: apps.userId, symbol: ipos.symbol, companyName: ipos.companyName, registrar: ipos.registrar, registrarSlug: ipos.registrarSlug })
+      .from(apps)
+      .innerJoin(ipos, eq(ipos.symbol, apps.ipoSymbol))
+      .where(and(eq(apps.allotmentStatus, 'PENDING'), dueWindow))
+      .limit(limit),
+    getDb()
+      .select({ userId: follows.userId, symbol: ipos.symbol, companyName: ipos.companyName, registrar: ipos.registrar, registrarSlug: ipos.registrarSlug })
+      .from(follows)
+      .innerJoin(ipos, eq(ipos.symbol, follows.symbol))
+      .where(dueWindow)
+      .limit(limit),
+  ]);
+
+  const targets = new Map<string, (typeof appRows)[number] & { applications: number }>();
+  for (const r of appRows) {
+    const k = `${r.userId}|${r.symbol}`;
+    const cur = targets.get(k);
+    if (cur) cur.applications++;
+    else targets.set(k, { ...r, applications: 1 });
+  }
+  for (const r of followRows) {
+    const k = `${r.userId}|${r.symbol}`;
+    if (!targets.has(k)) targets.set(k, { ...r, applications: 0 });
+  }
 
   let sent = 0;
-  for (const r of rows) {
+  for (const t of targets.values()) {
+    const slug = effectiveRegistrarSlug(t.registrarSlug, t.registrar);
     const result = await notifyAllotmentOutcome({
-      applicationId: r.id,
-      userId: r.userId,
+      applicationId: announcementKey(t.userId, t.symbol),
+      userId: t.userId,
       outcome: 'ALLOTMENT_OUT',
-      symbol: r.symbol,
-      companyName: r.companyName,
-      holderName: r.holderName,
-      panMasked: r.panNumber,
+      symbol: t.symbol,
+      companyName: t.companyName,
+      holderName: '',
+      panMasked: '',
       sharesAllotted: 0,
       refundAmount: 0,
+      registrarName: getRegistrar(slug).name,
+      registrarUrl: fallbackAllotmentUrl(slug),
+      applicationCount: t.applications,
     }).catch(() => null);
     if (result && result.IN_APP === 'SENT') sent++;
   }
