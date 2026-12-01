@@ -44,6 +44,7 @@ const INSTRUMENT_KEYS: Record<string, string> = {
 
 export class UpstoxChartService {
   private static upstoxCooldownUntil = 0;
+  private static instrumentCooldownUntil = new Map<string, number>();
   private static baseUrl = 'https://api.upstox.com/v2';
   private static memoryCache = new Map<string, { data: CandleData[]; expiry: number }>();
 
@@ -108,9 +109,13 @@ export class UpstoxChartService {
       // Redis optional
     }
 
-    // Skip Upstox for a while after it failed (expired token, timeouts) instead of making every
-    // chart wait for another timeout before falling back to exchange candles.
-    const token = Date.now() < UpstoxChartService.upstoxCooldownUntil ? null : this.getAccessToken();
+    // Skip Upstox for a while after it failed (expired token globally, or per-instrument errors/timeouts)
+    // instead of making every chart wait for another timeout before falling back to exchange candles.
+    const now = Date.now();
+    const isCoolingDown =
+      now < UpstoxChartService.upstoxCooldownUntil ||
+      now < (UpstoxChartService.instrumentCooldownUntil.get(resolvedKey) ?? 0);
+    const token = isCoolingDown ? null : this.getAccessToken();
 
     // If token not available, fetch live exchange candles directly from real market feed
     if (!token) {
@@ -142,6 +147,7 @@ export class UpstoxChartService {
 
       if (!res.ok) {
         // If historical intraday failed with date segments, try the intraday endpoint as a graceful retry
+        let retryStatus: number | undefined;
         if (interval === '1minute' || interval === '30minute') {
           const fallbackIntradayUrl = `${this.baseUrl}/historical-candle/intraday/${encodeURIComponent(resolvedKey)}/${interval}`;
           const retryRes = await fetch(fallbackIntradayUrl, {
@@ -152,6 +158,7 @@ export class UpstoxChartService {
             signal: AbortSignal.timeout(3000),
             cache: 'no-store',
           });
+          retryStatus = retryRes.status;
           if (retryRes.ok) {
             const retryJson = await retryRes.json();
             const candles = this.parseRawCandles(retryJson.data?.candles || [], interval);
@@ -159,8 +166,12 @@ export class UpstoxChartService {
           }
         }
 
-        if (res.status === 401 || res.status === 403 || res.status === 429) {
+        const shouldCooldown = (status?: number) => status === 401 || status === 403 || status === 429;
+        if (shouldCooldown(res.status) || shouldCooldown(retryStatus)) {
           UpstoxChartService.upstoxCooldownUntil = Date.now() + 10 * 60_000;
+        } else if (res.status === 400 || res.status === 404) {
+          // Upstox does not know this instrument (common for SME issues): stop asking for a while.
+          UpstoxChartService.instrumentCooldownUntil.set(resolvedKey, Date.now() + 6 * 3600_000);
         }
         console.warn(`[UpstoxChartService] HTTP ${res.status} from ${url}. Fetching live exchange candles.`);
         const realCandles = await this.fetchRealExchangeCandles(instrumentKey, interval);
@@ -187,8 +198,8 @@ export class UpstoxChartService {
 
       return candles;
     } catch (err: any) {
-      UpstoxChartService.upstoxCooldownUntil = Date.now() + 10 * 60_000;
-      console.warn(`[UpstoxChartService] Error fetching candles: ${err.message}. Using exchange candles for the next 10 min.`);
+      UpstoxChartService.instrumentCooldownUntil.set(resolvedKey, Date.now() + 10 * 60_000);
+      console.warn(`[UpstoxChartService] Error fetching candles: ${err.message}. Using exchange candles for ${resolvedKey} for the next 10 min.`);
       return await this.fetchRealExchangeCandles(instrumentKey, interval);
     }
   }
@@ -227,12 +238,16 @@ export class UpstoxChartService {
     instrumentKey: string,
     interval: '1minute' | '30minute' | 'day'
   ): Promise<CandleData[]> {
-    const symbol = instrumentKey
+    const rawSymbol = instrumentKey
       .replace(/^NSE_EQ\|/, '')
       .replace(/^NSE_INDEX\|/, '')
       .replace(/\.NS$/, '')
       .replace(/^NSE:/, '')
       .trim();
+
+    const symbol = /^INE[A-Z0-9]+$/i.test(rawSymbol)
+      ? (Object.entries(INSTRUMENT_KEYS).find(([, key]) => key === `NSE_EQ|${rawSymbol.toUpperCase()}`)?.[0] ?? rawSymbol)
+      : rawSymbol;
 
     const registeredMeta = LISTED_IPOS_REGISTRY.find(
       (m) => m.symbol.toUpperCase() === symbol.toUpperCase()

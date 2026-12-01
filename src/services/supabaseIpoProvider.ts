@@ -2,7 +2,6 @@ import { inArray } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 import { IpoRepository, type IpoDbView } from '@/lib/repositories/ipo.repository';
 import type { LiveMarketIpoItem } from '@/types/liveMarket';
-import type { LiveIpoDetail, LiveIpoSummary } from '@/types/ipo';
 import type { IPODataProvider } from './ipoDataProvider';
 import { predictGmpForIpo } from './mlListingGainModel';
 
@@ -16,10 +15,27 @@ import { predictGmpForIpo } from './mlListingGainModel';
  */
 
 const CACHE_TTL_MS = 15_000;
-let cache: { at: number; items: LiveMarketIpoItem[] } | null = null;
+/** Past this age a cached list is not served at all (rebuilt before answering). */
+const CACHE_MAX_STALE_MS = 5 * 60_000;
 
-export function clearSupabaseIpoCache(): void {
-  cache = null;
+// Shared by every route bundle in the process (Next dev compiles each route separately, so a
+// module-level variable would give each route its own cold cache).
+const shared = globalThis as unknown as {
+  __ipolensIpoCache?: { at: number; items: LiveMarketIpoItem[] } | null;
+  __ipolensIpoBuild?: Promise<LiveMarketIpoItem[]> | null;
+};
+
+/**
+ * Marks the shared list out of date after new data was written. The old list keeps being served
+ * (stale-while-revalidate) while one rebuild runs; pass `{ hard: true }` to drop it entirely.
+ */
+export function clearSupabaseIpoCache(opts: { hard?: boolean } = {}): void {
+  const cached = shared.__ipolensIpoCache;
+  if (!cached || opts.hard) {
+    shared.__ipolensIpoCache = null;
+    return;
+  }
+  shared.__ipolensIpoCache = { at: Math.min(cached.at, Date.now() - CACHE_TTL_MS), items: cached.items };
 }
 
 const dateOr = (d: string | null | undefined, fallback = 'TBD') => d || fallback;
@@ -185,25 +201,48 @@ const ORDER: Record<LiveMarketIpoItem['status'], number> = { Open: 0, Upcoming: 
 export class SupabaseIpoProvider implements IPODataProvider {
   name = 'Supabase (InvestorGain + BSE sync)';
 
+  /**
+   * All IPOs, stale-while-revalidate: a fresh copy (under 15 s) is returned as is; an older one
+   * (under 5 min) is returned at once while a single background rebuild refreshes it.
+   */
   async getAllIpos(): Promise<LiveMarketIpoItem[]> {
-    if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.items;
-    // DRHP filings without an issue calendar stay in Supabase (for the DRHP analyst) but are not
-    // IPOs anyone can bid on yet, so they are left out of the market lists.
-    const views = (await IpoRepository.listView()).filter((v) => v.status !== 'Upcoming' || Boolean(v.openDate));
-    const quotes = await loadQuotes(views.filter((v) => v.status === 'Listed').map((v) => v.symbol));
-    const now = new Date();
-    const items = views
-      .map((v) => viewToLiveItem(v, quotes.get(v.symbol), now))
-      .sort((a, b) => {
-        const s = ORDER[a.status] - ORDER[b.status];
-        if (s !== 0) return s;
-        // Upcoming: soonest first; everything else: most recent first.
-        const ad = a.status === 'Listed' ? a.listingDate : a.openDate;
-        const bd = b.status === 'Listed' ? b.listingDate : b.openDate;
-        return a.status === 'Upcoming' ? ad.localeCompare(bd) : bd.localeCompare(ad);
-      });
-    cache = { at: Date.now(), items };
-    return items;
+    const cached = shared.__ipolensIpoCache;
+    const age = cached ? Date.now() - cached.at : Infinity;
+    if (cached && age < CACHE_TTL_MS) return cached.items;
+    if (cached && age < CACHE_MAX_STALE_MS) {
+      void this.rebuild().catch(() => {});
+      return cached.items;
+    }
+    return this.rebuild();
+  }
+
+  private rebuild(): Promise<LiveMarketIpoItem[]> {
+    if (shared.__ipolensIpoBuild) return shared.__ipolensIpoBuild;
+    const build = (async () => {
+      // DRHP filings without an issue calendar stay in Supabase (for the DRHP analyst) but are not
+      // IPOs anyone can bid on yet, so they are left out of the market lists.
+      const views = (await IpoRepository.listView()).filter((v) => v.status !== 'Upcoming' || Boolean(v.openDate));
+      const quotes = await loadQuotes(views.filter((v) => v.status === 'Listed').map((v) => v.symbol));
+      const now = new Date();
+      const items = views
+        .map((v) => viewToLiveItem(v, quotes.get(v.symbol), now))
+        .sort((a, b) => {
+          const s = ORDER[a.status] - ORDER[b.status];
+          if (s !== 0) return s;
+          // Upcoming: soonest first; everything else: most recent first.
+          const ad = a.status === 'Listed' ? a.listingDate : a.openDate;
+          const bd = b.status === 'Listed' ? b.listingDate : b.openDate;
+          return a.status === 'Upcoming' ? ad.localeCompare(bd) : bd.localeCompare(ad);
+        });
+      shared.__ipolensIpoCache = { at: Date.now(), items };
+      // GMP trend for every IPO not yet listed, ready before anyone opens it (one query).
+      void IpoRepository.preloadGmpHistory(items.filter((i) => i.status !== 'Listed').map((i) => i.symbol)).catch(() => {});
+      return items;
+    })().finally(() => {
+      shared.__ipolensIpoBuild = null;
+    });
+    shared.__ipolensIpoBuild = build;
+    return build;
   }
 
   async getUpcomingIpos() {
@@ -218,10 +257,26 @@ export class SupabaseIpoProvider implements IPODataProvider {
   async getListedIpos() {
     return (await this.getAllIpos()).filter((i) => i.status === 'Listed');
   }
+  /** One IPO: from the shared list when it is fresh, else a direct lookup (no full rebuild). */
   async getIpoDetails(idOrSymbol: string) {
     const clean = idOrSymbol.toUpperCase().trim();
-    const all = await this.getAllIpos();
-    return all.find((i) => i.symbol === clean || i.id === idOrSymbol) || null;
+    const cached = shared.__ipolensIpoCache;
+    if (cached && Date.now() - cached.at < CACHE_MAX_STALE_MS) {
+      const hit = cached.items.find((i) => i.symbol === clean || i.id === idOrSymbol);
+      if (hit) {
+        if (Date.now() - cached.at >= CACHE_TTL_MS) void this.rebuild().catch(() => {});
+        return hit;
+      }
+    }
+    // Fill the shared list in the background so the next click is served from memory.
+    if (!shared.__ipolensIpoBuild) void this.rebuild().catch(() => {});
+    const [view] = await IpoRepository.listView({ symbols: [clean] });
+    if (!view) {
+      const all = await this.getAllIpos();
+      return all.find((i) => i.id === idOrSymbol) || null;
+    }
+    const quotes = view.status === 'Listed' ? await loadQuotes([view.symbol]) : new Map<string, Quote>();
+    return viewToLiveItem(view, quotes.get(view.symbol), new Date());
   }
 }
 
@@ -229,89 +284,4 @@ export class SupabaseIpoProvider implements IPODataProvider {
 // Legacy NSE-shaped payloads (/api/ipos/live and /api/ipos/[symbol])
 // ---------------------------------------------------------------------------
 
-const legacyStatus = (s: LiveMarketIpoItem['status']): LiveIpoSummary['status'] =>
-  s === 'Open' ? 'Active' : s === 'Upcoming' ? 'Forthcoming' : s;
-
-export function toLiveIpoSummary(i: LiveMarketIpoItem): LiveIpoSummary {
-  return {
-    symbol: i.symbol,
-    companyName: i.companyName,
-    series: i.series,
-    status: legacyStatus(i.status),
-    issueStartDate: i.openDate,
-    issueEndDate: i.closeDate,
-    issuePrice: i.priceBand,
-    priceBand: i.priceBand,
-    priceLow: i.priceLow || undefined,
-    priceHigh: i.priceHigh || undefined,
-    lotSize: i.lotSize || undefined,
-    minInvestment: i.minInvestment,
-    issueSize: i.issueSize,
-    issueSizeCr: i.issueSizeCr,
-    noOfTime: i.hasSubscriptionData ? i.currentSubscription.toFixed(2) : undefined,
-    gmpEstimate: i.hasGmpData ? i.gmp : undefined,
-    gmpPercent: i.hasGmpData ? i.gmpPercent : undefined,
-    retailSubscription: i.hasSubscriptionData ? i.retailSubscription : undefined,
-    niiSubscription: i.hasSubscriptionData ? i.niiSubscription : undefined,
-    qibSubscription: i.hasSubscriptionData ? i.qibSubscription : undefined,
-    employeeSubscription: i.employeeSubscription,
-    remainingTime: i.remainingTime,
-    registrarName: i.registrar,
-    registrarUrl: i.registrarUrl,
-    isListed: i.isListed,
-    listingPrice: i.listingPrice !== undefined ? String(i.listingPrice) : undefined,
-    previousClose: i.previousClose,
-    listingDate: i.listingDate,
-    expectedListingDate: i.expectedListingDate,
-  };
-}
-
-const KNOWN_SLUGS = new Set(['linkintime', 'kfintech', 'bigshare', 'cameo', 'maashitla']);
-
-export function toLiveIpoDetail(i: LiveMarketIpoItem): LiveIpoDetail {
-  const bidDetails = i.hasSubscriptionData
-    ? [
-        { category: 'Qualified Institutional (QIB)', noOfSharesOffered: '—', noOfTime: i.qibSubscription.toFixed(2), noOfsharesBid: '—' },
-        { category: 'Non-Institutional Investors (NII)', noOfSharesOffered: '—', noOfTime: i.niiSubscription.toFixed(2), noOfsharesBid: '—' },
-        { category: 'Retail Individual (RII)', noOfSharesOffered: '—', noOfTime: i.retailSubscription.toFixed(2), noOfsharesBid: '—' },
-        ...(i.employeeSubscription !== undefined
-          ? [{ category: 'Employees', noOfSharesOffered: '—', noOfTime: i.employeeSubscription.toFixed(2), noOfsharesBid: '—' }]
-          : []),
-      ]
-    : [];
-  return {
-    symbol: i.symbol,
-    companyName: i.companyName,
-    series: i.series,
-    status: legacyStatus(i.status),
-    issueStartDate: i.openDate,
-    issueEndDate: i.closeDate,
-    issuePrice: i.priceBand,
-    lotSize: i.lotSize,
-    minInvestment: i.minInvestment ?? 0,
-    issueSizeShares: i.issueSize,
-    issueSizeCr: i.issueSizeCr,
-    timestamp: i.subscriptionUpdatedAt || i.lastUpdated,
-    noOfTimesIssueSubscribed: i.hasSubscriptionData ? i.currentSubscription.toFixed(2) : undefined,
-    bidDetails,
-    biddingDetails: {},
-    graphData: [],
-    registrarName: i.registrar,
-    registrarUrl: i.registrarUrl || '',
-    registrarSlug: (i.registrarSlug && KNOWN_SLUGS.has(i.registrarSlug) ? i.registrarSlug : 'other') as LiveIpoDetail['registrarSlug'],
-    retailSubscription: i.hasSubscriptionData ? i.retailSubscription : undefined,
-    niiSubscription: i.hasSubscriptionData ? i.niiSubscription : undefined,
-    qibSubscription: i.hasSubscriptionData ? i.qibSubscription : undefined,
-    employeeSubscription: i.employeeSubscription,
-    remainingTime: i.remainingTime,
-    isListed: i.isListed,
-    listingPrice: i.listingPrice,
-    currentPrice: i.currentPrice,
-    previousClose: i.previousClose,
-    dayChange: i.dayChange,
-    dayChangePercent: i.dayChangePercent,
-    volume: i.volume,
-    gmpEstimate: i.hasGmpData ? i.gmp : undefined,
-    expectedListingGainPct: i.hasGmpData ? i.gmpPercent : undefined,
-  };
-}
+export { toLiveIpoSummary, toLiveIpoDetail } from '@/lib/ipo/detailMapper';

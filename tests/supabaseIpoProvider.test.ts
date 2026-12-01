@@ -41,7 +41,7 @@ describe('Supabase IPO read path', () => {
   let close: () => Promise<void>;
   beforeEach(async () => {
     ({ close } = await createTestDatabase());
-    clearSupabaseIpoCache();
+    clearSupabaseIpoCache({ hard: true });
   });
   afterEach(async () => close());
 

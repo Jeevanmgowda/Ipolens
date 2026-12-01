@@ -278,13 +278,23 @@ const TIMEFRAMES: Record<string, { interval: string; range: string }> = {
 export async function getCandles(symbol: string, timeframe = '1D'): Promise<MarketOhlcCandle[]> {
   const tf = TIMEFRAMES[timeframe] ?? TIMEFRAMES['1D'];
   let chart = await fetchChart(symbol, tf.interval, tf.range, tf.interval.endsWith('m') ? 30_000 : 5 * 60_000);
-  let rows = chart ? series(chart.result) : [];
+  // A ticker can be reused: never show trading from before this IPO's listing day.
+  const { record } = await resolve(symbol);
+  const listedFrom = record?.listingDate
+    ? new Date(`${record.listingDate}T00:00:00+05:30`).getTime() / 1000
+    : null;
+  const filterSinceListing = <T extends { t: number }>(items: T[]) =>
+    listedFrom !== null && Number.isFinite(listedFrom)
+      ? items.filter((r) => r.t >= listedFrom)
+      : items;
+
+  let rows = filterSinceListing(chart ? series(chart.result) : []);
   let intraday = /m$/.test(tf.interval);
 
   // Newly listed IPOs or weekend/holiday intraday queries may have < 2 bars; fall back to 15m/5d.
   if ((timeframe === '1D' || intraday) && rows.length < 2) {
     const intraChart = await fetchChart(symbol, '15m', '5d', 30_000);
-    const intraRows = intraChart ? series(intraChart.result) : [];
+    const intraRows = filterSinceListing(intraChart ? series(intraChart.result) : []);
     if (intraRows.length > rows.length) {
       chart = intraChart;
       rows = intraRows;
@@ -293,12 +303,6 @@ export async function getCandles(symbol: string, timeframe = '1D'): Promise<Mark
   }
 
   if (!chart || !rows.length) return [];
-  // A ticker can be reused: never show trading from before this IPO's listing day.
-  const { record } = await resolve(symbol);
-  if (record?.listingDate) {
-    const listedFrom = new Date(`${record.listingDate}T00:00:00+05:30`).getTime() / 1000;
-    rows = rows.filter((r) => r.t >= listedFrom);
-  }
   return rows.map((r) => {
     const d = new Date(r.t * 1000);
     return {

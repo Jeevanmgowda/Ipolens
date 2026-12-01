@@ -28,6 +28,7 @@ import { MarketQuoteData, MarketOhlcCandle } from '@/types/liveMarket';
 import { TradingViewChart } from '../radar/TradingViewChart';
 import { AiStockPrediction } from '@/types/ai-prediction';
 import { AiStockPredictionPanel } from '../charts/AiStockPredictionPanel';
+import { cachedJson, stockOhlcUrl, stockQuoteUrl, TTL } from '@/lib/client/marketPrefetch';
 
 interface LiveStockPriceChartProps {
   symbol: string;
@@ -486,18 +487,16 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
   const fetchMarketData = async (sym: string, tf: string) => {
     setLoading(true);
     try {
-      const [quoteRes, ohlcRes] = await Promise.all([
-        fetch(`/api/market/${encodeURIComponent(sym)}/quote`),
-        fetch(`/api/market/${encodeURIComponent(sym)}/ohlc?timeframe=${tf}`),
+      // Shared with the card's hover prefetch: a prefetched quote/candles response is reused.
+      const [quoteJson, ohlcJson] = await Promise.all([
+        cachedJson<{ success?: boolean; data?: MarketQuoteData }>(stockQuoteUrl(sym), TTL.quote).catch(() => null),
+        cachedJson<{ success?: boolean; data?: MarketOhlcCandle[] }>(stockOhlcUrl(sym, tf), TTL.candles).catch(() => null),
       ]);
 
-      const quoteJson = await quoteRes.json();
-      const ohlcJson = await ohlcRes.json();
-
-      if (quoteJson.success && quoteJson.data) {
+      if (quoteJson?.success && quoteJson.data) {
         setQuote(quoteJson.data);
       }
-      if (ohlcJson.success && Array.isArray(ohlcJson.data) && ohlcJson.data.length > 0) {
+      if (ohlcJson?.success && Array.isArray(ohlcJson.data) && ohlcJson.data.length > 0) {
         setCandles(ohlcJson.data);
         fetchAiPrediction(ohlcJson.data);
       } else {
