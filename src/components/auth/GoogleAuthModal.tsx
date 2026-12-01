@@ -227,15 +227,18 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
       });
 
       if (googleBtnContainerRef.current) {
-        googleBtnContainerRef.current.innerHTML = '';
-        window.google.accounts.id.renderButton(googleBtnContainerRef.current, {
+        const container = googleBtnContainerRef.current;
+        container.innerHTML = '';
+        const hostWidth = container.clientWidth || container.parentElement?.clientWidth || 340;
+        const buttonWidth = hostWidth > 0 ? Math.min(340, Math.floor(hostWidth)) : 340;
+        window.google.accounts.id.renderButton(container, {
           type: 'standard',
           theme: 'filled_black',
           size: 'large',
           text: mode === 'signup' ? 'signup_with' : 'signin_with',
           shape: 'rectangular',
           logo_alignment: 'left',
-          width: 340,
+          width: buttonWidth,
         });
       }
     } catch (err) {
@@ -426,7 +429,10 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
                     <span>Retry Google Sign-In</span>
                   </button>
                 ) : (
-                  <div ref={googleBtnContainerRef} className="min-h-[44px] flex items-center justify-center" />
+                  <div
+                    ref={googleBtnContainerRef}
+                    className="w-full max-w-[340px] min-h-[44px] flex items-center justify-center"
+                  />
                 )}
                 {!isGsiLoaded && !gsiError && !isLoading && (
                   <span className="text-[11px] text-slate-400 mt-2">Loading Google Sign-In button...</span>
