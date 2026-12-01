@@ -369,6 +369,7 @@ export default function SignInPage() {
           setIsGoogleModalOpen(false);
         }}
         onSelectAccount={handleGoogleAccountSelect}
+        onRetry={() => setGoogleError(null)}
         isLoading={googleLoading}
         mode="signin"
         error={googleError}

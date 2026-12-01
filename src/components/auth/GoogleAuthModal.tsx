@@ -48,6 +48,7 @@ interface GoogleAuthModalProps {
   defaultInvestorCategory?: InvestorCategory;
   defaultPrimaryPan?: string;
   error?: string | null;
+  onRetry?: () => void;
 }
 
 const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
@@ -60,9 +61,11 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
   defaultInvestorCategory = 'Retail',
   defaultPrimaryPan = '',
   error = null,
+  onRetry,
 }) => {
   const googleBtnContainerRef = useRef<HTMLDivElement>(null);
   const onSelectRef = useRef(onSelectAccount);
+  const isMountedRef = useRef(true);
 
   const [investorCategory, setInvestorCategory] = useState<InvestorCategory>(defaultInvestorCategory);
   const [primaryPan, setPrimaryPan] = useState<string>(defaultPrimaryPan);
@@ -87,8 +90,16 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
     () => typeof window !== 'undefined' && Boolean(window.google?.accounts?.id)
   );
   const [gsiRetryTick, setGsiRetryTick] = useState(0);
+  const [nonceConsumed, setNonceConsumed] = useState(false);
   const [gsiError, setGsiError] = useState<string | null>(null);
   const [panError, setPanError] = useState<string | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Close on Escape
   useEffect(() => {
@@ -187,6 +198,8 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
     };
   }, [nonceState.status, gsiRetryTick]);
 
+  const needsFreshNonce = nonceConsumed || Boolean(error);
+
   // Initialize GIS and render the official Google button
   useEffect(() => {
     if (
@@ -194,6 +207,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
       !nonceState.clientId ||
       !nonceState.nonce ||
       !isGsiLoaded ||
+      needsFreshNonce ||
       !window.google?.accounts?.id
     ) {
       return;
@@ -208,6 +222,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
         cancel_on_tap_outside: true,
         callback: async (response: { credential?: string }) => {
           if (!response?.credential) {
+            setNonceConsumed(true);
             setGsiError('Google did not return a signed credential.');
             return;
           }
@@ -218,11 +233,17 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
           }
           setPanError(null);
           setGsiError(null);
-          await onSelectRef.current({
-            credential: response.credential,
-            investorCategory: investorCategoryRef.current,
-            primaryPan: cleanPan || undefined,
-          });
+          try {
+            await onSelectRef.current({
+              credential: response.credential,
+              investorCategory: investorCategoryRef.current,
+              primaryPan: cleanPan || undefined,
+            });
+          } finally {
+            if (isMountedRef.current) {
+              setNonceConsumed(true);
+            }
+          }
         },
       });
 
@@ -251,10 +272,13 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
     return () => {
       window.google?.accounts?.id?.cancel?.();
     };
-  }, [nonceState.status, nonceState.clientId, nonceState.nonce, isGsiLoaded, mode]);
+  }, [nonceState.status, nonceState.clientId, nonceState.nonce, isGsiLoaded, needsFreshNonce, mode]);
 
   const handleRetry = () => {
     setGsiError(null);
+    setPanError(null);
+    setNonceConsumed(false);
+    onRetry?.();
     setNonceState({ status: 'loading', nonce: null, clientId: null, error: null });
     setRetryTick((tick) => tick + 1);
   };
@@ -428,13 +452,22 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Retry Google Sign-In</span>
                   </button>
+                ) : needsFreshNonce ? (
+                  <button
+                    type="button"
+                    onClick={handleRetry}
+                    className="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex items-center gap-2 transition cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Restart Google Sign-In</span>
+                  </button>
                 ) : (
                   <div
                     ref={googleBtnContainerRef}
                     className="w-full max-w-[340px] min-h-[44px] flex items-center justify-center"
                   />
                 )}
-                {!isGsiLoaded && !gsiError && !isLoading && (
+                {!isGsiLoaded && !gsiError && !needsFreshNonce && !isLoading && (
                   <span className="text-[11px] text-slate-400 mt-2">Loading Google Sign-In button...</span>
                 )}
               </div>
