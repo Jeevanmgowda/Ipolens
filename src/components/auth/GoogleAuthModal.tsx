@@ -52,6 +52,14 @@ interface GoogleAuthModalProps {
 }
 
 const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])';
+
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) => !el.hasAttribute('disabled') && el.tabIndex !== -1
+  );
+}
 
 const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
   onClose,
@@ -63,6 +71,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
   error = null,
   onRetry,
 }) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
   const googleBtnContainerRef = useRef<HTMLDivElement>(null);
   const onSelectRef = useRef(onSelectAccount);
   const isMountedRef = useRef(true);
@@ -101,13 +110,58 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
     };
   }, []);
 
-  // Close on Escape
+  // Move focus into the dialog on open and restore focus to the trigger when dismissed
+  useEffect(() => {
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const dialog = dialogRef.current;
+    if (dialog) {
+      const initialFocus = getFocusableElements(dialog)[0] ?? dialog;
+      initialFocus.focus();
+    }
+    return () => {
+      if (previouslyFocused && previouslyFocused.isConnected) {
+        previouslyFocused.focus();
+      }
+    };
+  }, []);
+
+  // Close on Escape and trap Tab navigation inside the dialog
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isLoading) onClose();
+      if (e.key === 'Escape' && !isLoading) {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+
+      if (e.key !== 'Tab') return;
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+
+      const focusables = getFocusableElements(dialog);
+      if (focusables.length === 0) {
+        e.preventDefault();
+        dialog.focus();
+        return;
+      }
+
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+
+      if (e.shiftKey) {
+        if (!active || !dialog.contains(active) || active === first) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (!active || !dialog.contains(active) || active === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
   }, [isLoading, onClose]);
 
   // Issue a fresh one-time HttpOnly nonce whenever the modal opens or user retries
@@ -294,7 +348,9 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#02040a]/85 backdrop-blur-md animate-in fade-in duration-150"
+      ref={dialogRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#02040a]/85 backdrop-blur-md animate-in fade-in duration-150 focus:outline-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="google-auth-modal-title"
