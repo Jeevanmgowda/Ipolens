@@ -18,17 +18,13 @@ import {
   Activity,
   Users,
   Sparkles,
-  CheckCircle2,
   AlertCircle,
-  Building2,
   ArrowLeft,
 } from 'lucide-react';
 
-const SHOW_DEMO_ACCOUNTS = process.env.NODE_ENV !== 'production';
-
 export default function SignInPage() {
   const router = useRouter();
-  const { signIn, signInWithGoogle, loginWithDemo, isAuthenticated, user } = useAuth();
+  const { signIn, signInWithGoogle } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -50,28 +46,14 @@ export default function SignInPage() {
       } else {
         setError(res.error || 'Google sign-in failed.');
       }
-    } catch (err: any) {
-      setError(err.message || 'Google authorization error.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Google authorization error.');
     } finally {
       setGoogleLoading(false);
     }
   };
 
   const [showForgotModal, setShowForgotModal] = useState(false);
-
-  // If already logged in, show quick welcome banner or allow jumping back
-  const handleDemoLogin = async (type: 'institutional' | 'retail') => {
-    setError(null);
-    setLoading(true);
-    try {
-      await loginWithDemo(type);
-      router.push('/');
-    } catch (err: any) {
-      setError(err.message || 'Demo login failed');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,8 +72,8 @@ export default function SignInPage() {
       } else {
         setError(res.error || 'Invalid email or password.');
       }
-    } catch (err: any) {
-      setError(err.message || 'An unexpected error occurred.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'An unexpected error occurred.');
     } finally {
       setLoading(false);
     }
@@ -211,45 +193,6 @@ export default function SignInPage() {
                   Enter your email and password.
                 </p>
               </div>
-
-              {/* Demo accounts exist only outside production (see authStore.isDemoAccountsEnabled). */}
-              {SHOW_DEMO_ACCOUNTS && (
-              <div className="mb-6 p-3 rounded-xl bg-slate-900/90 border border-cyan-500/20">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[11px] font-semibold text-cyan-300 uppercase tracking-wider flex items-center gap-1">
-                    <Sparkles className="w-3 h-3 text-cyan-400" /> Demo accounts
-                  </span>
-                  <span className="text-[10px] text-slate-400">Development only</span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleDemoLogin('institutional')}
-                    disabled={loading}
-                    className="flex flex-col items-start p-2 rounded-lg bg-white/5 hover:bg-cyan-500/15 border border-white/10 hover:border-cyan-500/40 transition cursor-pointer text-left group"
-                  >
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-white group-hover:text-cyan-300">
-                      <Building2 className="w-3 h-3 text-cyan-400" />
-                      <span>HNI Desk</span>
-                    </div>
-                    <span className="text-[10px] text-slate-400 mt-0.5">Arjun Mehta (bNII)</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleDemoLogin('retail')}
-                    disabled={loading}
-                    className="flex flex-col items-start p-2 rounded-lg bg-white/5 hover:bg-purple-500/15 border border-white/10 hover:border-purple-500/40 transition cursor-pointer text-left group"
-                  >
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-white group-hover:text-purple-300">
-                      <Users className="w-3 h-3 text-purple-400" />
-                      <span>Family Office</span>
-                    </div>
-                    <span className="text-[10px] text-slate-400 mt-0.5">Priya Sharma (Retail)</span>
-                  </button>
-                </div>
-              </div>
-              )}
 
               {/* Google Sign-In Quick Action */}
               <div className="mb-4">
