@@ -70,7 +70,15 @@ export function liveReadinessDeps(): ReadinessDeps {
   if (redisConfigured) {
     const client = getRedisClient();
     // The client is replaced by the in-memory fallback while Redis is unreachable (circuit open).
-    pingRedis = client === globalMemoryFallback ? 'fallback' : () => client.ping();
+    // The client is created with lazyConnect and no offline queue, so it must be connected before a
+    // command; otherwise PING fails instantly even when Redis is fine.
+    pingRedis =
+      client === globalMemoryFallback
+        ? 'fallback'
+        : async () => {
+            if (client.status === 'wait') await client.connect();
+            return client.ping();
+          };
   }
   return {
     pingDatabase: isPostgresConfigured ? () => getDb().execute(sql`select 1`) : null,
