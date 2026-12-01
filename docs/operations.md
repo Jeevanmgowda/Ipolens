@@ -68,6 +68,16 @@ npx drizzle-kit migrate
 Supabase takes daily backups on paid plans; point-in-time recovery is an add-on. Before risky migrations, take a manual backup (Dashboard → Database → Backups) or `pg_dump`:
 
 ```powershell
+if (-not $env:DATABASE_URL -and (Test-Path .env.local)) {
+  Get-Content .env.local | ForEach-Object {
+    if ($_ -match '^\s*DATABASE_URL\s*=\s*(.+)$') {
+      $env:DATABASE_URL = $Matches[1].Trim().Trim('"', "'")
+    }
+  }
+}
+if ([string]::IsNullOrWhiteSpace($env:DATABASE_URL)) {
+  throw 'DATABASE_URL is missing or empty. Set it or add it to .env.local before running pg_dump.'
+}
 pg_dump "$env:DATABASE_URL" --format=custom --file=ipolens-$(Get-Date -Format yyyyMMdd-HHmm).dump
 ```
 
