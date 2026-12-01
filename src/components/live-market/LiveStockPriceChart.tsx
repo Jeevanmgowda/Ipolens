@@ -28,6 +28,7 @@ import { MarketQuoteData, MarketOhlcCandle } from '@/types/liveMarket';
 import { TradingViewChart } from '../radar/TradingViewChart';
 import { AiStockPrediction } from '@/types/ai-prediction';
 import { AiStockPredictionPanel } from '../charts/AiStockPredictionPanel';
+import { requestAiPrediction } from '@/lib/client/aiPrediction';
 
 interface LiveStockPriceChartProps {
   symbol: string;
@@ -451,6 +452,7 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
   const [showAiPrediction, setShowAiPrediction] = useState<boolean>(true);
   const [aiPrediction, setAiPrediction] = useState<AiStockPrediction | null>(null);
   const [aiLoading, setAiLoading] = useState<boolean>(false);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   const cleanSymbol = symbol.toUpperCase().replace(/\.NS$/, '').replace(/^NSE:/, '').trim();
 
@@ -459,22 +461,15 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
     if (currentCandles.length === 0 && !force) return;
     setAiLoading(true);
     try {
-      const activePrice = quote?.ltp || (currentCandles.length > 0 ? currentCandles[currentCandles.length - 1].close : initialPrice || 100);
-      const res = await fetch('/api/market/ai-prediction', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          symbol: cleanSymbol,
-          companyName: companyName || cleanSymbol,
-          timeframe,
-          currentPrice: activePrice,
-          candles: currentCandles,
-        }),
+      const { prediction, error } = await requestAiPrediction({
+        symbol: cleanSymbol,
+        companyName: companyName || cleanSymbol,
+        timeframe,
+        currentPrice: quote?.ltp ?? (currentCandles.length > 0 ? currentCandles[currentCandles.length - 1].close : null),
+        candles: currentCandles,
       });
-      const json = await res.json();
-      if (json.success && json.data) {
-        setAiPrediction(json.data);
-      }
+      setAiError(force ? error : null);
+      if (prediction) setAiPrediction(prediction);
     } catch (err) {
       console.error('Error fetching AI prediction in LiveStockPriceChart:', err);
     } finally {
@@ -910,6 +905,7 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
       {/* AI Stock Trading & Prediction Model Panel */}
       {showAiPrediction && (
         <AiStockPredictionPanel
+          error={aiError}
           prediction={aiPrediction}
           loading={aiLoading}
           onRefresh={() => fetchAiPrediction(candles, true)}
