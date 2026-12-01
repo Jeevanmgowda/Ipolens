@@ -5,6 +5,7 @@ import { useStableCallback } from '@/hooks/useStableCallback';
 import { useLiveIpoQuotes } from '@/hooks/useLiveIpoQuotes';
 import { LiveIpoSummary } from '@/types/ipo';
 import { isFalseOrDemoSymbol, isSameIpo } from '@/lib/utils/ipoDeduplication';
+import { ipoDataNotice, type IpoCategoryResponseMeta } from '@/lib/utils/ipoDataNotice';
 import {
   LiveMarketIpoItem,
   LiveMarketOverviewResponse,
@@ -93,13 +94,16 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
       ]);
 
       const allItems: LiveMarketIpoItem[] = [];
+      const categoryJsons: Array<IpoCategoryResponseMeta | null> = [];
 
       if (upcomingRes.status === 'fulfilled') {
         const uJson = await upcomingRes.value.json();
+        categoryJsons.push(uJson);
         if (uJson.success && Array.isArray(uJson.data)) allItems.push(...uJson.data);
       }
       if (openRes.status === 'fulfilled') {
         const oJson = await openRes.value.json();
+        categoryJsons.push(oJson);
         if (oJson.success && Array.isArray(oJson.data)) {
           allItems.push(...oJson.data);
           if (onIposLoaded && (!overviewData || !overviewData.overview)) {
@@ -109,12 +113,20 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
       }
       if (closedRes.status === 'fulfilled') {
         const cJson = await closedRes.value.json();
+        categoryJsons.push(cJson);
         if (cJson.success && Array.isArray(cJson.data)) allItems.push(...cJson.data);
       }
       if (listedRes.status === 'fulfilled') {
         const lJson = await listedRes.value.json();
+        categoryJsons.push(lJson);
         if (lJson.success && Array.isArray(lJson.data)) allItems.push(...lJson.data);
       }
+      // Rejected requests count as failures; explain fallback or empty data instead of silent zeros.
+      for (const r of [upcomingRes, openRes, closedRes, listedRes]) {
+        if (r.status === 'rejected') categoryJsons.push(null);
+      }
+      const dataNotice = ipoDataNotice(categoryJsons);
+      if (dataNotice) setErrorNotice(dataNotice);
 
       // Multi-key deduplication and false-symbol purge across all market streams
       const deduplicated: LiveMarketIpoItem[] = [];

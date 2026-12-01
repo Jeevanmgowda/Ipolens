@@ -1,0 +1,152 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { createTestDatabase } from './helpers/testDb';
+import { seedIpo } from './helpers/seed';
+
+// Gemini mocked: embeddings can be switched to "quota exhausted" to prove full-text-only retrieval.
+const state = vi.hoisted(() => ({ embedQuota: false }));
+vi.mock('@/lib/services/drhp/gemini', async () => {
+  const { AiQuotaError } = await import('@/lib/services/drhp/config');
+  const vec = (text: string) => {
+    const v = new Array(768).fill(0);
+    for (const w of text.toLowerCase().split(/\W+/)) if (w) v[(w.charCodeAt(0) * 31 + w.length) % 768] += 1;
+    const n = Math.sqrt(v.reduce((s, x) => s + x * x, 0)) || 1;
+    return v.map((x) => x / n);
+  };
+  return {
+    EMBEDDING_DIMENSIONS: 768,
+    embedTexts: vi.fn(async (texts: string[]) => {
+      if (state.embedQuota) throw new AiQuotaError('Gemini');
+      return texts.map(vec);
+    }),
+    generateJson: vi.fn(async () => ({})),
+  };
+});
+
+const PAGES = [
+  'RED HERRING PROSPECTUS. Fresh issue aggregating 300 crore and offer for sale aggregating 700 crore.',
+  'OBJECTS OF THE OFFER. The net proceeds will be used for repayment of borrowings of 200 crore and capital expenditure.',
+  'RISK FACTORS. Our top five customers contribute 60% of revenue; loss of any customer could adversely affect us.',
+];
+
+describe('DRHP pipeline', () => {
+  let close: () => Promise<void>;
+  beforeEach(async () => {
+    state.embedQuota = false;
+    ({ close } = await createTestDatabase());
+  });
+  afterEach(async () => close());
+
+  it('prefers the RHP over the DRHP', async () => {
+    const { offerDocumentFor } = await import('@/lib/services/drhp/pipeline');
+    expect(offerDocumentFor({ extra: { rhpUrl: 'https://www.bseindia.com/a.pdf', drhpUrl: 'https://www.sebi.gov.in/b.html' } })).toEqual({
+      url: 'https://www.bseindia.com/a.pdf',
+      kind: 'RHP',
+    });
+    expect(offerDocumentFor({ extra: { drhpUrl: 'https://www.sebi.gov.in/b.html' } })?.kind).toBe('DRHP');
+    expect(offerDocumentFor({ extra: {} })).toBeNull();
+  });
+
+  it('queues open IPOs first, skips undated/old ones, and respects the daily cap', async () => {
+    const { pendingCandidates, runAutoAnalyses } = await import('@/lib/services/drhp/pipeline');
+    const today = new Date().toISOString().slice(0, 10);
+    await seedIpo({ id: 'ig_open', symbol: 'OPENCO', openDate: '2020-01-01', closeDate: '2099-01-01', listingDate: '2099-01-05', extra: { rhpUrl: 'https://www.bseindia.com/o.pdf' } });
+    await seedIpo({ id: 'ig_up', symbol: 'UPCO', openDate: '2099-01-01', closeDate: '2099-01-03', listingDate: '2099-01-08', extra: { drhpUrl: 'https://www.sebi.gov.in/u.html' } });
+    await seedIpo({ id: 'ig_nodate', symbol: 'NODATE', openDate: null, closeDate: null, listingDate: null, extra: { drhpUrl: 'https://www.sebi.gov.in/n.html' } });
+    await seedIpo({ id: 'ig_old', symbol: 'OLDCO', openDate: '2020-01-01', closeDate: '2020-01-03', listingDate: '2020-01-08', extra: { rhpUrl: 'https://www.bseindia.com/x.pdf' } });
+    await seedIpo({ id: 'ig_none', symbol: 'NODOC', openDate: today, closeDate: '2099-01-01', listingDate: '2099-01-05', extra: {} });
+
+    const queue = await pendingCandidates();
+    expect(queue.map((r) => r.symbol)).toEqual(['OPENCO', 'UPCO']);
+
+    process.env.DRHP_AUTO_DAILY_LIMIT = '1';
+    const analysed: string[] = [];
+    const analyse = vi.fn(async (symbol: string) => {
+      analysed.push(symbol);
+      // Simulate the analysis row the real pipeline writes, so the daily counter moves.
+      const { getDb, schema } = await import('@/db');
+      await getDb().insert(schema.drhpDocumentsTable).values({ id: `d_${symbol}`, userId: 'system', symbol, sha256: symbol.padEnd(64, '0'), status: 'READY' });
+      await getDb().insert(schema.drhpAnalysesTable).values({ documentId: `d_${symbol}`, model: 'm', status: 'FAILED' });
+      return { state: 'FAILED' } as never;
+    });
+    const first = await runAutoAnalyses({ max: 3, analyse });
+    expect(analysed).toEqual(['OPENCO']);
+    expect(first.stoppedReason).toMatch(/Daily limit of 1/);
+    const second = await runAutoAnalyses({ max: 3, analyse });
+    expect(second.processed).toEqual([]);
+    expect(second.stoppedReason).toMatch(/Daily limit/);
+    delete process.env.DRHP_AUTO_DAILY_LIMIT;
+  });
+
+  it('stops the run on a Gemini quota error', async () => {
+    const { runAutoAnalyses } = await import('@/lib/services/drhp/pipeline');
+    const { AiQuotaError } = await import('@/lib/services/drhp/config');
+    await seedIpo({ id: 'ig_a', symbol: 'AAA', openDate: '2020-01-01', closeDate: '2099-01-01', listingDate: '2099-01-05', extra: { rhpUrl: 'https://www.bseindia.com/a.pdf' } });
+    await seedIpo({ id: 'ig_b', symbol: 'BBB', openDate: '2020-01-02', closeDate: '2099-01-01', listingDate: '2099-01-05', extra: { rhpUrl: 'https://www.bseindia.com/b.pdf' } });
+    const analyse = vi.fn(async () => {
+      throw new AiQuotaError('Gemini');
+    });
+    const report = await runAutoAnalyses({ max: 2, analyse });
+    expect(analyse).toHaveBeenCalledTimes(1);
+    expect(report.stoppedReason).toMatch(/quota/);
+  });
+
+  it('indexes for full-text search even when embeddings are out of quota, and still retrieves', async () => {
+    const { getDb, schema } = await import('@/db');
+    const { indexDocument } = await import('@/lib/services/drhp/document.service');
+    const { retrieveMany, orTsQuery } = await import('@/lib/services/drhp/retriever');
+    await getDb().insert(schema.drhpDocumentsTable).values({ id: 'doc', userId: 'system', symbol: 'X', sha256: 'y'.repeat(64), pageCount: 3 });
+    await getDb().insert(schema.drhpPagesTable).values(PAGES.map((text, i) => ({ documentId: 'doc', pageNumber: i + 1, text })));
+
+    state.embedQuota = true;
+    const { chunks, embedded } = await indexDocument('doc');
+    expect(chunks).toBeGreaterThan(0);
+    expect(embedded).toBe(0);
+    const [doc] = await getDb().select().from(schema.drhpDocumentsTable);
+    expect(doc.status).toBe('READY');
+
+    // Long natural-language query: any word may match (OR), not all words in one chunk.
+    expect(orTsQuery('objects of the offer net proceeds utilisation')).toBe('objects | offer | net | proceeds | utilisation');
+    const hits = await retrieveMany('doc', ['net proceeds utilisation repayment borrowings'], { maxChunks: 3 });
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits[0].content).toMatch(/net proceeds/);
+    expect(await retrieveMany('doc', ['zzzz qqqq'], { maxChunks: 3 })).toEqual([]);
+  });
+});
+
+describe('DRHP results in the existing analyst screen', () => {
+  it('maps the 4-factor result with page citations and dashes for unknown values', async () => {
+    const { toUiAnalysis, toUiAnswer } = await import('@/lib/services/drhp/legacyView');
+    const result = {
+      documentId: 'd', symbol: 'ABC', companyName: 'ABC Ltd', generatedAt: '2026-12-01T00:00:00Z', model: 'gemini-flash-latest',
+      scorecard: { total: 6.5, verdict: 'APPLY_FOR_LISTING_GAINS', verdictLabel: 'Apply for listing gains', factors: [
+        { key: 'offer', label: 'OFS vs fresh issue', score: 1, max: 2.5, reasons: ['70% OFS'], metrics: {} },
+        { key: 'financials', label: 'Cash flow & P&L', score: 2, max: 2.5, reasons: ['Profit grew'], metrics: {} },
+      ] },
+      offer: { freshIssueCr: 300, ofsCr: 700, totalIssueCr: 1000, freshIssueShares: null, ofsShares: null, sellingShareholders: [], objectsOfIssue: [{ purpose: 'Repay debt', amountCr: 200 }], notes: '', citations: [3] },
+      financials: { unit: 'INR crore', periods: [
+        { label: 'FY24', isFullYear: true, revenueCr: 500, ebitdaCr: 80, patCr: 40, cfoCr: 45, totalDebtCr: null, netWorthCr: 300, ronwPct: 13, epsBasic: 4 },
+        { label: 'FY25', isFullYear: true, revenueCr: 605, ebitdaCr: 100, patCr: 55, cfoCr: 50, totalDebtCr: null, netWorthCr: 350, ronwPct: 15, epsBasic: 5 },
+      ], notes: '', citations: [5] },
+      valuation: { epsForPe: 5, issuePeAtUpperBand: null, peers: [], notes: '', citations: [7], issuePriceUsed: 100 },
+      overview: { businessSummary: 'Makes widgets.', risks: [{ title: 'Concentration', detail: 'Top 5 = 60%', severity: 'high', page: 2 }], growthDrivers: [], litigation: { material: false, summary: 'None material', page: 9 }, customerConcentration: { level: 'high', summary: '', page: 2 }, citations: [2] },
+      narrative: { summary: 'Fair business.', pros: [{ point: 'Growing profits', page: 6 }], cons: [{ point: 'Mostly OFS', page: 3 }] },
+      disclaimer: 'Not investment advice.',
+    };
+    const ui = toUiAnalysis({ symbol: 'ABC', state: 'READY', documentId: 'd', documentKind: 'RHP', sourceUrl: 'u', pageCount: 412, analysisId: 1, analysedAt: '', error: null, result: result as never, stage: null });
+    expect(ui.verdict).toBe('Neutral');
+    expect(ui.verdictReason).toMatch(/6\.5\/10/);
+    expect(ui.confidenceScore).toBe(65);
+    expect(ui.financials.revenueCagr).toBe('21.0%');
+    expect(ui.financials.debtToEquity).toBe('—');
+    expect(ui.financials.peRatio).toBe('20.0x');
+    expect(ui.financials.industryPe).toBe('—');
+    expect(ui.topStrengths[0]).toBe('Growing profits (p. 6)');
+    expect(ui.issueStructure).toEqual({ freshIssueCr: 300, ofsCr: 700, totalSizeCr: 1000 });
+    expect(ui.citations?.some((c) => c.pageNumber === 2 && c.claim === 'Concentration')).toBe(true);
+    expect(ui.drhpScorecard?.total).toBe(6.5);
+
+    const a = toUiAnswer('Use of proceeds?', { found: false, answer: 'Not in the excerpts.', pages: [], sources: [{ pageStart: 2, pageEnd: 2, section: 'objects_of_offer', excerpt: 'x' }] });
+    expect(a.notFound).toBe(true);
+    expect(a.retrievedChunks?.[0].pageNumber).toBe(2);
+  });
+});

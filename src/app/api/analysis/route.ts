@@ -1,10 +1,85 @@
 import { NextResponse } from 'next/server';
+import { afterResponse } from '@/lib/server/afterResponse';
 import { z } from 'zod';
 import { analyzeDrhpFiling, answerDrhpQuestion } from '@/services/geminiAnalyst';
 import { apiErrorResponse } from '@/lib/security/apiError';
 import { extractPdfText } from '@/lib/services/pdfText';
 import { requireAiAccess } from '@/lib/security/aiGuard';
 import { CompanyNameSchema, DrhpTextSchema, QuestionSchema, SymbolSchema, firstIssue } from '@/lib/security/schemas';
+import { isDatabaseConfigured } from '@/db';
+import { analyseIpo, analysesStartedToday, getIpoDrhpStatus } from '@/lib/services/drhp/pipeline';
+import { askDocument } from '@/lib/services/drhp/analyst.service';
+import { AiQuotaError, env as drhpEnv } from '@/lib/services/drhp/config';
+import { toUiAnalysis, toUiAnswer } from '@/lib/services/drhp/legacyView';
+
+export const maxDuration = 300;
+
+/**
+ * Analysis of an IPO's real offer document (RHP/DRHP indexed in Supabase). Returns the stored
+ * analysis, or starts one (within DRHP_AUTO_DAILY_LIMIT) and says it is being prepared. Never
+ * falls back to a generated or template "DRHP".
+ */
+async function documentAnalysis(symbol: string, companyName?: string): Promise<Response> {
+  const sym = symbol.toUpperCase();
+  const status = await getIpoDrhpStatus(sym);
+  if (status.result && status.state === 'READY') {
+    return NextResponse.json({ success: true, data: toUiAnalysis(status, companyName), state: status.state });
+  }
+  if (status.state === 'NO_DOCUMENT') {
+    return NextResponse.json(
+      { success: false, state: status.state, error: `No RHP or DRHP has been published for ${sym} yet. Upload or paste the prospectus to analyse it.` },
+      { status: 404 }
+    );
+  }
+  let stage = status.stage;
+  if (status.state !== 'PROCESSING') {
+    // Started from the DRHP Analyst: its own daily allowance, separate from the background queue.
+    const limit = drhpEnv().DRHP_ONDEMAND_DAILY_LIMIT;
+    if ((await analysesStartedToday()) >= limit) {
+      return NextResponse.json(
+        { success: false, state: status.state, error: `Today's limit of ${limit} DRHP analyses is reached. ${sym} will be analysed automatically on a later run.` },
+        { status: 429 }
+      );
+    }
+    afterResponse(async () => {
+      await analyseIpo(sym).catch((err) => console.warn('[drhp] analysis failed', sym, (err as Error).message));
+    });
+    stage = status.documentId ? 'analysing' : 'downloading';
+  }
+  return NextResponse.json(
+    {
+      success: false,
+      state: 'PROCESSING',
+      stage,
+      documentKind: status.documentKind,
+      pageCount: status.pageCount,
+      sourceUrl: status.sourceUrl,
+      // An older analysis (e.g. of the DRHP while the RHP is being read) can be shown meanwhile.
+      previous: status.result ? toUiAnalysis(status, companyName) : null,
+      error: `Reading ${sym}'s ${status.documentKind ?? 'offer document'}${status.pageCount ? ` (${status.pageCount} pages)` : ''} and checking the 4 checkpoints. This usually takes a few minutes.`,
+    },
+    { status: 202 }
+  );
+}
+
+async function documentAnswer(symbol: string, question: string): Promise<Response> {
+  const status = await getIpoDrhpStatus(symbol.toUpperCase());
+  if (!status.documentId || status.state === 'NO_DOCUMENT' || status.state === 'NOT_STARTED') {
+    return NextResponse.json(
+      { success: false, error: 'This IPO’s offer document has not been indexed yet. Run the analysis first, or upload the prospectus.' },
+      { status: 409 }
+    );
+  }
+  try {
+    const a = await askDocument(status.documentId, question);
+    return NextResponse.json({ success: true, data: toUiAnswer(question, a) });
+  } catch (err) {
+    if (err instanceof AiQuotaError) {
+      return NextResponse.json({ success: false, error: 'The AI quota is used up for now. Please try again later.' }, { status: 429 });
+    }
+    throw err;
+  }
+}
 
 export const dynamic = 'force-dynamic';
 
@@ -39,6 +114,10 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: false, error: firstIssue(parsed.error) }, { status: 400 });
     }
     const { symbol, companyName, question } = parsed.data;
+
+    if (isDatabaseConfigured()) {
+      return question ? documentAnswer(symbol, question) : documentAnalysis(symbol, companyName);
+    }
 
     if (question) {
       const qaResult = await answerDrhpQuestion(symbol, question, undefined, access.user.id);
@@ -130,6 +209,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: firstIssue(parsed.error) }, { status: 400 });
     }
     const { symbol, companyName, drhpText, question } = parsed.data;
+
+    // No document supplied: use the IPO's real RHP/DRHP from Supabase.
+    if (!drhpText && isDatabaseConfigured()) {
+      return question ? documentAnswer(symbol, question) : documentAnalysis(symbol, companyName);
+    }
 
     if (question) {
       const qaResult = await answerDrhpQuestion(symbol, question, drhpText, userId);

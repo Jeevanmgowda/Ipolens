@@ -10,7 +10,8 @@ export async function GET(request: Request) {
     const q = searchParams.get('q');
     const series = searchParams.get('series');
 
-    let items = await IpoService.getUpcomingIpos();
+    const loaded = await IpoService.getIposWithMeta('upcoming');
+    let items = loaded.items;
 
     if (series && series !== 'all') {
       items = items.filter((item) => item.series.toUpperCase() === series.toUpperCase());
@@ -30,6 +31,8 @@ export async function GET(request: Request) {
       category: 'upcoming',
       count: items.length,
       data: items,
+      dataSource: loaded.source,
+      ...(loaded.warning ? { dataWarning: loaded.warning } : {}),
       timestamp: new Date().toISOString(),
     });
   } catch (error: any) {

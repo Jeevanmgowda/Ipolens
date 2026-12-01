@@ -1,5 +1,7 @@
 import protobuf from 'protobufjs';
 import { getRedisClient } from '@/lib/redis';
+import { getUpstoxMarketToken } from '@/lib/upstox/token';
+import { upstoxFetch } from '@/lib/upstox/client';
 import { LISTED_IPOS_REGISTRY } from '@/services/listedIpoService';
 
 export type FeedConnectionState = 'DISCONNECTED' | 'CONNECTING' | 'LIVE' | 'DEMO' | 'ERROR';
@@ -185,18 +187,14 @@ export class UpstoxFeedV3Service {
   /**
    * Resolve server-side access token (daily OAuth or 1-year Analytics Token)
    */
-  private getAccessToken(): string {
-    const token = process.env.UPSTOX_ACCESS_TOKEN || '';
-    if (!token || token.includes('your_') || token.includes('YOUR_') || token.length < 20) {
-      return '';
-    }
-    return token.trim();
+  private async getAccessToken(): Promise<string> {
+    return (await getUpstoxMarketToken()).token;
   }
 
   /**
    * Request authorized WebSocket redirect URI from Upstox Market Data Feed V3 Authorize endpoint
    */
-  private async getAuthorizedWsUrl(token: string): Promise<string | null> {
+  private async getAuthorizedWsUrl(): Promise<string | null> {
     const endpoints = [
       'https://api.upstox.com/v3/feed/market-data-feed/authorize',
       'https://api.upstox.com/v2/feed/market-data-feed/authorize',
@@ -204,14 +202,8 @@ export class UpstoxFeedV3Service {
 
     for (const url of endpoints) {
       try {
-        const res = await fetch(url, {
-          method: 'GET',
-          headers: {
-            'Accept': 'application/json',
-            'Authorization': `Bearer ${token}`,
-          },
-          signal: AbortSignal.timeout(4000),
-        });
+        // Resolves the current token itself so a 401 drops a stale daily token and retries.
+        const res = await upstoxFetch(url, { timeoutMs: 4000, maxRetries: 1 });
 
         if (res.ok) {
           const json = await res.json();
@@ -237,7 +229,7 @@ export class UpstoxFeedV3Service {
     }
 
     this.isShuttingDown = false;
-    const token = this.getAccessToken();
+    const token = await this.getAccessToken();
 
     // Collect verified instrument keys
     const symbolsToTrack = customSymbols && customSymbols.length > 0
@@ -256,7 +248,7 @@ export class UpstoxFeedV3Service {
 
     // If explicit mock mode requested or no token configured, start simulated demo
     if (process.env.USE_MOCK_MARKET_DATA === 'true' || !token) {
-      console.log('[UpstoxFeedV3] Mock mode enabled or no UPSTOX_ACCESS_TOKEN. Starting simulated demo stream.');
+      console.log('[UpstoxFeedV3] Mock mode enabled or no Upstox token (UPSTOX_ANALYTICS_TOKEN / daily login). Starting simulated demo stream.');
       this.connectionState = 'DEMO';
       this.startSimulatedDemoFeed();
       return;
@@ -273,7 +265,7 @@ export class UpstoxFeedV3Service {
     if (this.isShuttingDown) return;
 
     try {
-      const wsUrl = await this.getAuthorizedWsUrl(token);
+      const wsUrl = await this.getAuthorizedWsUrl();
 
       if (!wsUrl) {
         throw new Error('Could not obtain authorized redirect URI from Upstox Feed V3 API');
@@ -367,7 +359,10 @@ export class UpstoxFeedV3Service {
         return;
       }
       this.connectionState = 'CONNECTING';
-      await this.connectUpstoxWs(token);
+      // Re-resolve so a token rotated by a fresh login (or the Analytics Token) is picked up
+      // without restarting the server.
+      const current = (await this.getAccessToken()) || token;
+      await this.connectUpstoxWs(current);
     }, delay);
   }
 

@@ -60,7 +60,8 @@ Configured variables:
 | `USE_MOCK_MARKET_DATA` | Free-development mode toggle | `true` |
 | `UPSTOX_CLIENT_ID` | Upstox Developer API Key (Client ID) | (Optional) |
 | `UPSTOX_CLIENT_SECRET` | Upstox App Secret | (Optional) |
-| `UPSTOX_ACCESS_TOKEN` | OAuth2 Bearer Access Token | (Optional) |
+| `UPSTOX_ANALYTICS_TOKEN` | 1-year read-only Analytics Token for live market data (recommended) | (Optional) |
+| `UPSTOX_ACCESS_TOKEN` | Daily OAuth2 access token (fallback; also stored in Redis/Postgres after login) | (Optional) |
 | `IPO_API_KEY` | External primary market API key | (Optional) |
 | `GMP_API_KEY` | Grey market premium aggregator key | (Optional) |
 | `REDIS_URL` | Redis URL for quotation caching | (Optional) |
@@ -75,7 +76,10 @@ Configured variables:
 2. Navigate to **Apps** and click **New App**.
 3. Set your Redirect URI to `http://localhost:3000/api/auth/callback/upstox`.
 4. Copy your **API Key** into `UPSTOX_CLIENT_ID` and **API Secret** into `UPSTOX_CLIENT_SECRET`.
-5. Authenticate via OAuth2 to generate your daily `UPSTOX_ACCESS_TOKEN`.
+5. **Recommended:** generate an **Analytics Token** for the app and set `UPSTOX_ANALYTICS_TOKEN`. It is read-only, valid for about a year, and covers quotes, historical candles and the V3 WebSocket feed, so live data never stops at the daily 3:30 AM IST expiry.
+6. Optional: authenticate via OAuth2 at `/api/auth/upstox` to generate a daily `UPSTOX_ACCESS_TOKEN`. The callback stores it in Redis + Postgres (`provider_tokens`), so all instances (including Vercel) use it without a restart.
+
+All Upstox calls go through `src/lib/upstox/client.ts` (`upstoxFetch`). It picks the Analytics Token first and then the daily token. It retries once with a newer token after a 401 and backs off on 429/5xx. When no token is available, services keep their NSE/Yahoo/mock fallbacks. `/api/auth/upstox/status` reports which token is active (`tokenKind`, `tokenSource`, `expiresAt`).
 
 #### Gemini AI (DRHP Prospectus Analysis)
 1. Visit **[Google AI Studio](https://aistudio.google.com/)**.
@@ -206,6 +210,31 @@ Set `IPOLENS_URL` if the dev server is not on `http://localhost:3000`.
 The Python scripts in `scripts/scraper/` are kept for reference only; the app no longer runs them.
 
 ---
+
+### 11b. DRHP Analyst (every IPO)
+
+Each IPO's real offer document (the RHP when filed, else the DRHP, from the links stored in
+`ipos.raw`) is downloaded from SEBI/BSE/NSE, split into page-numbered, section-aware chunks and
+stored in Supabase (`drhp_documents`, `drhp_pages`, `drhp_chunks`). Gemini extracts the facts for
+the 4-factor checklist from retrieved excerpts with page citations; the rating out of 10 is
+computed by fixed rules (`src/lib/services/drhp/scoring.ts`):
+
+1. OFS vs fresh issue · 2. 3-year cash flow and P&L · 3. valuation vs listed peers · 4. risks and growth
+
+- Runs automatically: `node scripts/ingest.mjs drhp` (one analysis), `npm run ingest:watch`
+  (one per cycle), and the Vercel Cron on `/api/scraper/sync?mode=drhp`. Open IPOs go first.
+- `GET /api/ipos/[symbol]/drhp` returns the status and analysis; signed-in users can start one
+  (`POST`) and ask questions answered only from the document (`POST /api/ipos/[symbol]/drhp/ask`).
+- Free-tier friendly: chunks are searchable by full text immediately; embeddings are added a few
+  at a time and topped up on later runs.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | — | required |
+| `GEMINI_ANALYSIS_MODEL` / `GEMINI_FAST_MODEL` | `gemini-flash-latest` | generation models |
+| `GEMINI_FALLBACK_MODELS` | `gemini-3.5-flash,gemini-flash-lite-latest` | tried when a model is overloaded or out of quota |
+| `GEMINI_EMBED_MODEL` | `gemini-embedding-001` | 768-dim embeddings |
+| `DRHP_AUTO_DAILY_LIMIT` | `5` | new analyses per IST day |
 
 ### 12. Troubleshooting
 

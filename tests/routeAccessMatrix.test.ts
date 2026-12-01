@@ -20,6 +20,7 @@ const MATRIX: Record<string, Access> = {
   'GET /api/ipos/[symbol]/gmp': 'public',
   'GET /api/ipos/[symbol]/gmp/history': 'public',
   'GET /api/ipos/[symbol]/subscription': 'public',
+  'GET /api/ipos/[symbol]/drhp': 'public', // shared analysis of the public RHP/DRHP
   'GET /api/ipos/anchor-lockin': 'public',
   'GET /api/ipos/chart': 'public',
   'GET /api/ipos/charts': 'public',
@@ -56,6 +57,8 @@ const MATRIX: Record<string, Access> = {
   'GET /api/auth/upstox/callback': 'public', // redirect alias to the guarded callback
 
   // Signed-in user only
+  'POST /api/ipos/[symbol]/drhp': 'user', // starts a paid AI analysis (per-user AI quota)
+  'POST /api/ipos/[symbol]/drhp/ask': 'user', // grounded Q&A (per-user AI quota)
   'GET /api/auth/me': 'user',
   'GET /api/analysis': 'user',
   'POST /api/analysis': 'user',

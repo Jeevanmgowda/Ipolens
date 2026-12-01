@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { AiTradingPredictionService } from '@/lib/services/ai-trading-prediction.service';
+import { AiTradingPredictionService, InsufficientPriceDataError } from '@/lib/services/ai-trading-prediction.service';
 import { AiPredictionRequest } from '@/types/ai-prediction';
 import { publicErrorMessage } from '@/lib/security/apiError';
 import { requireAiAccess } from '@/lib/security/aiGuard';
@@ -41,13 +41,17 @@ export async function POST(request: Request) {
     }
     const body: AiPredictionRequest = parsed.data;
 
-    const prediction = await AiTradingPredictionService.analyzeStock(body);
+    const { prediction, aiNarrative } = await AiTradingPredictionService.analyzeStock(body, { useAi: true });
 
     return NextResponse.json({
       success: true,
       data: prediction,
+      aiReview: aiNarrative,
     });
   } catch (error: any) {
+    if (error instanceof InsufficientPriceDataError) {
+      return NextResponse.json({ success: false, error: error.message }, { status: 422 });
+    }
     console.error('[AiPredictionRoute] Error processing prediction request:', error);
     return NextResponse.json(
       {

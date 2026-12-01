@@ -15,6 +15,10 @@
     {
       "path": "/api/cron/allotment-prep",
       "schedule": "30 1 * * *"
+    },
+    {
+      "path": "/api/scraper/sync?mode=drhp",
+      "schedule": "30 */2 * * *"
     }
   ]
 }

@@ -1,4 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import {
   checkTokenValidity,
   generateTotp,
@@ -63,5 +66,21 @@ describe('Upstox Dev Runner & Token Lifecycle', () => {
     expect(parseEnvVal("'another_secret'")).toBe('another_secret');
     expect(parseEnvVal('unquoted_val # some comment')).toBe('unquoted_val');
   });
-});
 
+  it('reads UPSTOX_ANALYTICS_TOKEN from .env.local and ignores placeholders', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ipolens-env-'));
+    const envFile = path.join(dir, '.env.local');
+    const prev = process.env.UPSTOX_ANALYTICS_TOKEN;
+    delete process.env.UPSTOX_ANALYTICS_TOKEN;
+    try {
+      fs.writeFileSync(envFile, 'UPSTOX_ANALYTICS_TOKEN="analytics_token_value_1234567890"\n');
+      expect(readEnvConfig(envFile).analyticsToken).toBe('analytics_token_value_1234567890');
+
+      fs.writeFileSync(envFile, 'UPSTOX_ANALYTICS_TOKEN="your_analytics_token"\n');
+      expect(readEnvConfig(envFile).analyticsToken).toBe('');
+    } finally {
+      if (prev !== undefined) process.env.UPSTOX_ANALYTICS_TOKEN = prev;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

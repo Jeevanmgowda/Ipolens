@@ -9,6 +9,13 @@ IPOLENS separates concerns into:
 - **Primary Market Intelligence**: IPO data, subscription multiples, GMP via ingestion pipelines
 - **Background Workers**: Market feed worker, token refresh service
 
+## Upstox Credentials (Live Market Data)
+
+- **`UPSTOX_ANALYTICS_TOKEN` (recommended):** a 1-year, read-only Analytics Token from the Upstox developer portal. Set it as a deployment env var and live quotes, candles and the V3 WebSocket feed keep working with no daily login, cron or headless browser.
+- **Daily OAuth token (optional fallback):** log in at `/api/auth/upstox` (admin-only in production). The callback stores the token in Postgres (`provider_tokens`) and Redis, so every serverless instance uses it immediately. It expires around 3:30 AM IST.
+- Check `/api/auth/upstox/status` to see which token is active (`tokenKind`: `analytics` | `daily` | `none`).
+- The Angel One token worker below is unrelated to Upstox.
+
 ## Deployment Options
 
 ### 1. Trigger.dev (Recommended for Serverless)

@@ -1,6 +1,8 @@
 import { gunzipSync } from 'node:zlib';
 import YahooFinance from 'yahoo-finance2';
 import { getRedisClient } from '@/lib/redis';
+import { getUpstoxMarketToken } from '@/lib/upstox/token';
+import { upstoxFetch } from '@/lib/upstox/client';
 import { cleanSymbol, getLiveQuotes as getYahooQuotes } from '@/lib/market/ipoMarketData';
 
 const yf = new YahooFinance({ suppressNotices: ['yahooSurvey', 'ripHistorical'] });
@@ -63,10 +65,8 @@ async function cacheSet(key: string, value: string, ttlSec: number): Promise<voi
   }
 }
 
-function getUpstoxToken(): string {
-  const token = process.env.UPSTOX_ANALYTICS_TOKEN || process.env.UPSTOX_ACCESS_TOKEN || '';
-  if (!token || token.includes('your_') || token.includes('YOUR_') || token.length < 20) return '';
-  return token.trim();
+async function getUpstoxToken(): Promise<string> {
+  return (await getUpstoxMarketToken()).token;
 }
 
 async function loadNseInstrumentMap(): Promise<Map<string, string>> {
@@ -144,8 +144,7 @@ function normalizeBars(raw: OhlcBar[]): OhlcBar[] {
 
 async function fetchUpstoxCandles(
   instrumentKey: string,
-  timeframe: ChartTimeframe,
-  token: string
+  timeframe: ChartTimeframe
 ): Promise<OhlcBar[] | null> {
   const today = new Date();
   const toDate = today.toISOString().slice(0, 10);
@@ -159,11 +158,7 @@ async function fetchUpstoxCandles(
       ? `https://api.upstox.com/v2/historical-candle/intraday/${encodeURIComponent(instrumentKey)}/5minute`
       : `https://api.upstox.com/v2/historical-candle/${encodeURIComponent(instrumentKey)}/${interval}/${toDate}/${fromDate}`;
 
-  const res = await fetch(url, {
-    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(5000),
-    cache: 'no-store',
-  });
+  const res = await upstoxFetch(url, { timeoutMs: 5000, init: { cache: 'no-store' } });
 
   if (res.status === 401 || res.status === 429 || !res.ok) {
     return null;
@@ -236,11 +231,11 @@ export class MarketDataService {
       }
     }
 
-    const token = getUpstoxToken();
+    const token = await getUpstoxToken();
     if (token) {
       const instrumentKey = await resolveInstrumentKey(clean);
       if (instrumentKey) {
-        const upstoxBars = await fetchUpstoxCandles(instrumentKey, timeframe, token).catch(() => null);
+        const upstoxBars = await fetchUpstoxCandles(instrumentKey, timeframe).catch(() => null);
         if (upstoxBars && upstoxBars.length > 0) {
           const payload = { candles: upstoxBars, provider: 'upstox' as const };
           await cacheSet(cacheKey, JSON.stringify(payload), timeframe === '1D' ? 60 : 300);
@@ -285,7 +280,7 @@ export class MarketDataService {
       return { quotes, provider: primaryProvider };
     }
 
-    const token = getUpstoxToken();
+    const token = await getUpstoxToken();
     const missingForYahoo: string[] = [];
 
     if (token && uncached.length > 0) {
@@ -298,15 +293,11 @@ export class MarketDataService {
 
       if (keyEntries.length > 0) {
         try {
-          const res = await fetch(
+          const res = await upstoxFetch(
             `https://api.upstox.com/v2/market-quote/quotes?instrument_key=${encodeURIComponent(
               keyEntries.map((e) => e.key).join(',')
             )}`,
-            {
-              headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
-              signal: AbortSignal.timeout(5000),
-              cache: 'no-store',
-            }
+            { timeoutMs: 5000, init: { cache: 'no-store' } }
           );
           if (res.ok) {
             const json = (await res.json()) as { data?: Record<string, Record<string, unknown>> };

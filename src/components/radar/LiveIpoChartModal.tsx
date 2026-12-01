@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { AiStockPrediction } from '@/types/ai-prediction';
 import { AiStockPredictionPanel } from '../charts/AiStockPredictionPanel';
+import { requestAiPrediction } from '@/lib/client/aiPrediction';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -76,37 +77,33 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
   const [showAiPrediction, setShowAiPrediction] = useState<boolean>(true);
   const [aiPrediction, setAiPrediction] = useState<AiStockPrediction | null>(null);
   const [aiLoading, setAiLoading] = useState<boolean>(false);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   const cleanSymbol = (symbol || '').toUpperCase().replace(/\.NS$/, '').replace(/^NSE:/, '').trim();
 
   // Fetch AI Trading Prediction
-  const fetchAiPrediction = async (pointsData = chartData?.points, currPrice = chartData?.currentPrice) => {
+  const fetchAiPrediction = async (pointsData = chartData?.points, currPrice = chartData?.currentPrice, force = false) => {
     if (!symbol) return;
     setAiLoading(true);
     try {
+      // This chart only has closing prices: send them as they are (no invented highs, lows or volume).
       const candles = (pointsData || []).map((p) => ({
         time: p.date,
         open: p.price,
-        high: p.price * 1.008,
-        low: p.price * 0.992,
+        high: p.price,
+        low: p.price,
         close: p.price,
-        volume: p.volume || 1000,
+        volume: p.volume || undefined,
       }));
-      const res = await fetch('/api/market/ai-prediction', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          symbol: cleanSymbol,
-          companyName: companyName || cleanSymbol,
-          timeframe: range,
-          currentPrice: currPrice || 100,
-          candles,
-        }),
+      const { prediction, error } = await requestAiPrediction({
+        symbol: cleanSymbol,
+        companyName: companyName || cleanSymbol,
+        timeframe: range,
+        currentPrice: currPrice ?? null,
+        candles,
       });
-      const json = await res.json();
-      if (json.success && json.data) {
-        setAiPrediction(json.data);
-      }
+      setAiError(force ? error : null);
+      if (prediction) setAiPrediction(prediction);
     } catch (err) {
       console.error('Error fetching AI prediction in LiveIpoChartModal:', err);
     } finally {
@@ -126,7 +123,6 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
       } else {
         // If symbol is unlisted, chartData is null
         setChartData(null);
-        fetchAiPrediction([], 100);
       }
     } catch (err: any) {
       setError(err.message || 'Error loading live chart');
@@ -526,9 +522,10 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
           {showAiPrediction && (
             <div className="p-4 sm:p-6 bg-slate-950/60 border-t border-white/5">
               <AiStockPredictionPanel
+          error={aiError}
                 prediction={aiPrediction}
                 loading={aiLoading}
-                onRefresh={() => fetchAiPrediction()}
+                onRefresh={() => fetchAiPrediction(undefined, undefined, true)}
               />
             </div>
           )}
