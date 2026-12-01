@@ -3,7 +3,8 @@ import { getDb, schema } from '@/db';
 import { IpoRepository, todayIst, type IpoRecord } from '@/lib/repositories/ipo.repository';
 import { downloadOfferDocument, embedPendingChunks, getDocument, indexDocument, registerPdf } from './document.service';
 import { runAndStoreAnalysis, type DrhpAnalysisResult } from './analyst.service';
-import { AiQuotaError, env } from './config';
+import { AiQuotaError, BadRequestError, env } from './config';
+import crypto from 'crypto';
 
 /**
  * Runs the DRHP analyst for every IPO automatically.
@@ -32,6 +33,28 @@ export function offerDocumentFor(ipo: Pick<IpoRecord, 'extra'>): { url: string; 
   if (ipo.extra?.rhpUrl) return { url: ipo.extra.rhpUrl, kind: 'RHP' };
   if (ipo.extra?.drhpUrl) return { url: ipo.extra.drhpUrl, kind: 'DRHP' };
   return null;
+}
+
+/** Offer documents to try, in order: the RHP, then the DRHP. */
+export function offerDocumentsFor(ipo: Pick<IpoRecord, 'extra'>): Array<{ url: string; kind: DocKind }> {
+  const out: Array<{ url: string; kind: DocKind }> = [];
+  if (ipo.extra?.rhpUrl) out.push({ url: ipo.extra.rhpUrl, kind: 'RHP' });
+  if (ipo.extra?.drhpUrl && ipo.extra.drhpUrl !== ipo.extra?.rhpUrl) out.push({ url: ipo.extra.drhpUrl, kind: 'DRHP' });
+  return out;
+}
+
+/** A failure that will not go away by retrying (wrong file type, host not allowed, scanned PDF). */
+export function isLastingFailure(error: string | null | undefined): boolean {
+  return Boolean(error) && !/quota|timeout|timed out|network|fetch failed|ECONN|ETIMEDOUT|ENOTFOUND|503|502|500|high demand|did not finish/i.test(error || '');
+}
+
+/** The document to use now: the first candidate that has not failed for a lasting reason. */
+export function effectiveOfferDocument(
+  ipo: Pick<IpoRecord, 'extra'>,
+  docs: Array<{ sourceUrl: string | null; status: string; error: string | null }>
+): { url: string; kind: DocKind } | null {
+  const failed = new Set(docs.filter((d) => d.status === 'FAILED' && isLastingFailure(d.error)).map((d) => d.sourceUrl));
+  return offerDocumentsFor(ipo).find((c) => !failed.has(c.url)) ?? null;
 }
 
 export interface IpoDrhpStatus {
@@ -71,8 +94,8 @@ async function analysesFor(documentIds: string[]) {
 export async function getIpoDrhpStatus(symbol: string): Promise<IpoDrhpStatus> {
   const sym = symbol.toUpperCase();
   const ipo = await IpoRepository.getBySymbol(sym);
-  const wanted = ipo ? offerDocumentFor(ipo) : null;
   const docs = await docsFor(sym);
+  const wanted = ipo ? effectiveOfferDocument(ipo, docs) : null;
   const analyses = await analysesFor(docs.map((d) => d.id));
 
   const current = wanted ? docs.find((d) => d.sourceUrl === wanted.url) : docs[0];
@@ -162,42 +185,96 @@ export async function analyseIpo(symbol: string, opts: { force?: boolean } = {})
   const running = inflight.get(sym);
   if (running) return running;
   const job = (async () => {
+    const t0 = Date.now();
+    const timings: Record<string, number> = {};
+    const mark = (stage: string, since: number) => {
+      timings[stage] = Date.now() - since;
+    };
     const ipo = await IpoRepository.getBySymbol(sym);
     if (!ipo) throw new Error(`IPO ${sym} not found.`);
-    const wanted = offerDocumentFor(ipo);
-    if (!wanted) return getIpoDrhpStatus(sym);
+    if (!offerDocumentsFor(ipo).length) return getIpoDrhpStatus(sym);
 
     const docs = await docsFor(sym);
-    let doc = docs.find((d) => d.sourceUrl === wanted.url) ?? null;
-    if (!doc) {
-      const { bytes, finalUrl } = await downloadOfferDocument(wanted.url);
-      const reg = await registerPdf({
-        userId: SYSTEM_OWNER,
-        bytes,
-        fileName: wanted.kind,
-        sourceUrl: wanted.url,
-        symbol: sym,
-        companyName: ipo.companyName,
-      });
-      doc = reg.document;
-      void finalUrl;
-      // Same file already registered under another URL/symbol: link this IPO to a copy of it.
-      if (doc.symbol !== sym || doc.sourceUrl !== wanted.url) {
-        await getDb()
-          .update(schema.drhpDocumentsTable)
-          .set({ symbol: sym, sourceUrl: wanted.url, fileName: wanted.kind, companyName: ipo.companyName, updatedAt: new Date() })
-          .where(eq(schema.drhpDocumentsTable.id, doc.id));
-        doc = (await getDocument(doc.id))!;
+    let doc: Awaited<ReturnType<typeof docsFor>>[number] | null = null;
+    // RHP first, then DRHP: a document that cannot be used (e.g. not a PDF, host not allowed) is
+    // recorded as FAILED so later runs go straight to the next one.
+    for (const wanted of offerDocumentsFor(ipo)) {
+      const known = docs.find((d) => d.sourceUrl === wanted.url);
+      if (known && known.status === 'FAILED' && isLastingFailure(known.error)) continue;
+      if (known && known.status !== 'FAILED') {
+        doc = known;
+        break;
+      }
+      try {
+        let t = Date.now();
+        const { bytes } = await downloadOfferDocument(wanted.url);
+        mark('downloadMs', t);
+        t = Date.now();
+        const reg = await registerPdf({
+          userId: SYSTEM_OWNER,
+          bytes,
+          fileName: wanted.kind,
+          sourceUrl: wanted.url,
+          symbol: sym,
+          companyName: ipo.companyName,
+        });
+        mark('readPdfMs', t);
+        doc = reg.document;
+        // Same file already registered under another URL/symbol: point it at this IPO.
+        if (doc.symbol !== sym || doc.sourceUrl !== wanted.url) {
+          await getDb()
+            .update(schema.drhpDocumentsTable)
+            .set({ symbol: sym, sourceUrl: wanted.url, fileName: wanted.kind, companyName: ipo.companyName, updatedAt: new Date() })
+            .where(eq(schema.drhpDocumentsTable.id, doc.id));
+          doc = (await getDocument(doc.id))!;
+        }
+        break;
+      } catch (err) {
+        if (!(err instanceof BadRequestError)) throw err; // network trouble: retry on a later run
+        await recordUnusableDocument(sym, wanted, (err as Error).message);
       }
     }
-    if (doc.status !== 'READY') await indexDocument(doc.id);
+    if (!doc) return getIpoDrhpStatus(sym);
+
+    if (doc.status !== 'READY') {
+      const t = Date.now();
+      // No embedding wait here: analysis runs on full-text search at once; embeddings are added by
+      // later background runs (topUpEmbeddings) to sharpen semantic search for Q&A.
+      await indexDocument(doc.id, { embedBudget: 0 });
+      mark('indexMs', t);
+    }
 
     const existing = (await analysesFor([doc.id]))[0];
-    if (opts.force || !existing || existing.status !== 'READY') await runAndStoreAnalysis(doc.id);
+    if (opts.force || !existing || existing.status !== 'READY') {
+      const t = Date.now();
+      await runAndStoreAnalysis(doc.id, { timings });
+      mark('analysisMs', t);
+    }
+    timings.totalMs = Date.now() - t0;
+    console.log(`[drhp] ${sym} timings`, JSON.stringify(timings));
     return getIpoDrhpStatus(sym);
   })().finally(() => inflight.delete(sym));
   inflight.set(sym, job);
   return job;
+}
+
+async function recordUnusableDocument(symbol: string, doc: { url: string; kind: DocKind }, error: string): Promise<void> {
+  const existing = (await docsFor(symbol)).find((d) => d.sourceUrl === doc.url);
+  const values = { status: 'FAILED', error: error.slice(0, 1000), updatedAt: new Date() };
+  if (existing) {
+    await getDb().update(schema.drhpDocumentsTable).set(values).where(eq(schema.drhpDocumentsTable.id, existing.id));
+    return;
+  }
+  await getDb().insert(schema.drhpDocumentsTable).values({
+    id: `drhp_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+    userId: SYSTEM_OWNER,
+    symbol,
+    sourceUrl: doc.url,
+    fileName: doc.kind,
+    // Placeholder hash (no file was stored); keeps the dedupe index meaningful.
+    sha256: crypto.createHash('sha256').update(`unusable:${doc.url}`).digest('hex'),
+    ...values,
+  });
 }
 
 export interface AutoRunReport {
@@ -236,7 +313,7 @@ export async function pendingCandidates(now = new Date()): Promise<IpoRecord[]> 
   const monthAgo = new Date(now.getTime() - 30 * 86_400_000).toISOString().slice(0, 10);
   const all = await IpoRepository.listAll();
   const eligible = all.filter((r) => {
-    if (!offerDocumentFor(r)) return false;
+    if (!offerDocumentsFor(r).length) return false;
     if (r.status === 'Upcoming') return Boolean(r.openDate);
     if (r.status === 'Listed') return (r.listingDate ?? '') >= monthAgo;
     return true;
@@ -261,7 +338,10 @@ export async function pendingCandidates(now = new Date()): Promise<IpoRecord[]> 
 
   return eligible
     .filter((r) => {
-      const key = `${r.symbol}|${offerDocumentFor(r)!.url}`;
+      const docsOfIpo = docRows.filter((d) => d.symbol === r.symbol);
+      const eff = effectiveOfferDocument(r, docsOfIpo);
+      if (!eff) return false; // every candidate failed for a lasting reason
+      const key = `${r.symbol}|${eff.url}`;
       return !done.has(key) && !failed.has(key);
     })
     .sort((a, b) => priority(a, today) - priority(b, today) || String(a.openDate ?? '').localeCompare(String(b.openDate ?? '')));
