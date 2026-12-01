@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { authenticateOrRegisterGoogleUser } from '@/services/authStore';
 import { createSession } from '@/lib/security/session';
 import { verifyGoogleIdToken } from '@/lib/security/googleIdToken';
-import { GOOGLE_NONCE_COOKIE, readCookie } from '@/lib/security/googleNonce';
+import { getGoogleNonceCookieName, readCookie } from '@/lib/security/googleNonce';
 import { sanitizeString } from '@/lib/security/sanitize';
 import { DatabaseUnavailableError } from '@/db';
 import { GoogleAuthPayload } from '@/types/auth';
@@ -25,11 +25,12 @@ export async function POST(request: Request) {
       );
     }
 
+    const nonceCookieName = getGoogleNonceCookieName(body.nonceSlot);
     let claims;
     try {
       // The token must carry the one-time nonce issued to this browser (replay protection).
       claims = await verifyGoogleIdToken(body.credential.trim(), {
-        expectedNonce: readCookie(request, GOOGLE_NONCE_COOKIE) || '',
+        expectedNonce: readCookie(request, nonceCookieName) || '',
       });
     } catch (err) {
       console.warn('[Auth] Google ID token rejected:', err instanceof Error ? err.message : err);
@@ -77,7 +78,7 @@ export async function POST(request: Request) {
     });
 
     // One-time use: clear the sign-in nonce.
-    response.cookies.set(GOOGLE_NONCE_COOKIE, '', { path: '/api/auth/google', maxAge: 0 });
+    response.cookies.set(nonceCookieName, '', { path: '/api/auth/google', maxAge: 0 });
 
     return response;
   } catch (err) {

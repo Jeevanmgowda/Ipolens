@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { logger } from '@/lib/logger.util';
 
 /**
  * Safe API error handling: full details go to the server log; clients get a
@@ -36,6 +37,6 @@ export function apiErrorResponse(
   fallback = 'Internal server error',
   status = 500
 ): NextResponse {
-  console.error(`[API] ${context}:`, err);
+  logger.error('Request failed', { route: context, err });
   return NextResponse.json({ success: false, error: publicErrorMessage(err, fallback) }, { status });
 }

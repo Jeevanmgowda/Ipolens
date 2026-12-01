@@ -87,6 +87,20 @@ export async function retrieve(
   }));
 }
 
+const embeddedDocs = new Map<string, { at: number; yes: boolean }>();
+
+async function hasEmbeddings(documentId: string): Promise<boolean> {
+  const hit = embeddedDocs.get(documentId);
+  if (hit && Date.now() - hit.at < 60_000) return hit.yes;
+  const result = (await getDb().execute(
+    sql`select exists(select 1 from drhp_chunks where document_id = ${documentId} and embedding is not null) as yes`
+  )) as unknown as { rows?: Array<{ yes: boolean }> } | Array<{ yes: boolean }>;
+  const rows = Array.isArray(result) ? result : result.rows ?? [];
+  const yes = Boolean(rows[0]?.yes);
+  embeddedDocs.set(documentId, { at: Date.now(), yes });
+  return yes;
+}
+
 /** Query embeddings when Gemini allows; null (full-text only) on quota errors. */
 async function queryEmbeddings(queries: string[]): Promise<Array<number[] | null>> {
   try {
@@ -103,7 +117,8 @@ export async function retrieveMany(
   queries: string[],
   opts: { kPerQuery?: number; sections?: DrhpSection[]; maxChunks?: number } = {}
 ): Promise<RetrievedChunk[]> {
-  const embeddings = await queryEmbeddings(queries);
+  // Query embeddings only help when the document has embedded chunks; otherwise skip the calls.
+  const embeddings = (await hasEmbeddings(documentId)) ? await queryEmbeddings(queries) : queries.map(() => null);
   const seen = new Map<number, RetrievedChunk>();
   for (let i = 0; i < queries.length; i++) {
     const hits = await retrieve(documentId, queries[i], { k: opts.kPerQuery ?? 5, sections: opts.sections, embedding: embeddings[i] });

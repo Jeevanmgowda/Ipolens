@@ -16,7 +16,7 @@ export interface RateLimitResult {
   resetSeconds: number;
 }
 
-export type RateLimitTier = 'auth' | 'mutating' | 'api' | 'scraper' | 'login' | 'ai' | 'assets' | 'marketRead';
+export type RateLimitTier = 'auth' | 'mutating' | 'api' | 'scraper' | 'login' | 'ai' | 'assets' | 'marketRead' | 'allotment' | 'allotmentFamily';
 
 const TIER_CONFIG: Record<RateLimitTier, { limit: number; windowMs: number }> = {
   auth: { limit: 10, windowMs: 60 * 1000 }, // 10 requests per minute
@@ -26,6 +26,8 @@ const TIER_CONFIG: Record<RateLimitTier, { limit: number; windowMs: number }> = 
   assets: { limit: 600, windowMs: 60 * 1000 }, // logo images: one per IPO card, cached by the browser
   marketRead: { limit: 600, windowMs: 60 * 1000 }, // public read-only IPO/market data polled by the dashboard cards
   ai: { limit: 30, windowMs: 60 * 60 * 1000 }, // 30 paid-AI calls per user per hour (keyed by user, not IP)
+  allotment: { limit: 10, windowMs: 60 * 1000 }, // 10 allotment checks per user per minute (registrar politeness)
+  allotmentFamily: { limit: 6, windowMs: 60 * 1000 }, // 6 family checks per user per minute
   login: { limit: 10, windowMs: 15 * 60 * 1000 }, // 10 sign-in attempts per account per 15 min (keyed by email hash, not IP)
 };
 

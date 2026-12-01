@@ -23,7 +23,14 @@ export function Footer() {
       <div className="mx-auto flex max-w-7xl flex-col gap-5 px-4 py-6 sm:px-6 lg:px-8">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <Link href="/" className="flex items-center gap-2 self-start" aria-label={`${SITE_NAME} home`}>
-            <Image src="/logo.png" alt={SITE_NAME} width={85} height={24} className="h-6 w-auto object-contain opacity-90" />
+            <Image
+              src="/logo.png"
+              alt={SITE_NAME}
+              width={85}
+              height={24}
+              style={{ width: 'auto', height: '1.5rem' }}
+              className="object-contain opacity-90"
+            />
           </Link>
 
           <nav aria-label="Footer" className="flex flex-wrap gap-x-4 gap-y-2">
@@ -53,10 +60,8 @@ export function Footer() {
         )}
 
         <p className="max-w-4xl leading-relaxed text-slate-500">
-          {SITE_NAME} is an information and research tool. It is not registered with SEBI as an investment adviser or
-          research analyst, and nothing on this site is investment advice. Grey-market premium (GMP) figures are unofficial
-          and unregulated. Market data may be delayed. Check the offer document and consult a registered adviser before
-          investing.
+          {SITE_NAME} is for informational research only — not SEBI-registered investment advice. GMP figures are
+          unofficial; verify offer documents before investing.
         </p>
 
         <p className="text-slate-500">

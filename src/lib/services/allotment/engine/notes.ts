@@ -1,0 +1,171 @@
+import { and, desc, eq } from 'drizzle-orm';
+import { getDb, schema } from '@/db';
+import { maskPan } from '@/lib/security/panEncryption';
+import { PnLCalculationService } from '@/lib/services/pnl.service';
+import { listUserApplications } from './family-check';
+
+/**
+ * Allotment-day follows ("notify me") and results the user notes down after checking the registrar.
+ * A result tied to one of the user's recorded applications also finalises that application, so the
+ * portfolio and P&L pick it up and the scheduler stops checking it.
+ */
+
+export type NotedOutcome = 'ALLOTTED' | 'NOT_ALLOTTED' | 'PENDING';
+export const USER_RECORDED = 'USER_RECORDED';
+
+export class AllotmentNoteError extends Error {
+  constructor(
+    message: string,
+    readonly status: 400 | 404
+  ) {
+    super(message);
+    this.name = 'AllotmentNoteError';
+  }
+}
+
+/** Free text never keeps a full PAN: anything PAN-shaped is masked before it is stored. */
+export function maskPansInText(text: string): string {
+  return text.replace(/\b[A-Za-z]{5}[0-9]{4}[A-Za-z]\b/g, (m) => maskPan(m.toUpperCase()));
+}
+
+/* ------------------------------------------------------------------ follows */
+
+export async function isFollowing(userId: string, symbol: string): Promise<boolean> {
+  const t = schema.allotmentFollowsTable;
+  const rows = await getDb()
+    .select({ id: t.id })
+    .from(t)
+    .where(and(eq(t.userId, userId), eq(t.symbol, symbol.toUpperCase())))
+    .limit(1);
+  return rows.length > 0;
+}
+
+export async function followIpo(userId: string, symbol: string): Promise<void> {
+  await getDb().insert(schema.allotmentFollowsTable).values({ userId, symbol: symbol.toUpperCase() }).onConflictDoNothing();
+}
+
+export async function unfollowIpo(userId: string, symbol: string): Promise<void> {
+  const t = schema.allotmentFollowsTable;
+  await getDb()
+    .delete(t)
+    .where(and(eq(t.userId, userId), eq(t.symbol, symbol.toUpperCase())));
+}
+
+/* ------------------------------------------------------------------ notes */
+
+export interface NoteInput {
+  symbol: string;
+  id?: string;
+  applicationId?: string;
+  holderLabel?: string;
+  outcome: NotedOutcome;
+  sharesAllotted?: number;
+  note?: string;
+}
+
+export async function listNotes(userId: string, symbol: string) {
+  const t = schema.allotmentNotesTable;
+  return getDb()
+    .select()
+    .from(t)
+    .where(and(eq(t.userId, userId), eq(t.symbol, symbol.toUpperCase())))
+    .orderBy(desc(t.updatedAt));
+}
+
+/** The user's recorded applications for one IPO, with what the results tab needs (PANs stay masked). */
+export async function applicationsForResults(userId: string, symbol: string) {
+  return (await listUserApplications(userId, symbol)).map((a) => ({
+    id: a.id,
+    holderName: a.holderName,
+    relationship: a.relationship,
+    panNumber: a.panNumber,
+    lots: a.lots,
+    shares: a.shares,
+    blockedAmount: a.blockedAmount,
+    allotmentStatus: a.allotmentStatus,
+    allottedShares: a.allottedShares ?? 0,
+    recordedByUser: a.lastErrorCode === USER_RECORDED,
+  }));
+}
+
+async function applyToApplication(userId: string, applicationId: string, outcome: NotedOutcome, shares: number) {
+  const apps = schema.ipoApplicationsTable;
+  await getDb()
+    .update(apps)
+    .set({
+      allotmentStatus: outcome,
+      allottedShares: outcome === 'ALLOTTED' ? shares : 0,
+      status: outcome === 'ALLOTTED' ? 'Allotted' : outcome === 'NOT_ALLOTTED' ? 'Not Allotted' : 'Applied',
+      checkedAt: new Date(),
+      lastErrorCode: outcome === 'PENDING' ? null : USER_RECORDED,
+    })
+    .where(and(eq(apps.id, applicationId), eq(apps.userId, userId)));
+  await PnLCalculationService.syncUserPnL(userId);
+}
+
+export async function saveNote(userId: string, input: NoteInput) {
+  const db = getDb();
+  const symbol = input.symbol.toUpperCase();
+  const notes = schema.allotmentNotesTable;
+  const note = input.note?.trim() ? maskPansInText(input.note.trim()).slice(0, 500) : null;
+  let holderLabel = input.holderLabel?.trim() ? maskPansInText(input.holderLabel.trim()).slice(0, 128) : '';
+  let shares = input.outcome === 'ALLOTTED' ? Math.max(0, Math.floor(input.sharesAllotted ?? 0)) : 0;
+
+  if (input.outcome === 'ALLOTTED' && shares <= 0) throw new AllotmentNoteError('Enter how many shares were allotted.', 400);
+
+  if (input.applicationId) {
+    const app = (await listUserApplications(userId, symbol)).find((a) => a.id === input.applicationId);
+    if (!app) throw new AllotmentNoteError('Application not found for this IPO.', 404);
+    if (shares > app.shares) throw new AllotmentNoteError(`Allotted shares can't exceed the ${app.shares} applied for.`, 400);
+    holderLabel = `${app.holderName} (${app.panNumber})`.slice(0, 128);
+    await applyToApplication(userId, app.id, input.outcome, shares);
+
+    const values = { userId, symbol, applicationId: app.id, holderLabel, outcome: input.outcome, sharesAllotted: shares, note, updatedAt: new Date() };
+    const [row] = await db
+      .insert(notes)
+      .values({ id: `an_${crypto.randomUUID()}`, ...values })
+      .onConflictDoUpdate({ target: [notes.userId, notes.applicationId], set: values })
+      .returning();
+    return row;
+  }
+
+  if (!holderLabel) throw new AllotmentNoteError('Add whose application this is (a name or label).', 400);
+  shares = Math.min(shares, 1_000_000);
+  const values = { userId, symbol, applicationId: null, holderLabel, outcome: input.outcome, sharesAllotted: shares, note, updatedAt: new Date() };
+
+  if (input.id) {
+    const [row] = await db
+      .update(notes)
+      .set(values)
+      .where(and(eq(notes.id, input.id), eq(notes.userId, userId), eq(notes.symbol, symbol)))
+      .returning();
+    if (!row) throw new AllotmentNoteError('Note not found.', 404);
+    return row;
+  }
+  const [row] = await db
+    .insert(notes)
+    .values({ id: `an_${crypto.randomUUID()}`, ...values })
+    .returning();
+  return row;
+}
+
+/** Deletes a note. A result the user recorded on an application is undone (back to pending). */
+export async function deleteNote(userId: string, id: string): Promise<boolean> {
+  const db = getDb();
+  const notes = schema.allotmentNotesTable;
+  const [row] = await db
+    .delete(notes)
+    .where(and(eq(notes.id, id), eq(notes.userId, userId)))
+    .returning();
+  if (!row) return false;
+  if (row.applicationId) {
+    const apps = schema.ipoApplicationsTable;
+    const [app] = await db
+      .select({ lastErrorCode: apps.lastErrorCode })
+      .from(apps)
+      .where(and(eq(apps.id, row.applicationId), eq(apps.userId, userId)))
+      .limit(1);
+    if (app?.lastErrorCode === USER_RECORDED) await applyToApplication(userId, row.applicationId, 'PENDING', 0);
+  }
+  return true;
+}

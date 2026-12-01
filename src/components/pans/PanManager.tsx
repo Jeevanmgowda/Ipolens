@@ -150,12 +150,12 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
       {/* SEBI Compliance Banner */}
       <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-start gap-3 text-xs text-amber-300">
         <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-        <div className="space-y-1">
+        <div className="space-y-0.5">
           <p className="font-semibold text-amber-200">
-            SEBI ICDR Duplicate Bid Rule Enforcement
+            SEBI Single-Bid Rule
           </p>
-          <p className="text-amber-300/80 leading-relaxed">
-            Under SEBI regulations, an investor cannot submit multiple bids under the same PAN in a single IPO across any broker. Multiple bids lead to automatic technical rejection by registrars. IPOLENS automatically audits all family applications and enforces single-bid integrity per PAN.
+          <p className="text-amber-300/80">
+            Duplicate applications on the same PAN in one IPO are rejected. IPOLENS checks for duplicates automatically.
           </p>
         </div>
       </div>
@@ -168,7 +168,7 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
             Family PAN & Multi-Account Registry
           </h3>
           <p className="text-xs text-slate-400 mt-1">
-            Manage demat accounts across family members (Self, Spouse, Parent, Child) for coordinated IPO applications.
+            Manage family demat accounts for IPO applications.
           </p>
         </div>
 

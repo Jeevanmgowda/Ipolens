@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import Link from 'next/link';
+import { isInAllotmentWindow, todayInIst } from '@/lib/allotmentWindow';
 import {
   LiveMarketIpoItem,
   IpoCategoryTab,
@@ -12,8 +14,8 @@ import {
 } from '@/lib/utils/ipoDeduplication';
 import { predictGmpForIpo } from '@/services/mlListingGainModel';
 import { IpoLogo } from '@/components/ui/IpoLogo';
-import { prefetchForCard } from '@/lib/client/marketPrefetch';
 import { DrhpRatingBadge } from './DrhpRatingBadge';
+import { prefetchForCard } from '@/lib/client/marketPrefetch';
 import {
   Search,
   Filter,
@@ -623,7 +625,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                           }`}
                         >
                           {ipo.series}
-                        </span>{' '}
+                        </span>
                         <DrhpRatingBadge rating={ipo.drhpRating} />
                       </div>
                     </div>
@@ -956,6 +958,16 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                       <span>DRHP</span>
                     </button>
                   )}
+                  {isInAllotmentWindow(ipo, todayInIst()) && (
+                    <Link
+                      href={`/allotment/${encodeURIComponent(ipo.symbol)}`}
+                      className="py-1.5 px-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 hover:text-emerald-200 text-[11px] font-semibold transition flex items-center justify-center gap-1"
+                      title="Check allotment for this IPO"
+                    >
+                      <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                      <span>Allotment</span>
+                    </Link>
+                  )}
                 </div>
               </div>
             );
@@ -1238,6 +1250,14 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                               <Sparkles className="w-3 h-3 text-purple-400" />
                               <span>DRHP</span>
                             </button>
+                          )}
+                          {isInAllotmentWindow(ipo, todayInIst()) && (
+                            <Link
+                              href={`/allotment/${encodeURIComponent(ipo.symbol)}`}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold transition"
+                            >
+                              Allotment
+                            </Link>
                           )}
                         </div>
                       </td>

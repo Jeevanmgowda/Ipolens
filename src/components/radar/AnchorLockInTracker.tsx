@@ -57,8 +57,8 @@ export const AnchorLockInTracker: React.FC = () => {
           <h3 className="text-base font-bold text-white tracking-wide flex items-center gap-2">
             <span>Anchor Investor Lock-In Expiry Tracker</span>
           </h3>
-          <p className="text-xs text-slate-400 mt-1 max-w-2xl leading-relaxed">
-            SEBI mandates 50% anchor shares unlock in 30 days and remaining 50% in 90 days. Monitor large supply overhangs that historically cause secondary listing volatility.
+          <p className="text-xs text-slate-400 mt-1 max-w-2xl">
+            50% unlocks after 30 days; remaining 50% after 90 days.
           </p>
         </div>
 

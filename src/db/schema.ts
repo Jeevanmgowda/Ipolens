@@ -276,6 +276,31 @@ export const notificationLogTable = pgTable('notification_log', {
   sentAt: timestamp('sent_at').notNull().defaultNow(),
 }, (t) => [uniqueIndex('notification_log_dedupe_idx').on(t.applicationId, t.channel, t.outcome)]);
 
+/** IPOs a user asked to be alerted about on allotment day (no application needed). */
+export const allotmentFollowsTable = pgTable('allotment_follows', {
+  id: serial('id').primaryKey(),
+  userId: varchar('user_id', { length: 64 }).notNull(),
+  symbol: varchar('symbol', { length: 32 }).notNull(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+}, (t) => [uniqueIndex('allotment_follows_user_symbol_idx').on(t.userId, t.symbol), index('allotment_follows_symbol_idx').on(t.symbol)]);
+
+/** Allotment results the user noted down after checking the registrar (optionally tied to an application). */
+export const allotmentNotesTable = pgTable('allotment_notes', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  userId: varchar('user_id', { length: 64 }).notNull(),
+  symbol: varchar('symbol', { length: 32 }).notNull(),
+  applicationId: varchar('application_id', { length: 64 }),
+  holderLabel: varchar('holder_label', { length: 128 }).notNull(),
+  outcome: varchar('outcome', { length: 24 }).notNull(), // ALLOTTED | NOT_ALLOTTED | PENDING
+  sharesAllotted: integer('shares_allotted').notNull().default(0),
+  note: text('note'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+}, (t) => [
+  index('allotment_notes_user_symbol_idx').on(t.userId, t.symbol),
+  uniqueIndex('allotment_notes_user_application_idx').on(t.userId, t.applicationId),
+]);
+
 export const portfolioPnlJournalTable = pgTable('portfolio_pnl_journal', {
   id: serial('id').primaryKey(),
   userId: varchar('user_id', { length: 64 }).notNull(),
@@ -371,6 +396,8 @@ export const providerTokensTable = pgTable('provider_tokens', {
 
 export type PushSubscriptionSelect = typeof pushSubscriptionsTable.$inferSelect;
 export type NotificationLogSelect = typeof notificationLogTable.$inferSelect;
+export type AllotmentFollowSelect = typeof allotmentFollowsTable.$inferSelect;
+export type AllotmentNoteSelect = typeof allotmentNotesTable.$inferSelect;
 export type PnlJournalSelect = typeof portfolioPnlJournalTable.$inferSelect;
 export type DrhpDocumentSelect = typeof drhpDocumentsTable.$inferSelect;
 export type DrhpChunkSelect = typeof drhpChunksTable.$inferSelect;

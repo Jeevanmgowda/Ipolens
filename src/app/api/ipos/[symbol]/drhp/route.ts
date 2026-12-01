@@ -1,4 +1,5 @@
-import { NextResponse, after } from 'next/server';
+import { NextResponse } from 'next/server';
+import { afterResponse } from '@/lib/server/afterResponse';
 import { isDatabaseConfigured } from '@/db';
 import { requireAiAccess } from '@/lib/security/aiGuard';
 import { apiErrorResponse } from '@/lib/security/apiError';
@@ -55,7 +56,7 @@ export async function POST(req: Request, props: { params: Promise<{ symbol: stri
         { status: 429 }
       );
     }
-    after(async () => {
+    afterResponse(async () => {
       await analyseIpo(symbol).catch((err) => console.warn('[drhp] analysis failed', symbol, (err as Error).message));
     });
     return NextResponse.json({ success: true, data: { ...status, state: 'PROCESSING' } }, { status: 202 });

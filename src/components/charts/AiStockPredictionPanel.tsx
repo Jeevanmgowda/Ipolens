@@ -31,6 +31,8 @@ interface AiStockPredictionPanelProps {
   onRefresh: () => void;
   showOverlayLines?: boolean;
   onToggleOverlayLines?: () => void;
+  /** Why the last request failed (sign-in needed, not enough price history, rate limit...). */
+  error?: string | null;
 }
 
 export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
@@ -39,6 +41,7 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
   onRefresh,
   showOverlayLines = true,
   onToggleOverlayLines,
+  error = null,
 }) => {
   const [showDeepAnalysis, setShowDeepAnalysis] = useState<boolean>(false);
 
@@ -48,11 +51,11 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
         <div className="flex items-center gap-2 text-cyan-400">
           <Sparkles className="w-5 h-5 animate-spin" />
           <span className="font-mono text-sm font-bold tracking-wide">
-            Synthesizing AI Trading Prediction Model...
+            Analysing price action...
           </span>
         </div>
         <p className="text-xs text-slate-400 font-mono text-center max-w-md">
-          Calculating RSI(14), MACD, EMAs, dynamic Fibonacci pivots, and querying Google Gemini 2.5 Flash technical engine...
+          Calculating RSI(14), MACD, EMAs and pivot levels from the chart&apos;s candles, then asking Gemini for a review...
         </p>
       </div>
     );
@@ -60,14 +63,15 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
 
   if (!prediction) {
     return (
-      <div className="w-full rounded-2xl bg-[#080d1a] border border-white/10 p-5 flex items-center justify-between">
+      <div className="space-y-2">
+      <div className="w-full rounded-2xl bg-[#080d1a] border border-white/10 p-5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-400">
             <Sparkles className="w-4 h-4" />
           </div>
           <div>
-            <h4 className="text-sm font-bold text-white">AI Stock Trading & Prediction Engine</h4>
-            <p className="text-xs text-slate-400">Generate high-precision trade setups, entry targets, and stop-loss levels</p>
+            <h4 className="text-sm font-bold text-white">AI Technical Analysis</h4>
+            <p className="text-xs text-slate-400">Indicator-based setup, targets and stop-loss from this chart. Educational, not investment advice.</p>
           </div>
         </div>
         <button
@@ -75,8 +79,14 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
           className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 text-white font-semibold text-xs transition shadow-lg shadow-purple-500/20 flex items-center gap-1.5 cursor-pointer"
         >
           <Sparkles className="w-3.5 h-3.5" />
-          <span>Analyze with AI</span>
+          <span>{error ? 'Try again' : 'Analyze with AI'}</span>
         </button>
+      </div>
+      {error && (
+        <p role="alert" className="px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-200 text-xs">
+          {error}
+        </p>
+      )}
       </div>
     );
   }

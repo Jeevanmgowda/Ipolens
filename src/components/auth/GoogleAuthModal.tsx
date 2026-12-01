@@ -2,17 +2,38 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { GoogleAuthPayload, InvestorCategory } from '@/types/auth';
-import { X, Shield, Lock, AlertCircle, CreditCard, RefreshCw } from 'lucide-react';
+import { X, Shield, CreditCard, AlertCircle, Lock, RefreshCw, CheckCircle2 } from 'lucide-react';
+import { GoogleGIcon } from './GoogleGIcon';
+
+interface GoogleIdentityAccountsId {
+  initialize: (config: {
+    client_id: string;
+    nonce?: string;
+    callback: (response: { credential?: string }) => void;
+    ux_mode?: 'popup' | 'redirect';
+    auto_select?: boolean;
+    cancel_on_tap_outside?: boolean;
+  }) => void;
+  renderButton: (
+    parent: HTMLElement,
+    options: {
+      type?: 'standard' | 'icon';
+      theme?: 'outline' | 'filled_blue' | 'filled_black';
+      size?: 'large' | 'medium' | 'small';
+      text?: 'signin_with' | 'signup_with' | 'continue_with' | 'signin';
+      shape?: 'rectangular' | 'pill' | 'circle' | 'square';
+      logo_alignment?: 'left' | 'center';
+      width?: number;
+    }
+  ) => void;
+  cancel?: () => void;
+}
 
 declare global {
   interface Window {
     google?: {
       accounts?: {
-        id?: {
-          initialize: (config: Record<string, unknown>) => void;
-          renderButton: (parent: HTMLElement, options: Record<string, unknown>) => void;
-          cancel?: () => void;
-        };
+        id?: GoogleIdentityAccountsId;
       };
     };
   }
@@ -26,15 +47,20 @@ interface GoogleAuthModalProps {
   mode?: 'signup' | 'signin';
   defaultInvestorCategory?: InvestorCategory;
   defaultPrimaryPan?: string;
+  error?: string | null;
+  onRetry?: () => void;
 }
 
-const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])';
 
-/**
- * Google Sign-In / Sign-Up modal backed strictly by Google Identity Services (GIS)
- * and server-side RS256 ID-token + HttpOnly-nonce verification.
- * Contains zero hardcoded accounts, zero demo fallbacks, and zero client-parsed identity claims.
- */
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) => !el.hasAttribute('disabled') && el.tabIndex !== -1
+  );
+}
+
 const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
   onClose,
   onSelectAccount,
@@ -42,9 +68,13 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
   mode = 'signin',
   defaultInvestorCategory = 'Retail',
   defaultPrimaryPan = '',
+  error = null,
+  onRetry,
 }) => {
+  const dialogRef = useRef<HTMLDivElement>(null);
   const googleBtnContainerRef = useRef<HTMLDivElement>(null);
   const onSelectRef = useRef(onSelectAccount);
+  const isMountedRef = useRef(true);
 
   const [investorCategory, setInvestorCategory] = useState<InvestorCategory>(defaultInvestorCategory);
   const [primaryPan, setPrimaryPan] = useState<string>(defaultPrimaryPan);
@@ -60,33 +90,102 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
   const [nonceState, setNonceState] = useState<{
     status: 'loading' | 'ready' | 'unconfigured' | 'error';
     nonce: string | null;
+    nonceSlot: string | null;
     clientId: string | null;
     error: string | null;
-  }>({ status: 'loading', nonce: null, clientId: null, error: null });
+  }>({ status: 'loading', nonce: null, nonceSlot: null, clientId: null, error: null });
   const [retryTick, setRetryTick] = useState(0);
+  const nonceSlotRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    nonceSlotRef.current = nonceState.nonceSlot;
+  }, [nonceState.nonceSlot]);
 
   const [isGsiLoaded, setIsGsiLoaded] = useState<boolean>(
     () => typeof window !== 'undefined' && Boolean(window.google?.accounts?.id)
   );
+  const [gsiRetryTick, setGsiRetryTick] = useState(0);
+  const [nonceConsumed, setNonceConsumed] = useState(false);
   const [gsiError, setGsiError] = useState<string | null>(null);
   const [panError, setPanError] = useState<string | null>(null);
 
-  // Close on Escape
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  // Move focus into the dialog on open and restore focus to the trigger when dismissed
+  useEffect(() => {
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const dialog = dialogRef.current;
+    if (dialog) {
+      const initialFocus = getFocusableElements(dialog)[0] ?? dialog;
+      initialFocus.focus();
+    }
+    return () => {
+      if (previouslyFocused && previouslyFocused.isConnected) {
+        previouslyFocused.focus();
+      }
+    };
+  }, []);
+
+  // Close on Escape and trap Tab navigation inside the dialog
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isLoading) onClose();
+      if (e.key === 'Escape' && !isLoading) {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+
+      if (e.key !== 'Tab') return;
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+
+      const focusables = getFocusableElements(dialog);
+      if (focusables.length === 0) {
+        e.preventDefault();
+        dialog.focus();
+        return;
+      }
+
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+
+      if (e.shiftKey) {
+        if (!active || !dialog.contains(active) || active === first) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (!active || !dialog.contains(active) || active === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
   }, [isLoading, onClose]);
 
   // Issue a fresh one-time HttpOnly nonce whenever the modal opens or user retries
   useEffect(() => {
-    let cancelled = false;
-    fetch('/api/auth/google/nonce', { cache: 'no-store', credentials: 'same-origin' })
+    const controller = new AbortController();
+    const slot =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().replace(/-/g, '').slice(0, 16)
+        : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+
+    fetch(`/api/auth/google/nonce?slot=${encodeURIComponent(slot)}`, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      signal: controller.signal,
+    })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((json) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         const clientId =
           (typeof json?.clientId === 'string' && json.clientId) ||
           process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
@@ -98,32 +197,41 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
             clientId.includes('.apps.googleusercontent.com')
         );
         if (!isConfigured) {
-          setNonceState({ status: 'unconfigured', nonce: null, clientId: null, error: null });
+          setNonceState({ status: 'unconfigured', nonce: null, nonceSlot: null, clientId: null, error: null });
           return;
         }
         if (!json?.nonce) {
           setNonceState({
             status: 'error',
             nonce: null,
+            nonceSlot: null,
             clientId: null,
             error: 'Server did not issue a Google sign-in nonce. Please retry.',
           });
           return;
         }
-        setNonceState({ status: 'ready', nonce: json.nonce, clientId, error: null });
+        setNonceState({
+          status: 'ready',
+          nonce: json.nonce,
+          nonceSlot: typeof json?.nonceSlot === 'string' ? json.nonceSlot : slot,
+          clientId,
+          error: null,
+        });
       })
-      .catch(() => {
-        if (!cancelled) {
-          setNonceState({
-            status: 'error',
-            nonce: null,
-            clientId: null,
-            error: 'Could not initialize Google sign-in session. Please try again.',
-          });
+      .catch((err) => {
+        if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+          return;
         }
+        setNonceState({
+          status: 'error',
+          nonce: null,
+          nonceSlot: null,
+          clientId: null,
+          error: 'Could not initialize Google sign-in session. Please try again.',
+        });
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [retryTick]);
 
@@ -143,6 +251,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
       setIsGsiLoaded(true);
     };
     const onErr = () => {
+      script?.remove();
       setGsiError('Unable to load Google Identity Services. Check your network or content blocker.');
     };
 
@@ -165,7 +274,9 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
       script?.removeEventListener('load', onLoad);
       script?.removeEventListener('error', onErr);
     };
-  }, [nonceState.status]);
+  }, [nonceState.status, gsiRetryTick]);
+
+  const needsFreshNonce = nonceConsumed || Boolean(error);
 
   // Initialize GIS and render the official Google button
   useEffect(() => {
@@ -174,6 +285,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
       !nonceState.clientId ||
       !nonceState.nonce ||
       !isGsiLoaded ||
+      needsFreshNonce ||
       !window.google?.accounts?.id
     ) {
       return;
@@ -188,6 +300,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
         cancel_on_tap_outside: true,
         callback: async (response: { credential?: string }) => {
           if (!response?.credential) {
+            setNonceConsumed(true);
             setGsiError('Google did not return a signed credential.');
             return;
           }
@@ -198,24 +311,34 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
           }
           setPanError(null);
           setGsiError(null);
-          await onSelectRef.current({
-            credential: response.credential,
-            investorCategory: investorCategoryRef.current,
-            primaryPan: cleanPan || undefined,
-          });
+          try {
+            await onSelectRef.current({
+              credential: response.credential,
+              investorCategory: investorCategoryRef.current,
+              primaryPan: cleanPan || undefined,
+              nonceSlot: nonceSlotRef.current ?? undefined,
+            });
+          } finally {
+            if (isMountedRef.current) {
+              setNonceConsumed(true);
+            }
+          }
         },
       });
 
       if (googleBtnContainerRef.current) {
-        googleBtnContainerRef.current.innerHTML = '';
-        window.google.accounts.id.renderButton(googleBtnContainerRef.current, {
+        const container = googleBtnContainerRef.current;
+        container.innerHTML = '';
+        const hostWidth = container.clientWidth || container.parentElement?.clientWidth || 340;
+        const buttonWidth = hostWidth > 0 ? Math.min(340, Math.floor(hostWidth)) : 340;
+        window.google.accounts.id.renderButton(container, {
           type: 'standard',
           theme: 'filled_black',
           size: 'large',
           text: mode === 'signup' ? 'signup_with' : 'signin_with',
           shape: 'rectangular',
           logo_alignment: 'left',
-          width: 340,
+          width: buttonWidth,
         });
       }
     } catch (err) {
@@ -228,19 +351,31 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
     return () => {
       window.google?.accounts?.id?.cancel?.();
     };
-  }, [nonceState.status, nonceState.clientId, nonceState.nonce, isGsiLoaded, mode]);
+  }, [nonceState.status, nonceState.clientId, nonceState.nonce, isGsiLoaded, needsFreshNonce, mode]);
 
   const handleRetry = () => {
     setGsiError(null);
-    setNonceState({ status: 'loading', nonce: null, clientId: null, error: null });
+    setPanError(null);
+    setNonceConsumed(false);
+    onRetry?.();
+    setNonceState({ status: 'loading', nonce: null, nonceSlot: null, clientId: null, error: null });
     setRetryTick((tick) => tick + 1);
   };
 
-  const displayError = panError || gsiError || nonceState.error;
+  const handleRetryGsi = () => {
+    setGsiError(null);
+    setGsiRetryTick((tick) => tick + 1);
+  };
+
+  const trimmedPan = primaryPan.trim().toUpperCase();
+  const panValid = Boolean(trimmedPan && PAN_PATTERN.test(trimmedPan));
+  const displayError = panError || gsiError || nonceState.error || error;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200"
+      ref={dialogRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#02040a]/85 backdrop-blur-md animate-in fade-in duration-150 focus:outline-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="google-auth-modal-title"
@@ -248,176 +383,194 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
         if (e.target === e.currentTarget && !isLoading) onClose();
       }}
     >
-      <div className="relative w-full max-w-md rounded-2xl bg-[#0b1222] border border-white/15 p-6 shadow-2xl space-y-5 text-slate-100">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center shadow-md p-2 shrink-0">
-              <svg className="w-6 h-6" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="#4285F4"
-                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-                />
-              </svg>
+      <div className="relative w-full max-w-md rounded-2xl bg-[#0a101f] border border-white/[0.12] shadow-[0_28px_90px_-15px_rgba(0,0,0,0.9)] overflow-hidden text-slate-100">
+        {/* Top Accent Line */}
+        <div className="h-1 w-full bg-gradient-to-r from-cyan-400 via-teal-400 to-emerald-400" />
+
+        <div className="p-6 space-y-5">
+          {/* Header */}
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center shadow-sm p-2 shrink-0">
+                <GoogleGIcon className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 id="google-auth-modal-title" className="text-base font-bold text-white tracking-tight">
+                  {mode === 'signup' ? 'Register with Google' : 'Continue with Google'}
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Google OAuth 2.0
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 id="google-auth-modal-title" className="text-base font-bold text-white tracking-tight">
-                {mode === 'signup' ? 'Register with Google' : 'Sign in with Google'}
-              </h3>
-              <p className="text-xs text-slate-400">
-                Cryptographically verified OAuth 2.0 ID token
-              </p>
-            </div>
-          </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isLoading}
-            aria-label="Close Google authorization modal"
-            className="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition cursor-pointer disabled:opacity-50"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {displayError && (
-          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
-            <span>{displayError}</span>
-          </div>
-        )}
-
-        {nonceState.status === 'loading' && (
-          <div className="py-8 flex flex-col items-center justify-center gap-3 text-xs text-slate-400">
-            <div className="w-5 h-5 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
-            <span>Preparing secure Google session...</span>
-          </div>
-        )}
-
-        {nonceState.status === 'unconfigured' && (
-          <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 space-y-2.5 text-xs">
-            <div className="flex items-center gap-2 font-semibold text-amber-300">
-              <Lock className="w-4 h-4 shrink-0" />
-              <span>Google OAuth is not configured on this server</span>
-            </div>
-            <p className="text-slate-300 leading-relaxed">
-              For security, IPOLENS only accepts signed Google ID tokens verified against Google&rsquo;s public keys. Add{' '}
-              <code className="text-cyan-300">GOOGLE_CLIENT_ID</code> (and{' '}
-              <code className="text-cyan-300">NEXT_PUBLIC_GOOGLE_CLIENT_ID</code>) to{' '}
-              <code className="text-slate-200">.env.local</code>, or use email and password authentication.
-            </p>
-          </div>
-        )}
-
-        {nonceState.status === 'error' && (
-          <div className="flex justify-center py-2">
             <button
               type="button"
-              onClick={handleRetry}
-              className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex items-center gap-2 transition cursor-pointer"
+              onClick={onClose}
+              disabled={isLoading}
+              aria-label="Close Google authorization modal"
+              className="p-1.5 rounded-lg hover:bg-white/[0.08] text-slate-400 hover:text-white transition cursor-pointer disabled:opacity-50"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>Retry Google Initialization</span>
+              <X className="w-4 h-4" />
             </button>
           </div>
-        )}
 
-        {nonceState.status === 'ready' && (
-          <div className="space-y-4">
-            {mode === 'signup' && (
-              <div className="p-3.5 rounded-xl bg-slate-900/80 border border-white/10 space-y-3">
-                <p className="text-[11px] font-medium text-slate-300">
-                  Account preferences (saved to your database profile on sign-up)
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-[10px] font-medium text-slate-400 mb-1">
-                      Investor Category
-                    </label>
-                    <select
-                      value={investorCategory}
-                      onChange={(e) => setInvestorCategory(e.target.value as InvestorCategory)}
-                      disabled={isLoading}
-                      className="w-full px-2.5 py-1.5 bg-slate-950 border border-white/15 rounded-lg text-xs text-white focus:outline-none focus:border-cyan-500 cursor-pointer"
-                    >
-                      <option value="Retail">Retail (≤ ₹2L)</option>
-                      <option value="sNII">sNII (₹2L – 10L)</option>
-                      <option value="bNII">bNII (&gt; ₹10L)</option>
-                      <option value="Institutional">Institutional (QIB)</option>
-                    </select>
+          {displayError && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2.5"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+              <span className="leading-relaxed">{displayError}</span>
+            </div>
+          )}
+
+          {nonceState.status === 'loading' && (
+            <div className="py-10 rounded-xl bg-[#050811] border border-white/[0.07] flex flex-col items-center justify-center gap-3 text-xs text-slate-400">
+              <div className="w-5 h-5 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
+              <span>Preparing nonce-bound Google session...</span>
+            </div>
+          )}
+
+          {nonceState.status === 'unconfigured' && (
+            <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 space-y-2 text-xs">
+              <div className="flex items-center gap-2 font-semibold text-amber-300">
+                <Lock className="w-4 h-4 shrink-0" />
+                <span>Google OAuth is not configured</span>
+              </div>
+              <p className="text-slate-300 leading-relaxed">
+                Set <code className="text-cyan-300">GOOGLE_CLIENT_ID</code> and{' '}
+                <code className="text-cyan-300">NEXT_PUBLIC_GOOGLE_CLIENT_ID</code> in{' '}
+                <code className="text-slate-200">.env.local</code>, or use email sign-in.
+              </p>
+            </div>
+          )}
+
+          {nonceState.status === 'error' && (
+            <div className="flex justify-center py-4 rounded-xl bg-[#050811] border border-white/[0.07]">
+              <button
+                type="button"
+                onClick={handleRetry}
+                className="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex items-center gap-2 transition cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Retry Google Initialization</span>
+              </button>
+            </div>
+          )}
+
+          {nonceState.status === 'ready' && (
+            <div className="space-y-4">
+              {mode === 'signup' && (
+                <div className="p-4 rounded-xl bg-[#050811] border border-white/[0.08] space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Investor Profile Setup
+                    </span>
+                    <span className="text-[10px] text-slate-500">Saved to PostgreSQL</span>
                   </div>
-                  <div>
-                    <label className="block text-[10px] font-medium text-slate-400 mb-1">
-                      Primary PAN (Optional)
-                    </label>
-                    <div className="relative">
-                      <CreditCard className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="text"
-                        maxLength={10}
-                        placeholder="ABCDE1234F"
-                        value={primaryPan}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="google-modal-category" className="block text-[11px] font-medium text-slate-300 mb-1">
+                        Category
+                      </label>
+                      <select
+                        id="google-modal-category"
+                        value={investorCategory}
+                        onChange={(e) => setInvestorCategory(e.target.value as InvestorCategory)}
                         disabled={isLoading}
-                        onChange={(e) => {
-                          const val = e.target.value.toUpperCase();
-                          setPrimaryPan(val);
-                          if (!val.trim() || PAN_PATTERN.test(val.trim())) setPanError(null);
-                        }}
-                        className="w-full pl-8 pr-2.5 py-1.5 bg-slate-950 border border-white/15 rounded-lg text-xs text-white font-mono uppercase placeholder-slate-500 focus:outline-none focus:border-cyan-500"
-                      />
+                        className="w-full px-3 py-2 bg-[#0a101f] border border-white/10 rounded-lg text-xs text-white focus:outline-none focus:border-cyan-400 cursor-pointer"
+                      >
+                        <option value="Retail">Retail (≤ ₹2L)</option>
+                        <option value="sNII">sNII (₹2L – 10L)</option>
+                        <option value="bNII">bNII (&gt; ₹10L)</option>
+                        <option value="Institutional">Institutional (QIB)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label htmlFor="google-modal-pan" className="text-[11px] font-medium text-slate-300">
+                          Primary PAN <span className="text-slate-500">(Optional)</span>
+                        </label>
+                        {panValid && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
+                      </div>
+                      <div className="relative">
+                        <CreditCard className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          id="google-modal-pan"
+                          type="text"
+                          maxLength={10}
+                          placeholder="ABCDE1234F"
+                          value={primaryPan}
+                          disabled={isLoading}
+                          onChange={(e) => {
+                            const val = e.target.value.toUpperCase();
+                            setPrimaryPan(val);
+                            if (!val.trim() || PAN_PATTERN.test(val.trim())) setPanError(null);
+                          }}
+                          className="w-full pl-8 pr-2.5 py-2 bg-[#0a101f] border border-white/10 rounded-lg text-xs text-white font-mono uppercase placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
+              )}
+
+              <div className="rounded-xl bg-[#050811] border border-white/[0.08] p-4 flex flex-col items-center justify-center min-h-[76px]">
+                {isLoading ? (
+                  <div className="flex items-center gap-2.5 text-xs text-cyan-300 py-1.5">
+                    <div className="w-4 h-4 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
+                    <span>Verifying Google token &amp; saving session...</span>
+                  </div>
+                ) : !isGsiLoaded && gsiError ? (
+                  <button
+                    type="button"
+                    onClick={handleRetryGsi}
+                    className="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex items-center gap-2 transition cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Retry Google Sign-In</span>
+                  </button>
+                ) : needsFreshNonce ? (
+                  <button
+                    type="button"
+                    onClick={handleRetry}
+                    className="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex items-center gap-2 transition cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Restart Google Sign-In</span>
+                  </button>
+                ) : (
+                  <div
+                    ref={googleBtnContainerRef}
+                    className="w-full max-w-[340px] min-h-[44px] flex items-center justify-center"
+                  />
+                )}
+                {!isGsiLoaded && !gsiError && !needsFreshNonce && !isLoading && (
+                  <span className="text-[11px] text-slate-400 mt-2">Loading Google Sign-In button...</span>
+                )}
               </div>
-            )}
-
-            <div className="flex flex-col items-center justify-center py-2 min-h-[52px]">
-              {isLoading ? (
-                <div className="flex items-center gap-2 text-xs text-cyan-300 py-2">
-                  <div className="w-4 h-4 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
-                  <span>Verifying Google token &amp; saving session...</span>
-                </div>
-              ) : (
-                <div ref={googleBtnContainerRef} className="min-h-[44px] flex items-center justify-center" />
-              )}
-              {!isGsiLoaded && !gsiError && !isLoading && (
-                <span className="text-[11px] text-slate-400 mt-1">Loading Google Sign-In button...</span>
-              )}
             </div>
+          )}
+
+          {/* Security Footer */}
+          <div className="flex items-center gap-2 text-[11px] text-slate-400">
+            <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>Verified Google ID token · HttpOnly session</span>
           </div>
-        )}
 
-        {/* Security & Privacy Notice */}
-        <div className="flex items-start gap-2.5 text-[11px] text-slate-400 leading-relaxed bg-white/[0.03] p-3 rounded-xl border border-white/10">
-          <Shield className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-          <span>
-            Google shares only your verified name, email, and profile avatar via a nonce-bound RS256 ID token.
-            Your session is stored in an <code className="text-slate-300">HttpOnly</code> cookie backed by PostgreSQL.
-          </span>
-        </div>
-
-        <div className="flex justify-end pt-1">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isLoading}
-            className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white font-medium text-xs transition cursor-pointer disabled:opacity-50"
-          >
-            {nonceState.status === 'unconfigured' ? 'Use Email & Password' : 'Cancel'}
-          </button>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isLoading}
+              className="px-4 py-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-slate-300 hover:text-white font-medium text-xs transition cursor-pointer disabled:opacity-50"
+            >
+              {nonceState.status === 'unconfigured' ? 'Use Email & Password' : 'Cancel'}
+            </button>
+          </div>
         </div>
       </div>
     </div>

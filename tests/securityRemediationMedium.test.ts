@@ -94,9 +94,9 @@ describe('R11 / M5: validated, server-derived application data', () => {
 
 describe('R12 / M1 + M8 + L5: own-PAN allotment checks, masked PAN, public user DTO', () => {
   it('requires login and an owned PAN for allotment checks', async () => {
-    const { GET, POST } = await import('@/app/api/allotment/check/route');
-    const symbol = (await (await GET()).json()).data.ipos[0]?.symbol;
-    expect(symbol).toBeTruthy();
+    const { POST } = await import('@/app/api/allotment/check/route');
+    // Ownership is enforced before any IPO lookup, so any well-formed symbol exercises it.
+    const symbol = 'TESTIPO';
     const url = 'http://localhost/api/allotment/check';
 
     expect((await POST(jsonRequest(url, 'POST', { symbol, pan: 'ABCDE1234F' }))).status).toBe(401);

@@ -82,7 +82,7 @@ export const ApplicationTracker: React.FC<ApplicationTrackerProps> = ({ onRefres
       <div className="p-8 text-center rounded-2xl bg-slate-900/30 border border-white/5">
         <FileCheck className="w-8 h-8 text-slate-500 mx-auto mb-2" />
         <p className="text-xs text-slate-400">
-          No IPO applications recorded yet. Select any live IPO from the Radar to plan and log family bids.
+          No IPO applications recorded yet. Select an IPO from Radar to add one.
         </p>
       </div>
     );
@@ -96,7 +96,7 @@ export const ApplicationTracker: React.FC<ApplicationTrackerProps> = ({ onRefres
             Active & Past Family IPO Applications ({applications.length})
           </h4>
           <p className="text-[11px] text-slate-400 mt-0.5">
-            Real-time status journal across registered family PAN profiles
+            Status across family PANs
           </p>
         </div>
       </div>

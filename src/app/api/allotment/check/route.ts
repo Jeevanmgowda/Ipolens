@@ -1,156 +1,166 @@
 import { NextResponse } from 'next/server';
-import { AllotmentService } from '@/lib/services/allotment/allotment.service';
-import { TrustedIpoRegistry } from '@/lib/services/allotment/trustedIpoRegistry';
-import { getClientIp } from '@/lib/security/rateLimiter';
+import { requestLogger } from '@/lib/logger.util';
+import { z } from 'zod';
+import { DatabaseUnavailableError } from '@/db';
 import { getAuthenticatedUser, unauthorizedResponse } from '@/lib/security/session';
+import { applyRateLimitHeaders, checkRateLimitDistributed } from '@/lib/security/rateLimiter';
 import { hashPanForLookup, isRawPan } from '@/lib/security/panEncryption';
+import { publicErrorMessage } from '@/lib/security/apiError';
 import { getPrimaryPanHash } from '@/services/authStore';
 import { DbRepositoryService } from '@/lib/services/db-repository.service';
+import { IpoRepository, todayIst } from '@/lib/repositories/ipo.repository';
+import { effectiveRegistrarSlug, fallbackAllotmentUrl, getRegistrar } from '@/lib/registrars';
+import { isAllotmentPublished, isInAllotmentWindow } from '@/lib/allotmentWindow';
+import { listUserApplications } from '@/lib/services/allotment/engine/family-check';
+import { AllotmentGatewayService } from '@/lib/services/allotment/engine/gateway';
+import { AllotmentNotFoundError } from '@/lib/services/allotment/engine/types';
+import { notifyAllotmentOutcome } from '@/lib/services/notification.service';
 
 export const dynamic = 'force-dynamic';
 
-const MAX_PAYLOAD_BYTES = 8192; // 8 KB payload guard
+const RECENT_DAYS = 120;
 
-// Client IP comes from the shared trusted-proxy-aware helper (audit H7).
-
-/**
- * GET /api/allotment/check
- * Returns list of trusted IPO offerings from authoritative server directory
- * and privacy policy guarantees.
- */
-export async function GET() {
-  const ipos = TrustedIpoRegistry.getTrustedIposList();
-  return NextResponse.json({
-    success: true,
-    data: {
-      ipos,
-      privacyPolicy: {
-        zeroRetention: true,
-        panStorage: 'none',
-        description:
-          'Only your own PAN or a family PAN saved to your account can be checked. For a lookup the PAN is sent only to the IPO registrar; this check does not store it, and responses show it masked.',
-      },
-    },
-  });
+export interface AllotmentIpoOption {
+  symbol: string;
+  companyName: string;
+  series: 'EQ' | 'SME';
+  closeDate: string | null;
+  allotmentDate: string | null;
+  listingDate: string | null;
+  registrar: string;
+  registrarSlug: string;
+  fallbackUrl: string;
+  inWindow: boolean;
+  published: boolean;
+  automaticChecks: boolean;
 }
 
 /**
- * POST /api/allotment/check
- * Securely verifies IPO allotment status for a given PAN number without storing or exposing raw credentials.
+ * GET /api/allotment/check
+ * IPOs whose allotment is live (in-window first) plus recently closed or listed issues, from Supabase,
+ * each with its registrar deep link. `?symbol=X` always includes that IPO. Public: no personal data.
+ */
+export async function GET(request?: Request) {
+  const today = todayIst();
+  const gateway = new AllotmentGatewayService();
+  try {
+    const cutoff = new Date(Date.now() - RECENT_DAYS * 24 * 3600 * 1000).toISOString().slice(0, 10);
+    const requested = (request ? new URL(request.url).searchParams.get('symbol') : null)?.trim().toUpperCase() || null;
+    const all = await IpoRepository.listAll();
+    const ipos: AllotmentIpoOption[] = all
+      .filter(
+        (i) =>
+          i.symbol === requested || ((i.closeDate ?? i.allotmentDate ?? '') >= cutoff && (i.closeDate ?? '9999') <= today)
+      )
+      .map((i) => {
+        const slug = effectiveRegistrarSlug(i.registrarSlug, i.registrar);
+        return {
+          symbol: i.symbol,
+          companyName: i.companyName,
+          series: i.series,
+          closeDate: i.closeDate,
+          allotmentDate: i.allotmentDate,
+          listingDate: i.listingDate,
+          registrar: getRegistrar(slug).name,
+          registrarSlug: slug,
+          fallbackUrl: fallbackAllotmentUrl(slug),
+          inWindow: isInAllotmentWindow(i, today),
+          published: isAllotmentPublished(i, today),
+          automaticChecks: gateway.canQuery(slug),
+        };
+      })
+      .sort((a, b) => Number(b.inWindow) - Number(a.inWindow) || (b.allotmentDate ?? b.closeDate ?? '').localeCompare(a.allotmentDate ?? a.closeDate ?? ''));
+    return NextResponse.json(
+      { success: true, data: { ipos, today, automaticChecksEnabled: gateway.canQuery('kfintech') } },
+      { headers: { 'Cache-Control': 'public, max-age=300' } }
+    );
+  } catch (err) {
+    if (err instanceof DatabaseUnavailableError) {
+      return NextResponse.json({ success: true, data: { ipos: [], today, automaticChecksEnabled: false, note: 'IPO directory unavailable.' } });
+    }
+    requestLogger(request ?? { headers: new Headers() }, '/api/allotment/check GET').error('Request failed', { err });
+    return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
+  }
+}
+
+const PanSchema = z.string().trim().toUpperCase().regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, 'PAN must look like ABCDE1234F');
+const Body = z.union([
+  z.object({ applicationId: z.string().trim().min(1).max(80).regex(/^[A-Za-z0-9_-]+$/) }),
+  z.object({ symbol: z.string().trim().min(1).max(32).regex(/^[A-Za-z0-9&._-]+$/), pan: PanSchema }),
+]);
+
+/**
+ * POST /api/allotment/check (signed-in users)
+ *  { applicationId } -> verify one of the user's recorded applications (persisted once, notified once)
+ *  { symbol, pan }   -> check the user's own PAN or a saved family PAN (not persisted; audit M1)
+ * Returns 200 for all four statuses, including MANUAL_VERIFICATION_REQUIRED with the registrar link.
  */
 export async function POST(request: Request) {
+  const user = await getAuthenticatedUser(request);
+  if (!user) return unauthorizedResponse();
+
+  const limit = await checkRateLimitDistributed(`allotment:${user.id}`, 'allotment');
+  if (!limit.allowed) {
+    const res = NextResponse.json({ success: false, error: `Too many checks. Try again in ${limit.resetSeconds}s.` }, { status: 429 });
+    applyRateLimitHeaders(res.headers, limit);
+    return res;
+  }
+
+  const parsed = Body.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json({ success: false, error: parsed.error.issues[0]?.message || 'Invalid request.' }, { status: 400 });
+  }
+  const body = parsed.data;
+  const gateway = new AllotmentGatewayService();
+
   try {
-    // 0. Signed-in users only, and only for PANs on their own account
-    //    (docs/security/AUDIT_2026-11-27.md, M1): no looking up other people's allotments.
-    const user = await getAuthenticatedUser(request);
-    if (!user) return unauthorizedResponse();
-
-    // 1. Guard against payload abuse
-    const contentLength = request.headers.get('content-length');
-    if (contentLength && parseInt(contentLength, 10) > MAX_PAYLOAD_BYTES) {
-      return NextResponse.json(
-        { success: false, error: 'Request payload too large (max 8KB).' },
-        { status: 413 }
-      );
+    if ('applicationId' in body) {
+      const app = (await listUserApplications(user.id)).find((a) => a.id === body.applicationId);
+      if (!app) return NextResponse.json({ success: false, error: 'Application not found.' }, { status: 404 });
+      const result = await gateway.verifyApplication(app.id, { userId: user.id });
+      if (result.transitioned && (result.status === 'ALLOTTED' || result.status === 'NOT_ALLOTTED')) {
+        await notifyAllotmentOutcome({
+          applicationId: app.id,
+          userId: user.id,
+          outcome: result.status,
+          symbol: app.ipoSymbol,
+          companyName: app.companyName,
+          holderName: app.holderName,
+          panMasked: app.panNumber,
+          sharesAllotted: result.sharesAllotted,
+          refundAmount: result.refundAmount ?? 0,
+        }).catch(() => undefined);
+      }
+      return NextResponse.json({ success: true, data: result });
     }
 
-    const clientIp = getClientIp(request);
-    let body: any;
-
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json(
-        { success: false, error: 'Malformed JSON payload.' },
-        { status: 400 }
-      );
-    }
-
-    const {
-      symbol,
-      ipoId,
-      pan,
-      applicationNo,
-      dpClientId,
-      price,
-      lotSize,
-    } = body || {};
-
-    const targetSymbol = symbol || ipoId;
-    if (!targetSymbol || typeof targetSymbol !== 'string') {
-      return NextResponse.json(
-        { success: false, error: 'IPO Symbol or ID is required.' },
-        { status: 400 }
-      );
-    }
-
-    if (!pan || typeof pan !== 'string') {
-      return NextResponse.json(
-        { success: false, error: 'PAN number is required for official allotment inquiry.' },
-        { status: 400 }
-      );
-    }
-
-    const normalizedPan = pan.trim().toUpperCase();
-    if (!isRawPan(normalizedPan)) {
-      return NextResponse.json(
-        { success: false, error: 'Invalid PAN format. PAN must be 10 characters (e.g. ABCDE1234F).' },
-        { status: 400 }
-      );
-    }
+    // Ad-hoc check: only the caller's own PAN or a family PAN saved to their account (audit M1).
+    const pan = body.pan;
+    if (!isRawPan(pan)) return NextResponse.json({ success: false, error: 'PAN must look like ABCDE1234F.' }, { status: 400 });
     const ownsPan =
-      (await getPrimaryPanHash(user.id)) === hashPanForLookup(normalizedPan) ||
-      (await DbRepositoryService.userOwnsFamilyPan(user.id, normalizedPan));
+      (await getPrimaryPanHash(user.id)) === hashPanForLookup(pan) || (await DbRepositoryService.userOwnsFamilyPan(user.id, pan));
     if (!ownsPan) {
       return NextResponse.json(
         {
           success: false,
-          error: 'You can only check allotment for your own PAN or a family PAN saved in the Family PAN Manager.',
+          error: 'You can only check allotment for your own PAN or a family PAN saved in Family PANs.',
         },
         { status: 403 }
       );
     }
-
-    // Call secure allotment service (PAN is validated and scoped strictly in-memory)
-    const result = await AllotmentService.checkAllotment({
-      symbol: targetSymbol,
-      pan: normalizedPan,
-      clientIp,
-      userId: user.id,
-      applicationNo,
-      dpClientId,
-      price: price ? Number(price) : undefined,
-      lotSize: lotSize ? Number(lotSize) : undefined,
-    });
-
-    if (!result.success) {
+    const result = await gateway.checkPan(body.symbol.toUpperCase(), pan);
+    return NextResponse.json({ success: true, data: result });
+  } catch (err) {
+    if (err instanceof AllotmentNotFoundError) {
+      return NextResponse.json({ success: false, error: err.message }, { status: 404 });
+    }
+    if (err instanceof DatabaseUnavailableError) {
       return NextResponse.json(
-        {
-          success: false,
-          error: result.error,
-        },
-        { status: result.status }
+        { success: false, error: 'Allotment checks are temporarily unavailable. Use the registrar link instead.' },
+        { status: 503 }
       );
     }
-
-    // Return strictly normalized result containing masked PAN only
-    return NextResponse.json(
-      {
-        success: true,
-        data: result.data,
-        message: result.data?.explanation,
-      },
-      { status: 200 }
-    );
-  } catch (err: any) {
-    // Note: Do NOT log request parameters or PAN to protect user privacy
-    console.error('[Allotment Check API] Internal execution error:', err?.message || 'Unknown error');
-    return NextResponse.json(
-      {
-        success: false,
-        error: 'An internal error occurred while processing the allotment inquiry. Please try again.',
-      },
-      { status: 500 }
-    );
+    requestLogger(request, '/api/allotment/check POST').error('Request failed', { err });
+    return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }

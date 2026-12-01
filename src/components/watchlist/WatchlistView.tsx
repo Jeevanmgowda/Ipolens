@@ -139,7 +139,7 @@ export const WatchlistView: React.FC = () => {
             Institutional IPO & Stock Watchlist
           </h3>
           <p className="text-xs text-slate-400 mt-1">
-            Personal tracked issues with price alerts and grey market momentum triggers.
+            Tracked IPOs &amp; stocks with alert triggers.
           </p>
         </div>
 

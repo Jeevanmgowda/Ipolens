@@ -26,6 +26,7 @@ import { CandleData } from '@/types/ipo';
 import { TradingViewChart } from './radar/TradingViewChart';
 import { AiStockPrediction } from '@/types/ai-prediction';
 import { AiStockPredictionPanel } from './charts/AiStockPredictionPanel';
+import { requestAiPrediction } from '@/lib/client/aiPrediction';
 import { cachedJson, radarCandlesUrl, TTL } from '@/lib/client/marketPrefetch';
 
 interface NseLiveChartProps {
@@ -73,6 +74,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
   const [showAiPrediction, setShowAiPrediction] = useState<boolean>(true);
   const [aiPrediction, setAiPrediction] = useState<AiStockPrediction | null>(null);
   const [aiLoading, setAiLoading] = useState<boolean>(false);
+  const [aiError, setAiError] = useState<string | null>(null);
   const [showOverlayLines, setShowOverlayLines] = useState<boolean>(true);
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -97,22 +99,16 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
     if (currentCandles.length === 0 && !force) return;
     setAiLoading(true);
     try {
-      const latestPrice = currentCandles.length > 0 ? currentCandles[currentCandles.length - 1].close : initialPrice || 100;
-      const res = await fetch('/api/market/ai-prediction', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          symbol: displaySymbol,
-          companyName: companyName || displaySymbol,
-          timeframe: selectedTf,
-          currentPrice: latestPrice,
-          candles: currentCandles,
-        }),
+      const { prediction, error } = await requestAiPrediction({
+        symbol: displaySymbol,
+        companyName: companyName || displaySymbol,
+        timeframe: selectedTf,
+        currentPrice: currentCandles.length > 0 ? currentCandles[currentCandles.length - 1].close : null,
+        candles: currentCandles,
       });
-      const json = await res.json();
-      if (json.success && json.data) {
-        setAiPrediction(json.data);
-      }
+      // Automatic runs after loading candles stay quiet; a click shows why it failed.
+      setAiError(force ? error : null);
+      if (prediction) setAiPrediction(prediction);
     } catch (err) {
       console.error('Error fetching AI prediction in NseLiveChart:', err);
     } finally {
@@ -793,6 +789,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
       {/* AI Stock Trading & Prediction Model Panel */}
       {showAiPrediction && (
         <AiStockPredictionPanel
+          error={aiError}
           prediction={aiPrediction}
           loading={aiLoading}
           onRefresh={() => fetchAiPrediction(candles, true)}

@@ -81,11 +81,21 @@ export async function generateJson<T extends z.ZodTypeAny>(opts: {
   prompt: string;
   model?: string;
   temperature?: number;
+  /** Per-call timeout (default 90 s). Interactive features should pass a short one. */
+  timeoutMs?: number;
+  /** Attempts per model on transient errors (default 3). */
+  attemptsPerModel?: number;
+  /** How many models of the fallback chain to try (default all). */
+  maxModels?: number;
+  /** Told which model actually answered (after any fallback). */
+  onModelUsed?: (model: string) => void;
 }): Promise<z.infer<T>> {
   let lastErr: unknown;
   let allQuota = true;
-  for (const model of modelChain(opts.model || env().GEMINI_ANALYSIS_MODEL)) {
-    for (let attempt = 0; attempt < 3; attempt++) {
+  const attempts = Math.max(1, opts.attemptsPerModel ?? 3);
+  const chain = modelChain(opts.model || env().GEMINI_ANALYSIS_MODEL).slice(0, Math.max(1, opts.maxModels ?? Infinity));
+  for (const model of chain) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
       try {
         const res = await ai().models.generateContent({
           model,
@@ -96,17 +106,19 @@ export async function generateJson<T extends z.ZodTypeAny>(opts: {
             responseMimeType: 'application/json',
             responseJsonSchema: z.toJSONSchema(opts.schema, { target: 'draft-7' }),
             // A stuck call must not hang the analysis: give up and retry / try the next model.
-            abortSignal: AbortSignal.timeout(Number(process.env.GEMINI_TIMEOUT_MS) || 90_000),
+            abortSignal: AbortSignal.timeout(opts.timeoutMs ?? (Number(process.env.GEMINI_TIMEOUT_MS) || 90_000)),
           },
         });
         const text = res.text;
         if (!text) throw new Error('Gemini returned an empty response.');
-        return opts.schema.parse(JSON.parse(text));
+        const parsed = opts.schema.parse(JSON.parse(text));
+        opts.onModelUsed?.(model);
+        return parsed;
       } catch (err) {
         lastErr = err;
         if (isQuotaError(err)) break; // next model
         allQuota = false;
-        if (isOverloaded(err) && attempt < 2) {
+        if (isOverloaded(err) && attempt < attempts - 1) {
           await sleep(2000 * 3 ** attempt);
           continue;
         }

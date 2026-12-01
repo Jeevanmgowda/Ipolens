@@ -54,6 +54,8 @@ export interface DrhpAnalysisResult {
   overview: Overview;
   narrative: Narrative;
   disclaimer: string;
+  /** How long each stage took (ms), for tuning. */
+  timings?: Record<string, number>;
 }
 
 async function extract<T extends import('zod').ZodTypeAny>(
@@ -61,7 +63,8 @@ async function extract<T extends import('zod').ZodTypeAny>(
   schemaDef: T,
   task: string,
   queries: string[],
-  sections: DrhpSection[]
+  sections: DrhpSection[],
+  onModelUsed?: (model: string) => void
 ) {
   const chunks = await retrieveMany(documentId, queries, { sections, maxChunks: 14 });
   if (!chunks.length) {
@@ -71,6 +74,7 @@ async function extract<T extends import('zod').ZodTypeAny>(
   }
   return generateJson({
     schema: schemaDef,
+    onModelUsed,
     system: EXTRACTION_SYSTEM,
     prompt: `${task}\n\nEXCERPTS:\n\n${wrapUntrusted('untrusted_document', formatContext(chunks), MAX_PROMPT_DOCUMENT_CHARS)}`,
   });
@@ -83,13 +87,17 @@ export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisR
   const ipo = doc.symbol ? await IpoRepository.getBySymbol(doc.symbol) : null;
   const model = env().GEMINI_ANALYSIS_MODEL;
 
+  const modelsUsed = new Set<string>();
+  const used = (m: string) => modelsUsed.add(m);
+  const tExtract = Date.now();
   const [offer, financials, valuation, overview] = await Promise.all([
     extract(
       documentId,
       OfferStructureSchema,
       'Extract the offer structure: fresh issue and offer-for-sale sizes, the selling shareholders (marking promoters), and the objects of the issue with amounts.',
       ['offer for sale fresh issue aggregating crore', 'selling shareholders promoter selling shareholder', 'objects of the offer net proceeds utilisation'],
-      ['cover', 'the_offer', 'capital_structure', 'objects_of_offer']
+      ['cover', 'the_offer', 'capital_structure', 'objects_of_offer'],
+      used
     ),
     extract(
       documentId,
@@ -101,14 +109,16 @@ export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisR
         'total borrowings net worth return on net worth',
         'key performance indicators EBITDA margin',
       ],
-      ['cover', 'financial_statements', 'mdna', 'basis_for_offer_price']
+      ['cover', 'financial_statements', 'mdna', 'basis_for_offer_price'],
+      used
     ),
     extract(
       documentId,
       ValuationSchema,
       'From the "Basis for Offer Price" chapter extract: basic EPS for the latest financial year, the P/E at the upper end of the price band if stated, and the comparison with listed industry peers (name, P/E, RoNW, revenue).',
       ['basis for offer price price earnings ratio P/E', 'comparison with listed industry peers', 'basic and diluted earnings per share EPS'],
-      ['basis_for_offer_price']
+      ['basis_for_offer_price'],
+      used
     ),
     extract(
       documentId,
@@ -120,10 +130,12 @@ export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisR
         'outstanding litigation material criminal proceedings tax',
         'our strengths strategies growth opportunity industry',
       ],
-      ['risk_factors', 'our_business', 'industry_overview', 'litigation', 'cover']
+      ['risk_factors', 'our_business', 'industry_overview', 'litigation', 'cover'],
+      used
     ),
   ]);
 
+  const extractMs = Date.now() - tExtract;
   const priceHigh = ipo?.priceHigh ?? null;
   const scorecard = buildScorecard([
     scoreOffer(offer, ipo ? { freshIssueCr: ipo.freshIssueCr, ofsCr: ipo.ofsCr } : undefined),
@@ -132,9 +144,12 @@ export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisR
     scoreOverview(overview),
   ]);
 
+  const tNarrative = Date.now();
+  // The summary only rephrases computed facts: the fast model is enough.
   const narrative = await generateJson({
     schema: NarrativeSchema,
-    model,
+    model: env().GEMINI_FAST_MODEL,
+    onModelUsed: used,
     system:
       'You are a careful Indian equity research writer. Explain an IPO checklist result to a retail investor in plain English. ' +
       'Use only the facts provided. Do not change the score or give personalised advice.',
@@ -156,7 +171,8 @@ export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisR
     symbol: doc.symbol,
     companyName: doc.companyName || ipo?.companyName || null,
     generatedAt: new Date().toISOString(),
-    model,
+    // The model(s) that actually answered, after any quota/overload fallback.
+    model: modelsUsed.size ? [...modelsUsed].join(' + ') : model,
     scorecard,
     offer,
     financials,
@@ -164,12 +180,13 @@ export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisR
     overview,
     narrative,
     disclaimer: DISCLAIMER,
+    timings: { extractMs, narrativeMs: Date.now() - tNarrative },
   };
   return result;
 }
 
 /** Runs and persists an analysis (RUNNING -> READY/FAILED). */
-export async function runAndStoreAnalysis(documentId: string): Promise<number> {
+export async function runAndStoreAnalysis(documentId: string, opts: { timings?: Record<string, number> } = {}): Promise<number> {
   const db = getDb();
   const [row] = await db
     .insert(schema.drhpAnalysesTable)
@@ -177,6 +194,7 @@ export async function runAndStoreAnalysis(documentId: string): Promise<number> {
     .returning({ id: schema.drhpAnalysesTable.id });
   try {
     const result = await analyzeDocument(documentId);
+    if (opts.timings) result.timings = { ...opts.timings, ...(result.timings ?? {}) };
     await db
       .update(schema.drhpAnalysesTable)
       .set({ status: 'READY', result, updatedAt: new Date() })

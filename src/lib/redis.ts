@@ -5,6 +5,12 @@ import { EventEmitter } from 'events';
 class InMemoryRedisEmitter extends EventEmitter {
   private store = new Map<string, { value: string; expiry?: number }>();
 
+  /** Clears every key (tests). */
+  flushall(): 'OK' {
+    this.store.clear();
+    return 'OK';
+  }
+
   async get(key: string): Promise<string | null> {
     const item = this.store.get(key);
     if (!item) return null;
@@ -15,15 +21,40 @@ class InMemoryRedisEmitter extends EventEmitter {
     return item.value;
   }
 
-  async set(key: string, value: string, mode?: string, duration?: number): Promise<string> {
+  /** Supports the ioredis forms used in the app: set(k, v), set(k, v, 'EX'|'PX', n) and an optional trailing 'NX'. */
+  async set(key: string, value: string, ...args: Array<string | number>): Promise<'OK' | null> {
     let expiry: number | undefined = undefined;
-    if (mode === 'EX' && typeof duration === 'number') {
-      expiry = Date.now() + duration * 1000;
-    } else if (mode === 'PX' && typeof duration === 'number') {
-      expiry = Date.now() + duration;
+    for (let i = 0; i < args.length; i++) {
+      const flag = String(args[i]).toUpperCase();
+      const n = Number(args[i + 1]);
+      if (flag === 'EX' && Number.isFinite(n)) expiry = Date.now() + n * 1000;
+      if (flag === 'PX' && Number.isFinite(n)) expiry = Date.now() + n;
     }
+    const nx = args.some((a) => String(a).toUpperCase() === 'NX');
+    if (nx && (await this.get(key)) !== null) return null;
     this.store.set(key, { value, expiry });
     return 'OK';
+  }
+
+  async del(...keys: string[]): Promise<number> {
+    let n = 0;
+    for (const k of keys) if (this.store.delete(k)) n++;
+    return n;
+  }
+
+  async incr(key: string): Promise<number> {
+    const current = await this.get(key);
+    const next = (Number(current) || 0) + 1;
+    const expiry = this.store.get(key)?.expiry;
+    this.store.set(key, { value: String(next), expiry });
+    return next;
+  }
+
+  async expire(key: string, seconds: number): Promise<number> {
+    const item = this.store.get(key);
+    if (!item) return 0;
+    item.expiry = Date.now() + seconds * 1000;
+    return 1;
   }
 
   async publish(channel: string, message: string): Promise<number> {
@@ -51,7 +82,7 @@ class InMemoryRedisEmitter extends EventEmitter {
 }
 
 // Global in-memory singleton fallback
-const globalMemoryFallback = new InMemoryRedisEmitter();
+export const globalMemoryFallback = new InMemoryRedisEmitter();
 // One 'message' listener per open SSE stream (capped at 500 in the stream route).
 globalMemoryFallback.setMaxListeners(0);
 

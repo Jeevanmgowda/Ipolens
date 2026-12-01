@@ -34,7 +34,8 @@ export default defineConfig({
     // Route tests cold-import large module graphs (Next, Drizzle, Gemini) while other files run in
     // parallel; 15 s made the first such test in a file flaky on slower machines.
     testTimeout: 60000,
-    hookTimeout: 15000,
+    // beforeEach builds a fresh PGlite database per test; under parallel load that exceeds 15 s.
+    hookTimeout: 60000,
     // Only run tests in the main tests/ directory
     include: ['tests/*.test.ts'],
     // Exclude worktree test directories

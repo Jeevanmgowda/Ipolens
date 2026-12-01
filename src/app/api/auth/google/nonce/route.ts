@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
-import { GOOGLE_NONCE_COOKIE } from '@/lib/security/googleNonce';
+import { GOOGLE_NONCE_COOKIE, getGoogleNonceCookieName } from '@/lib/security/googleNonce';
 import { getGoogleClientId } from '@/lib/security/googleIdToken';
 
 export const dynamic = 'force-dynamic';
@@ -11,19 +11,22 @@ export const dynamic = 'force-dynamic';
  * accepts the token only if the nonce matches this HttpOnly cookie
  * (docs/security/AUDIT_2026-11-27.md, C1: a captured ID token cannot be replayed).
  */
-export async function GET() {
+export async function GET(request?: Request) {
   const clientId = getGoogleClientId().trim();
   const configured = Boolean(
     clientId && !clientId.includes('your_') && clientId.includes('.apps.googleusercontent.com')
   );
+  const slot = request ? new URL(request.url).searchParams.get('slot') : null;
+  const cookieName = getGoogleNonceCookieName(slot);
   const nonce = crypto.randomBytes(24).toString('base64url');
   const response = NextResponse.json({
     success: true,
     nonce,
+    nonceSlot: cookieName !== GOOGLE_NONCE_COOKIE ? slot : null,
     configured,
     clientId: configured ? clientId : null,
   });
-  response.cookies.set(GOOGLE_NONCE_COOKIE, nonce, {
+  response.cookies.set(cookieName, nonce, {
     path: '/api/auth/google',
     httpOnly: true,
     sameSite: 'lax',

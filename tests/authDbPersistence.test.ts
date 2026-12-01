@@ -398,4 +398,79 @@ describe('Auth DB persistence and Google OIDC verification', () => {
     expect(dbRows2).toHaveLength(1);
     expect(dbRows2[0].avatarUrl).toBe('https://lh3.googleusercontent.com/a/avatar-v2');
   });
+
+  it('keeps slot-scoped nonce cookies isolated when overlapping nonce requests resolve out of order', async () => {
+    const clientId = '999999999-dbtest.apps.googleusercontent.com';
+    process.env.GOOGLE_CLIENT_ID = clientId;
+
+    const kid = `test-slot-kid-${Date.now()}`;
+    const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const publicJwk = {
+      ...(publicKey.export({ format: 'jwk' }) as Record<string, unknown>),
+      kid,
+      alg: 'RS256',
+      use: 'sig',
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ keys: [publicJwk] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+    );
+
+    const reqOlder = new Request('http://localhost:3000/api/auth/google/nonce?slot=olderSlot01');
+    const reqNewer = new Request('http://localhost:3000/api/auth/google/nonce?slot=newerSlot02');
+
+    // Simulate newer request settling first, then older request settling afterward
+    const resNewer = await googleNonceGet(reqNewer);
+    const jsonNewer = await resNewer.json();
+    const cookieNewer = extractCookieHeader(resNewer);
+
+    const resOlder = await googleNonceGet(reqOlder);
+    const cookieOlder = extractCookieHeader(resOlder);
+
+    expect(cookieNewer).toContain('ipolens_g_nonce_newerSlot02=');
+    expect(cookieOlder).toContain('ipolens_g_nonce_olderSlot01=');
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const idToken = signRs256Jwt(
+      {
+        iss: 'https://accounts.google.com',
+        aud: clientId,
+        sub: 'google-uid-slot-2',
+        email: 'slot.investor@gmail.com',
+        email_verified: true,
+        name: 'Slot Investor',
+        nonce: jsonNewer.nonce,
+        iat: nowSec,
+        exp: nowSec + 3600,
+      },
+      privateKey,
+      kid
+    );
+
+    // Combined cookie jar still preserves newerSlot02 even after olderSlot01 arrived last
+    const combinedCookies = `${cookieNewer}; ${cookieOlder}`;
+    const verifyRes = await googlePost(
+      new NextRequest('http://localhost:3000/api/auth/google', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: combinedCookies,
+          'x-forwarded-for': '203.0.113.45',
+        },
+        body: JSON.stringify({
+          credential: idToken,
+          nonceSlot: jsonNewer.nonceSlot,
+        }),
+      })
+    );
+    expect(verifyRes.status).toBe(200);
+    const clearedSetCookie = (verifyRes.headers.getSetCookie?.() ?? []).join('; ');
+    expect(clearedSetCookie).toContain('ipolens_g_nonce_newerSlot02=;');
+  });
 });
