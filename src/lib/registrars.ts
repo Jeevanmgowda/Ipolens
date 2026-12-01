@@ -13,6 +13,8 @@ export type RegistrarSlug =
   | 'skyline'
   | 'purva'
   | 'integrated'
+  | 'mas'
+  | 'mudra'
   | 'other';
 
 export interface RegistrarInfo {
@@ -84,6 +86,22 @@ export const REGISTRARS: Record<RegistrarSlug, RegistrarInfo> = {
     mirrors: [],
     match: ['integrated registry', 'integratedindia', 'integratedregistry'],
   },
+  mas: {
+    slug: 'mas',
+    name: 'MAS Services',
+    // Portal confirmed on masserv.com (2026-12-01); PAN search is at /asearch.asp.
+    portalUrl: 'https://www.masserv.com/opt.asp',
+    mirrors: [],
+    match: ['mas services', 'masserv'],
+  },
+  mudra: {
+    slug: 'mudra',
+    name: 'Mudra RTA Ventures',
+    // Portal confirmed on mudrarta.com (2026-12-01).
+    portalUrl: 'https://www.mudrarta.com/ipo.php',
+    mirrors: [],
+    match: ['mudra rta', 'mudrarta'],
+  },
   other: {
     slug: 'other',
     name: 'Registrar (BSE allotment status)',
@@ -110,4 +128,13 @@ export function getRegistrar(slug: string | null | undefined): RegistrarInfo {
 /** The one-click deep link shown when automated checking is not possible. */
 export function fallbackAllotmentUrl(slug: string | null | undefined): string {
   return getRegistrar(slug).portalUrl;
+}
+
+/**
+ * The slug to use for an IPO row: the stored slug, re-resolved from the registrar name when it
+ * was stored as 'other' or left empty (rows ingested before a registrar joined this catalogue).
+ */
+export function effectiveRegistrarSlug(storedSlug: string | null | undefined, registrarName?: string | null): RegistrarSlug {
+  if (storedSlug && storedSlug !== 'other' && storedSlug in REGISTRARS) return storedSlug as RegistrarSlug;
+  return resolveRegistrarSlug(registrarName);
 }

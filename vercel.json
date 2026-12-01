@@ -7,6 +7,14 @@
     {
       "path": "/api/scraper/sync",
       "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/cron/allotment",
+      "schedule": "*/30 2-18 * * *"
+    },
+    {
+      "path": "/api/cron/allotment-prep",
+      "schedule": "30 1 * * *"
     }
   ]
 }

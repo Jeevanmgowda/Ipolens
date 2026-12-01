@@ -43,6 +43,7 @@ const MATRIX: Record<string, Access> = {
   'POST /api/analysis/ml-prediction': 'public',
   'GET /api/allotment/check': 'public', // list of supported IPOs
   'GET /api/allotment/scan': 'public', // registrar directory
+  'GET /api/push/subscribe': 'public', // VAPID public key + whether push is configured
   'POST /api/allotment/scan': 'public', // pure text classifier over pasted text, nothing stored
   'GET /api/scraper/sync': 'public', // feed freshness status only
 
@@ -63,6 +64,11 @@ const MATRIX: Record<string, Access> = {
   'PATCH /api/applications': 'user',
   'DELETE /api/applications': 'user',
   'POST /api/allotment/check': 'user',
+  'POST /api/allotment/check-family': 'user',
+  'POST /api/push/subscribe': 'user',
+  'DELETE /api/push/subscribe': 'user',
+  'GET /api/user/notification-settings': 'user',
+  'PUT /api/user/notification-settings': 'user',
   'POST /api/market/ai-prediction': 'user',
   'POST /api/market/analyze-drhp': 'user',
   'POST /api/market/drhp-rag': 'user',
@@ -81,6 +87,9 @@ const MATRIX: Record<string, Access> = {
 
   // Administrative
   'POST /api/scraper/sync': 'admin-or-cron',
+  'GET /api/cron/allotment': 'admin-or-cron',
+  'GET /api/cron/allotment-prep': 'admin-or-cron',
+  'GET /api/admin/registrar-health': 'admin-or-cron',
   'GET /api/auth/upstox': 'admin-in-production',
   'GET /api/auth/upstox/status': 'admin-in-production',
   'GET /api/auth/callback/upstox': 'admin-in-production',
