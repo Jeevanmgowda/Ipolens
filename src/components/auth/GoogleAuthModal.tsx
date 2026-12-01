@@ -90,10 +90,16 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
   const [nonceState, setNonceState] = useState<{
     status: 'loading' | 'ready' | 'unconfigured' | 'error';
     nonce: string | null;
+    nonceSlot: string | null;
     clientId: string | null;
     error: string | null;
-  }>({ status: 'loading', nonce: null, clientId: null, error: null });
+  }>({ status: 'loading', nonce: null, nonceSlot: null, clientId: null, error: null });
   const [retryTick, setRetryTick] = useState(0);
+  const nonceSlotRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    nonceSlotRef.current = nonceState.nonceSlot;
+  }, [nonceState.nonceSlot]);
 
   const [isGsiLoaded, setIsGsiLoaded] = useState<boolean>(
     () => typeof window !== 'undefined' && Boolean(window.google?.accounts?.id)
@@ -166,11 +172,20 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
 
   // Issue a fresh one-time HttpOnly nonce whenever the modal opens or user retries
   useEffect(() => {
-    let cancelled = false;
-    fetch('/api/auth/google/nonce', { cache: 'no-store', credentials: 'same-origin' })
+    const controller = new AbortController();
+    const slot =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().replace(/-/g, '').slice(0, 16)
+        : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+
+    fetch(`/api/auth/google/nonce?slot=${encodeURIComponent(slot)}`, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      signal: controller.signal,
+    })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((json) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         const clientId =
           (typeof json?.clientId === 'string' && json.clientId) ||
           process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
@@ -182,32 +197,41 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
             clientId.includes('.apps.googleusercontent.com')
         );
         if (!isConfigured) {
-          setNonceState({ status: 'unconfigured', nonce: null, clientId: null, error: null });
+          setNonceState({ status: 'unconfigured', nonce: null, nonceSlot: null, clientId: null, error: null });
           return;
         }
         if (!json?.nonce) {
           setNonceState({
             status: 'error',
             nonce: null,
+            nonceSlot: null,
             clientId: null,
             error: 'Server did not issue a Google sign-in nonce. Please retry.',
           });
           return;
         }
-        setNonceState({ status: 'ready', nonce: json.nonce, clientId, error: null });
+        setNonceState({
+          status: 'ready',
+          nonce: json.nonce,
+          nonceSlot: typeof json?.nonceSlot === 'string' ? json.nonceSlot : slot,
+          clientId,
+          error: null,
+        });
       })
-      .catch(() => {
-        if (!cancelled) {
-          setNonceState({
-            status: 'error',
-            nonce: null,
-            clientId: null,
-            error: 'Could not initialize Google sign-in session. Please try again.',
-          });
+      .catch((err) => {
+        if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+          return;
         }
+        setNonceState({
+          status: 'error',
+          nonce: null,
+          nonceSlot: null,
+          clientId: null,
+          error: 'Could not initialize Google sign-in session. Please try again.',
+        });
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [retryTick]);
 
@@ -292,6 +316,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
               credential: response.credential,
               investorCategory: investorCategoryRef.current,
               primaryPan: cleanPan || undefined,
+              nonceSlot: nonceSlotRef.current ?? undefined,
             });
           } finally {
             if (isMountedRef.current) {
@@ -333,7 +358,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
     setPanError(null);
     setNonceConsumed(false);
     onRetry?.();
-    setNonceState({ status: 'loading', nonce: null, clientId: null, error: null });
+    setNonceState({ status: 'loading', nonce: null, nonceSlot: null, clientId: null, error: null });
     setRetryTick((tick) => tick + 1);
   };
 

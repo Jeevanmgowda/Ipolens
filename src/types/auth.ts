@@ -44,5 +44,6 @@ export interface GoogleAuthPayload {
   investorCategory?: InvestorCategory;
   primaryPan?: string;
   credential?: string;
+  nonceSlot?: string;
 }
 
