@@ -5,6 +5,7 @@ import { BROWSER_UA } from '@/lib/ingestion/http';
 import { AiQuotaError, BadRequestError } from './config';
 import { chunkPages, extractPdfPages, tagSections, type DrhpSection } from './document-parsing';
 import { embedTexts } from './gemini';
+import { extractLargestPdf, isZip } from './zip';
 
 /**
  * DRHP/RHP document lifecycle: accept a PDF (upload or allow-listed URL), store page text,
@@ -52,8 +53,14 @@ export async function downloadOfferDocument(rawUrl: string, depth = 0): Promise<
     return downloadOfferDocument(new URL(match[1], finalUrl).toString(), depth + 1);
   }
 
-  const buf = new Uint8Array(await res.arrayBuffer());
+  let buf: Uint8Array = new Uint8Array(await res.arrayBuffer());
   if (buf.byteLength > MAX_PDF_BYTES) throw new BadRequestError('Document is larger than 60 MB.');
+  // Exchanges often publish the RHP/DRHP as a .zip: take the PDF inside.
+  if (isZip(buf)) {
+    const pdf = extractLargestPdf(buf);
+    if (!pdf) throw new BadRequestError('The downloaded .zip has no readable PDF inside.');
+    buf = pdf;
+  }
   if (!(buf[0] === 0x25 && buf[1] === 0x50 && buf[2] === 0x44 && buf[3] === 0x46)) {
     throw new BadRequestError('The downloaded file is not a PDF.');
   }
@@ -139,11 +146,21 @@ export async function registerPdf(input: {
     })
     .returning();
 
-  const BATCH = 100;
-  for (let i = 0; i < pages.length; i += BATCH) {
-    await db.insert(schema.drhpPagesTable).values(
-      pages.slice(i, i + BATCH).map((text, j) => ({ documentId: id, pageNumber: i + j + 1, text: text.slice(0, 50000) }))
-    );
+  // Postgres text cannot hold NUL characters (common in PDFs extracted from .zip files), and
+  // lone surrogates break UTF-8: strip both.
+  const clean = (t: string) => t.replace(/\u0000/g, '').replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
+  try {
+    const BATCH = 100;
+    for (let i = 0; i < pages.length; i += BATCH) {
+      await db.insert(schema.drhpPagesTable).values(
+        pages.slice(i, i + BATCH).map((text, j) => ({ documentId: id, pageNumber: i + j + 1, text: clean(text).slice(0, 50000) }))
+      );
+    }
+  } catch (err) {
+    // Never leave a half-registered document behind: the next run would reuse it with no pages.
+    await db.delete(schema.drhpPagesTable).where(eq(schema.drhpPagesTable.documentId, id));
+    await db.delete(schema.drhpDocumentsTable).where(eq(schema.drhpDocumentsTable.id, id));
+    throw err;
   }
   return { document: doc, reused: false };
 }

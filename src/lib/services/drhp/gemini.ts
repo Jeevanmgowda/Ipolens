@@ -87,6 +87,8 @@ export async function generateJson<T extends z.ZodTypeAny>(opts: {
   attemptsPerModel?: number;
   /** How many models of the fallback chain to try (default all). */
   maxModels?: number;
+  /** Told which model actually answered (after any fallback). */
+  onModelUsed?: (model: string) => void;
 }): Promise<z.infer<T>> {
   let lastErr: unknown;
   let allQuota = true;
@@ -109,7 +111,9 @@ export async function generateJson<T extends z.ZodTypeAny>(opts: {
         });
         const text = res.text;
         if (!text) throw new Error('Gemini returned an empty response.');
-        return opts.schema.parse(JSON.parse(text));
+        const parsed = opts.schema.parse(JSON.parse(text));
+        opts.onModelUsed?.(model);
+        return parsed;
       } catch (err) {
         lastErr = err;
         if (isQuotaError(err)) break; // next model
