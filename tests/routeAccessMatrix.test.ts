@@ -39,6 +39,8 @@ const MATRIX: Record<string, Access> = {
   'GET /api/market/charts/[symbol]': 'public',
   'GET /api/market/stream': 'public', // capped per IP and in total (R14)
   'GET /api/health': 'public', // booleans only, no configuration values
+  'GET /api/healthz': 'public', // liveness
+  'GET /api/readyz': 'public', // readiness: states and latencies only
   'GET /api/market/drhp-rag': 'public', // read-only shared index sections
   'GET /api/analysis/ml-prediction': 'public', // local model maths, no paid API
   'POST /api/analysis/ml-prediction': 'public',

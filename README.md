@@ -52,20 +52,81 @@ Create a `.env.local` file by copying `.env.example`:
 cp .env.example .env.local
 ```
 
-Configured variables:
+Only the **Required** rows are needed to run the app; everything else turns a feature on. Values marked *secret* must never be committed or exposed to the browser (only `NEXT_PUBLIC_*` variables reach the client).
 
-| Variable | Description | Default |
+**Core**
+
+| Variable | Needed for | Default |
 | :--- | :--- | :--- |
-| `NODE_ENV` | Runtime environment (`development` / `production`) | `development` |
-| `USE_MOCK_MARKET_DATA` | Free-development mode toggle | `true` |
-| `UPSTOX_CLIENT_ID` | Upstox Developer API Key (Client ID) | (Optional) |
-| `UPSTOX_CLIENT_SECRET` | Upstox App Secret | (Optional) |
-| `UPSTOX_ANALYTICS_TOKEN` | 1-year read-only Analytics Token for live market data (recommended) | (Optional) |
-| `UPSTOX_ACCESS_TOKEN` | Daily OAuth2 access token (fallback; also stored in Redis/Postgres after login) | (Optional) |
-| `IPO_API_KEY` | External primary market API key | (Optional) |
-| `GMP_API_KEY` | Grey market premium aggregator key | (Optional) |
-| `REDIS_URL` | Redis URL for quotation caching | (Optional) |
-| `CLIENT_URL` | Frontend origin for CORS verification | `http://localhost:3000` |
+| `DATABASE_URL` (or `POSTGRES_URL`) | **Required.** Supabase Postgres connection string (*secret*). IPO data, accounts, allotment, DRHP. | none: database features report "unavailable" |
+| `PAN_ENCRYPTION_KEY` | **Required in production.** AES-GCM key for PANs and HMAC key for PAN hashes (*secret*). Falls back to `NEXTAUTH_SECRET`; with neither set, production refuses to encrypt and development uses a fixed dev-only key. | none |
+| `CRON_SECRET` | **Required in production.** Bearer secret for `/api/cron/*`, `/api/scraper/sync` and admin health (*secret*). | none: cron routes refuse requests |
+| `NEXT_PUBLIC_SITE_URL` | Canonical URL for metadata, sitemap and links. | `http://localhost:3000` |
+| `UPSTASH_REDIS_URL` / `REDIS_URL` | Shared rate limits, caches and allotment locks across instances (*secret*). | in-memory fallback (single instance only) |
+| `CORS_ALLOWED_ORIGINS` | Extra comma-separated origins allowed to call the API. | same origin and localhost |
+| `CLIENT_URL` | One more allowed origin (legacy). | none |
+| `TRUSTED_PROXY_HOPS` | Proxies in front of the app, used to read the client IP for rate limits. | `1` (Vercel) |
+| `LOG_LEVEL` | `debug`, `info`, `warn` or `error`. | `info` in production, `debug` otherwise |
+| `NODE_ENV` | Set by Next.js. | `development` |
+
+**Sign-in**
+
+| Variable | Needed for | Default |
+| :--- | :--- | :--- |
+| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Google sign-in button. | Google sign-in hidden |
+| `GOOGLE_CLIENT_ID` | Server-side Google token audience check (falls back to the public id). | public id |
+| `GOOGLE_CLIENT_SECRET` | Google OAuth (*secret*). | none |
+| `NEXTAUTH_SECRET` | Fallback key for PAN encryption when `PAN_ENCRYPTION_KEY` is unset (*secret*). Prefer a dedicated `PAN_ENCRYPTION_KEY`. | none |
+
+**AI (DRHP analyst, AI analysis)**
+
+| Variable | Needed for | Default |
+| :--- | :--- | :--- |
+| `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) | Gemini summaries, embeddings and Q&A (*secret*). | AI features off |
+| `GEMINI_ANALYSIS_MODEL` / `GEMINI_FAST_MODEL` | Models for analysis and quick tasks. | `gemini-flash-latest` |
+| `GEMINI_EMBED_MODEL` | Embedding model for DRHP search. | `gemini-embedding-001` |
+| `GEMINI_FALLBACK_MODELS` | Comma-separated models tried on quota errors. | `gemini-3.5-flash,gemini-flash-lite-latest` |
+| `GEMINI_TRADING_MODEL` | Model for the indicator review. | `gemini-flash-lite-latest` |
+| `GEMINI_TIMEOUT_MS` | Per-call timeout. | `90000` |
+| `DRHP_AUTO_DAILY_LIMIT` | Automatic DRHP analyses per IST day (max 200). | `5` |
+| `DRHP_ONDEMAND_DAILY_LIMIT` | User-started DRHP analyses per IST day (max 500). | `20` |
+| `DRHP_EMBED_PAUSE_MS` | Pause between embedding batches (quota politeness). | `4000` |
+
+**Allotment and alerts**
+
+| Variable | Needed for | Default |
+| :--- | :--- | :--- |
+| `REGISTRAR_DIRECT_QUERY` | `true` lets IPOLENS query Link Intime, KFintech and Bigshare directly. Leave `false` until real-response fixtures are captured. | `false` (registrar deep links) |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Browser push alerts (private key is *secret*). Generate with `npx web-push generate-vapid-keys`. | push off |
+| `VAPID_SUBJECT` | Contact for push services (`mailto:` or URL). | `mailto:alerts@ipolens.invalid` |
+| `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` | WhatsApp alerts (token is *secret*). | WhatsApp off |
+| `TWILIO_WHATSAPP_FROM` | Sending WhatsApp number. | none |
+| `TWILIO_TEMPLATE_ALLOTTED_SID`, `TWILIO_TEMPLATE_NOT_ALLOTTED_SID`, `TWILIO_TEMPLATE_ALLOTMENT_OUT_SID` | Approved templates for business-initiated messages. | free-form text (24-hour window only) |
+
+**Market data**
+
+| Variable | Needed for | Default |
+| :--- | :--- | :--- |
+| `USE_MOCK_MARKET_DATA` | Free development without broker keys. | `true` |
+| `UPSTOX_ANALYTICS_TOKEN` | 1-year read-only token for live quotes (recommended, *secret*). | none |
+| `UPSTOX_CLIENT_ID` / `UPSTOX_CLIENT_SECRET` / `UPSTOX_REDIRECT_URI` | Upstox OAuth (secret is *secret*). | none |
+| `UPSTOX_ACCESS_TOKEN` | Daily OAuth token (fallback; also stored after login, *secret*). | none |
+| `UPSTOX_API_KEY` / `UPSTOX_API_SECRET` | Alternative names for the Upstox app credentials. | none |
+| `UPSTOX_MOBILE`, `UPSTOX_PIN`, `UPSTOX_TOTP_KEY` / `UPSTOX_TOTP_SECRET` | Local-only automated Upstox login (*secret*; never set in production). | none |
+| `UPSTOX_PUPPETEER_NO_SANDBOX` | `true` only in containers that need Chromium without a sandbox. | `false` |
+| `ANGEL_ONE_API_KEY`, `ANGEL_ONE_CLIENT_CODE`, `ANGEL_ONE_JWT_TOKEN`, `ANGEL_ONE_REFRESH_TOKEN`, `ANGEL_ONE_FEED_TOKEN` | Angel One SmartAPI feed (tokens are *secret*). | none |
+| `LOGO_DEV_TOKEN` | Company logos from logo.dev. | initials badge |
+
+**Site and tooling**
+
+| Variable | Needed for | Default |
+| :--- | :--- | :--- |
+| `NEXT_PUBLIC_CONTACT_EMAIL` / `NEXT_PUBLIC_CONTACT_PHONE` | Contact details in the footer and on `/contact`. | hidden |
+| `IPOLENS_URL`, `IPOLENS_WARMUP`, `PORT` | `scripts/ingest.mjs` target, warm-up toggle and port. | `http://localhost:3000`, on, `3000` |
+| `LINK_CHECK_BASE_URL` | `npm run check:links` target. | `http://localhost:3000` |
+| `E2E_BASE_URL`, `E2E_BROWSER_CHANNEL` | Run Playwright against a running server with an installed browser (e.g. `msedge`). | starts `next start` on 3200 |
+
+Operations (health checks, logs, crons, incidents, backups): see [docs/operations.md](docs/operations.md).
 
 ---
 

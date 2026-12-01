@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requestLogger } from '@/lib/logger.util';
 import { isCronRequest } from '@/lib/security/cronAuth';
 import { runDailyAllotmentPrep } from '@/lib/services/allotment/engine/jobs';
 
@@ -14,7 +15,7 @@ export async function GET(request: Request) {
     const result = await runDailyAllotmentPrep();
     return NextResponse.json({ success: true, data: result });
   } catch (err) {
-    console.error('[Cron] daily allotment prep failed:', err);
+    requestLogger(request, 'daily allotment prep failed').error('Request failed', { err });
     return NextResponse.json({ success: false, error: 'Daily allotment prep failed.' }, { status: 500 });
   }
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requestLogger } from '@/lib/logger.util';
 import { isCronRequest } from '@/lib/security/cronAuth';
 import { runAllotmentCycle } from '@/lib/services/allotment/engine/jobs';
 
@@ -14,7 +15,7 @@ export async function GET(request: Request) {
     const result = await runAllotmentCycle();
     return NextResponse.json({ success: true, data: result });
   } catch (err) {
-    console.error('[Cron] allotment cycle failed:', err);
+    requestLogger(request, 'allotment cycle failed').error('Request failed', { err });
     return NextResponse.json({ success: false, error: 'Allotment cycle failed.' }, { status: 500 });
   }
 }

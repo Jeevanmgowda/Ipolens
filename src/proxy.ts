@@ -4,8 +4,25 @@ import { getClientIp, checkRateLimitDistributed, applyRateLimitHeaders, RateLimi
 import { checkBodySize } from '@/lib/security/bodyLimits';
 import { buildPageCsp, generateNonce } from '@/lib/security/csp';
 import { isAllowedOrigin, setCorsHeaders, handleCorsPreflight, getRequestHost } from '@/lib/security/cors';
+import { REQUEST_ID_HEADER, resolveRequestId } from '@/lib/logger.util';
 
 export async function proxy(request: NextRequest) {
+  // Every request gets an id (kept from a well-formed incoming header, e.g. a load balancer's), passed
+  // to handlers on the request and returned on the response, so logs and user reports can be matched.
+  const requestId = resolveRequestId(request.headers.get(REQUEST_ID_HEADER));
+  const response = await handle(request, requestId);
+  response.headers.set(REQUEST_ID_HEADER, requestId);
+  return response;
+}
+
+function forwardWithRequestId(request: NextRequest, requestId: string, extra?: Record<string, string>): Headers {
+  const headers = new Headers(request.headers);
+  headers.set(REQUEST_ID_HEADER, requestId);
+  for (const [k, v] of Object.entries(extra ?? {})) headers.set(k, v);
+  return headers;
+}
+
+async function handle(request: NextRequest, requestId: string): Promise<NextResponse | Response> {
   const { pathname } = request.nextUrl;
   const origin = request.headers.get('origin');
   const requestHost = getRequestHost(request);
@@ -97,15 +114,14 @@ export async function proxy(request: NextRequest) {
   //    request's CSP header and applies it to its own scripts during rendering.
   if (!pathname.startsWith('/api/')) {
     const csp = buildPageCsp(generateNonce(), process.env.NODE_ENV === 'development');
-    const requestHeaders = new Headers(request.headers);
-    requestHeaders.set('Content-Security-Policy', csp);
+    const requestHeaders = forwardWithRequestId(request, requestId, { 'Content-Security-Policy': csp });
     const pageResponse = NextResponse.next({ request: { headers: requestHeaders } });
     pageResponse.headers.set('Content-Security-Policy', csp);
     return pageResponse;
   }
 
   // 7. API: proceed and attach CORS headers (the API CSP comes from next.config.ts)
-  const response = NextResponse.next();
+  const response = NextResponse.next({ request: { headers: forwardWithRequestId(request, requestId) } });
   return setCorsHeaders(response, origin, requestHost);
 }
 
