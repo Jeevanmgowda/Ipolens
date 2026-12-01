@@ -1,66 +1,56 @@
 import { NextResponse } from 'next/server';
-import { registerOrLoginWithGoogle } from '@/services/authStore';
+import { authenticateOrRegisterGoogleUser } from '@/services/authStore';
 import { createSession } from '@/lib/security/session';
 import { verifyGoogleIdToken } from '@/lib/security/googleIdToken';
 import { GOOGLE_NONCE_COOKIE, readCookie } from '@/lib/security/googleNonce';
+import { sanitizeString } from '@/lib/security/sanitize';
+import { DatabaseUnavailableError } from '@/db';
 import { GoogleAuthPayload } from '@/types/auth';
 
 export const dynamic = 'force-dynamic';
 
 /**
+ * Google Sign-In / Sign-Up endpoint.
  * Identity fields (email, name, avatar, Google ID) are taken ONLY from a
- * server-verified Google ID token. The client may supply profile preferences
- * (investor category, primary PAN) but never its own identity.
- *
- * The credential-less demo account picker is allowed only outside production.
+ * server-verified Google ID token (`credential`) bound to the one-time nonce cookie.
+ * Credential-less payloads are rejected in every environment.
  */
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as Partial<GoogleAuthPayload>;
-    const preferences = {
-      investorCategory: body.investorCategory,
-      primaryPan: body.primaryPan,
-    };
-
-    let payload: GoogleAuthPayload;
-
-    if (body.credential) {
-      let claims;
-      try {
-        // The token must carry the one-time nonce issued to this browser (replay protection).
-        claims = await verifyGoogleIdToken(body.credential, {
-          expectedNonce: readCookie(request, GOOGLE_NONCE_COOKIE) || '',
-        });
-      } catch (err) {
-        console.warn('[Auth] Google ID token rejected:', err instanceof Error ? err.message : err);
-        return NextResponse.json(
-          { success: false, error: 'Google sign-in could not be verified. Please try again.' },
-          { status: 401 }
-        );
-      }
-      payload = {
-        email: claims.email,
-        name: claims.name || claims.email.split('@')[0],
-        avatarUrl: claims.picture,
-        googleId: claims.sub,
-        ...preferences,
-      };
-    } else if (process.env.NODE_ENV !== 'production') {
-      // Local development fallback (demo account picker without a real Google client ID).
-      payload = {
-        email: body.email || '',
-        name: body.name || '',
-        avatarUrl: body.avatarUrl,
-        ...preferences,
-      };
-    } else {
+    const body = (await request.json().catch(() => null)) as Partial<GoogleAuthPayload> | null;
+    if (!body || typeof body.credential !== 'string' || !body.credential.trim()) {
       return NextResponse.json(
-        { success: false, error: 'A Google ID token credential is required.' },
+        { success: false, error: 'A verified Google ID token credential is required.' },
         { status: 401 }
       );
     }
 
-    const result = registerOrLoginWithGoogle(payload);
+    let claims;
+    try {
+      // The token must carry the one-time nonce issued to this browser (replay protection).
+      claims = await verifyGoogleIdToken(body.credential.trim(), {
+        expectedNonce: readCookie(request, GOOGLE_NONCE_COOKIE) || '',
+      });
+    } catch (err) {
+      console.warn('[Auth] Google ID token rejected:', err instanceof Error ? err.message : err);
+      return NextResponse.json(
+        { success: false, error: 'Google sign-in could not be verified. Please try again.' },
+        { status: 401 }
+      );
+    }
+
+    const payload: GoogleAuthPayload = {
+      email: claims.email,
+      name: claims.name || claims.email.split('@')[0],
+      avatarUrl: claims.picture,
+      googleId: claims.sub,
+      investorCategory: body.investorCategory,
+      primaryPan: typeof body.primaryPan === 'string' && body.primaryPan.trim()
+        ? sanitizeString(body.primaryPan).toUpperCase()
+        : undefined,
+    };
+
+    const result = await authenticateOrRegisterGoogleUser(payload);
 
     if (!result.valid || !result.user) {
       return NextResponse.json(
@@ -91,6 +81,12 @@ export async function POST(request: Request) {
 
     return response;
   } catch (err) {
+    if (err instanceof DatabaseUnavailableError) {
+      return NextResponse.json(
+        { success: false, error: 'Authentication service temporarily unavailable. Please try again.' },
+        { status: 503 }
+      );
+    }
     console.error('[Auth] Google sign-in error:', err);
     return NextResponse.json(
       { success: false, error: 'Internal server error' },

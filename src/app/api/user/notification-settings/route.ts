@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requestLogger } from '@/lib/logger.util';
 import { z } from 'zod';
 import { eq } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
@@ -36,7 +37,7 @@ export async function GET(request: Request) {
       },
     });
   } catch (err) {
-    console.error('[API] notification-settings GET:', err);
+    requestLogger(request, 'notification-settings GET').error('Request failed', { err });
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }
@@ -76,7 +77,7 @@ export async function PUT(request: Request) {
       .where(eq(schema.usersTable.id, user.id));
     return NextResponse.json({ success: true, data: { phoneMasked: mask(phone ?? row.phone ?? null), whatsappOptIn: body.whatsappOptIn } });
   } catch (err) {
-    console.error('[API] notification-settings PUT:', err);
+    requestLogger(request, 'notification-settings PUT').error('Request failed', { err });
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }

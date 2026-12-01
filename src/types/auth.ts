@@ -37,8 +37,8 @@ export interface AuthResponse {
 }
 
 export interface GoogleAuthPayload {
-  email: string;
-  name: string;
+  email?: string;
+  name?: string;
   avatarUrl?: string;
   googleId?: string;
   investorCategory?: InvestorCategory;

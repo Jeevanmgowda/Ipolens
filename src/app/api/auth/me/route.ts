@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/security/session';
-import { registeredUsersStore } from '@/services/authStore';
 import { publicErrorMessage } from '@/lib/security/apiError';
 
 export async function GET(request: Request) {
@@ -18,7 +17,7 @@ export async function GET(request: Request) {
       { success: false, error: 'Not authenticated' },
       { status: 401 }
     );
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[API] /api/auth/me:', err);
     return NextResponse.json(
       { success: false, error: publicErrorMessage(err, 'Internal server error') },

@@ -1,0 +1,401 @@
+import { createSign, generateKeyPairSync } from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { NextRequest } from 'next/server';
+import { createTestDatabase } from './helpers/testDb';
+import { POST as signupPost } from '@/app/api/auth/signup/route';
+import { POST as signinPost } from '@/app/api/auth/signin/route';
+import { GET as meGet } from '@/app/api/auth/me/route';
+import { POST as signoutPost } from '@/app/api/auth/signout/route';
+import { GET as googleNonceGet } from '@/app/api/auth/google/nonce/route';
+import { POST as googlePost } from '@/app/api/auth/google/route';
+import { registeredUsersStore } from '@/services/authStore';
+import { decryptPan, hashPanForLookup } from '@/lib/security/panEncryption';
+import { schema } from '@/db';
+
+function toBase64Url(input: Buffer | string): string {
+  const buf = typeof input === 'string' ? Buffer.from(input, 'utf8') : input;
+  return buf.toString('base64url');
+}
+
+function signRs256Jwt(
+  payload: Record<string, unknown>,
+  privateKey: ReturnType<typeof generateKeyPairSync>['privateKey'],
+  kid: string
+): string {
+  const header = toBase64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid }));
+  const body = toBase64Url(JSON.stringify(payload));
+  const signingInput = `${header}.${body}`;
+  const signer = createSign('RSA-SHA256');
+  signer.update(signingInput);
+  signer.end();
+  const signature = signer.sign(privateKey).toString('base64url');
+  return `${signingInput}.${signature}`;
+}
+
+function extractCookieHeader(response: Response): string {
+  const cookies = response.headers.getSetCookie?.() ?? [];
+  return cookies.map((raw) => raw.split(';')[0]).filter(Boolean).join('; ');
+}
+
+function extractSessionCookie(response: Response): string {
+  const cookies = response.headers.getSetCookie?.() ?? [];
+  const match = cookies
+    .map((raw) => raw.split(';')[0])
+    .find((pair) => pair.startsWith('ipolens_session='));
+  return match ?? '';
+}
+
+describe('Auth DB persistence and Google OIDC verification', () => {
+  let closeDb: (() => Promise<void>) | null = null;
+  let dbHandle: Awaited<ReturnType<typeof createTestDatabase>>['db'];
+  const savedEnv: Record<string, string | undefined> = {};
+
+  beforeEach(async () => {
+    savedEnv.GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
+    savedEnv.NEXT_PUBLIC_GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+    const handle = await createTestDatabase();
+    dbHandle = handle.db;
+    closeDb = handle.close;
+  });
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    if (savedEnv.GOOGLE_CLIENT_ID === undefined) {
+      delete process.env.GOOGLE_CLIENT_ID;
+    } else {
+      process.env.GOOGLE_CLIENT_ID = savedEnv.GOOGLE_CLIENT_ID;
+    }
+    if (savedEnv.NEXT_PUBLIC_GOOGLE_CLIENT_ID === undefined) {
+      delete process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+    } else {
+      process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID = savedEnv.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+    }
+    if (closeDb) {
+      await closeDb();
+      closeDb = null;
+    }
+  });
+
+  it('persists signup users, masked primary PAN, and encrypted family PAN, and rejects duplicate emails with 409', async () => {
+    const rawPan = 'ABCDE1234F';
+    const email = 'db.investor@example.com';
+
+    const signupReq = new NextRequest('http://localhost:3000/api/auth/signup', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-forwarded-for': '203.0.113.10',
+      },
+      body: JSON.stringify({
+        name: 'Ananya Rao',
+        email,
+        password: 'StrongPassword#2026',
+        investorCategory: 'Retail',
+        primaryPan: rawPan,
+        termsAccepted: true,
+      }),
+    });
+
+    const signupRes = await signupPost(signupReq);
+    expect(signupRes.status).toBe(200);
+    const signupJson = await signupRes.json();
+    expect(signupJson.success).toBe(true);
+    expect(signupJson.token).toBeUndefined();
+    expect(signupJson.user.email).toBe(email);
+    expect(signupJson.user.primaryPan).toBe('ABCDE****F');
+    expect(signupJson.user.primaryPan).not.toBe(rawPan);
+
+    const sessionCookie = extractSessionCookie(signupRes);
+    expect(sessionCookie).toMatch(/^ipolens_session=.+/);
+
+    // Check PostgreSQL persistence directly
+    const dbUsers = await dbHandle
+      .select()
+      .from(schema.usersTable)
+      .where(eq(schema.usersTable.email, email));
+    expect(dbUsers).toHaveLength(1);
+    expect(dbUsers[0].primaryPan).toBe('ABCDE****F');
+    expect(dbUsers[0].primaryPanHash).toBe(hashPanForLookup(rawPan));
+
+    const storedPans = await dbHandle
+      .select()
+      .from(schema.familyPansTable)
+      .where(eq(schema.familyPansTable.userId, dbUsers[0].id));
+    expect(storedPans).toHaveLength(1);
+    expect(storedPans[0].pan).toBe('ABCDE****F');
+    expect(storedPans[0].panEncrypted).toBeTruthy();
+    expect(decryptPan(storedPans[0].panEncrypted!)).toBe(rawPan);
+
+    // Duplicate email must fail with 409 even if in-memory store is cleared
+    registeredUsersStore.length = 0;
+    const dupReq = new NextRequest('http://localhost:3000/api/auth/signup', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-forwarded-for': '203.0.113.11',
+      },
+      body: JSON.stringify({
+        name: 'Duplicate User',
+        email,
+        password: 'StrongPassword#2026',
+        investorCategory: 'Retail',
+        termsAccepted: true,
+      }),
+    });
+
+    const dupRes = await signupPost(dupReq);
+    expect(dupRes.status).toBe(409);
+  });
+
+  it('authenticates via Postgres even when in-memory store is empty, resolves /api/auth/me with panCount, and revokes on signout', async () => {
+    const email = 'persisted.user@example.com';
+    const password = 'VaultPassword#2026';
+
+    const signupRes = await signupPost(
+      new NextRequest('http://localhost:3000/api/auth/signup', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-forwarded-for': '203.0.113.20',
+        },
+        body: JSON.stringify({
+          name: 'Vikram Nair',
+          email,
+          password,
+          investorCategory: 'bNII',
+          primaryPan: 'PQRSX5678K',
+          termsAccepted: true,
+        }),
+      })
+    );
+    expect(signupRes.status).toBe(200);
+
+    // Wipe in-memory store to prove signin & /api/auth/me run against Postgres
+    registeredUsersStore.length = 0;
+
+    const signinRes = await signinPost(
+      new NextRequest('http://localhost:3000/api/auth/signin', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-forwarded-for': '203.0.113.21',
+        },
+        body: JSON.stringify({ email, password }),
+      })
+    );
+    expect(signinRes.status).toBe(200);
+    const signinJson = await signinRes.json();
+    expect(signinJson.success).toBe(true);
+    expect(signinJson.token).toBeUndefined();
+    expect(signinJson.user.email).toBe(email);
+    expect(signinJson.user.investorCategory).toBe('bNII');
+
+    const sessionCookie = extractSessionCookie(signinRes);
+    expect(sessionCookie).toMatch(/^ipolens_session=.+/);
+
+    const sessionsInDb = await dbHandle.select().from(schema.sessionsTable);
+    expect(sessionsInDb.length).toBeGreaterThanOrEqual(1);
+
+    const meRes = await meGet(
+      new NextRequest('http://localhost:3000/api/auth/me', {
+        method: 'GET',
+        headers: { Cookie: sessionCookie },
+      })
+    );
+    expect(meRes.status).toBe(200);
+    const meJson = await meRes.json();
+    expect(meJson.user.email).toBe(email);
+    expect(meJson.user.panCount).toBe(1);
+
+    const signoutRes = await signoutPost(
+      new NextRequest('http://localhost:3000/api/auth/signout', {
+        method: 'POST',
+        headers: { Cookie: sessionCookie },
+      })
+    );
+    expect(signoutRes.status).toBe(200);
+
+    const meAfterSignout = await meGet(
+      new NextRequest('http://localhost:3000/api/auth/me', {
+        method: 'GET',
+        headers: { Cookie: sessionCookie },
+      })
+    );
+    expect(meAfterSignout.status).toBe(401);
+  });
+
+  it('reports Google OAuth configuration status from /api/auth/google/nonce accurately', async () => {
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+
+    const unconfiguredRes = await googleNonceGet();
+    expect(unconfiguredRes.status).toBe(200);
+    const unconfiguredJson = await unconfiguredRes.json();
+    expect(unconfiguredJson.success).toBe(true);
+    expect(unconfiguredJson.configured).toBe(false);
+    expect(unconfiguredJson.clientId).toBeNull();
+    expect(typeof unconfiguredJson.nonce).toBe('string');
+
+    process.env.GOOGLE_CLIENT_ID = '1234567890-testclient.apps.googleusercontent.com';
+    const configuredRes = await googleNonceGet();
+    expect(configuredRes.status).toBe(200);
+    const configuredJson = await configuredRes.json();
+    expect(configuredJson.configured).toBe(true);
+    expect(configuredJson.clientId).toBe('1234567890-testclient.apps.googleusercontent.com');
+  });
+
+  it('rejects credential-less Google login, verifies RS256 ID token + nonce, persists user + PAN to DB, and updates avatar on repeat sign-in', async () => {
+    const clientId = '999999999-dbtest.apps.googleusercontent.com';
+    process.env.GOOGLE_CLIENT_ID = clientId;
+
+    // 1. Credential-less request must be rejected in all environments
+    const bypassAttempt = await googlePost(
+      new NextRequest('http://localhost:3000/api/auth/google', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-forwarded-for': '203.0.113.30',
+        },
+        body: JSON.stringify({
+          email: 'fake@example.com',
+          name: 'Fake User',
+        }),
+      })
+    );
+    expect(bypassAttempt.status).toBe(401);
+
+    // 2. Generate ephemeral RSA keypair and stub JWKS fetch
+    const kid = `test-kid-${Date.now()}`;
+    const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const publicJwk = {
+      ...(publicKey.export({ format: 'jwk' }) as Record<string, unknown>),
+      kid,
+      alg: 'RS256',
+      use: 'sig',
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ keys: [publicJwk] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+    );
+
+    // First Google sign-in creates user + encrypted primary PAN in DB
+    const nonceRes1 = await googleNonceGet();
+    const nonceJson1 = await nonceRes1.json();
+    const nonceCookie1 = extractCookieHeader(nonceRes1);
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const email = 'verified.investor@gmail.com';
+    const rawPan = 'LMNOP4321Q';
+
+    const idToken1 = signRs256Jwt(
+      {
+        iss: 'https://accounts.google.com',
+        aud: clientId,
+        sub: 'google-uid-1001',
+        email,
+        email_verified: true,
+        name: 'Rohan Kulkarni',
+        picture: 'https://lh3.googleusercontent.com/a/avatar-v1',
+        nonce: nonceJson1.nonce,
+        iat: nowSec,
+        exp: nowSec + 3600,
+      },
+      privateKey,
+      kid
+    );
+
+    const googleRes1 = await googlePost(
+      new NextRequest('http://localhost:3000/api/auth/google', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: nonceCookie1,
+          'x-forwarded-for': '203.0.113.31',
+        },
+        body: JSON.stringify({
+          credential: idToken1,
+          investorCategory: 'sNII',
+          primaryPan: rawPan,
+        }),
+      })
+    );
+
+    expect(googleRes1.status).toBe(200);
+    const googleJson1 = await googleRes1.json();
+    expect(googleJson1.success).toBe(true);
+    expect(googleJson1.token).toBeUndefined();
+    expect(googleJson1.user.email).toBe(email);
+    expect(googleJson1.user.primaryPan).toBe('LMNOP****Q');
+    expect(googleJson1.user.avatarUrl).toBe('https://lh3.googleusercontent.com/a/avatar-v1');
+    expect(extractSessionCookie(googleRes1)).toMatch(/^ipolens_session=.+/);
+
+    const dbRows1 = await dbHandle
+      .select()
+      .from(schema.usersTable)
+      .where(eq(schema.usersTable.email, email));
+    expect(dbRows1).toHaveLength(1);
+    const dbPans = await dbHandle
+      .select()
+      .from(schema.familyPansTable)
+      .where(eq(schema.familyPansTable.userId, dbRows1[0].id));
+    expect(dbPans).toHaveLength(1);
+    expect(dbPans[0].pan).toBe('LMNOP****Q');
+    expect(decryptPan(dbPans[0].panEncrypted!)).toBe(rawPan);
+
+    // Repeat Google sign-in after clearing in-memory store updates avatarUrl in DB
+    registeredUsersStore.length = 0;
+    const nonceRes2 = await googleNonceGet();
+    const nonceJson2 = await nonceRes2.json();
+    const nonceCookie2 = extractCookieHeader(nonceRes2);
+
+    const idToken2 = signRs256Jwt(
+      {
+        iss: 'https://accounts.google.com',
+        aud: clientId,
+        sub: 'google-uid-1001',
+        email,
+        email_verified: true,
+        name: 'Rohan Kulkarni',
+        picture: 'https://lh3.googleusercontent.com/a/avatar-v2',
+        nonce: nonceJson2.nonce,
+        iat: nowSec,
+        exp: nowSec + 3600,
+      },
+      privateKey,
+      kid
+    );
+
+    const googleRes2 = await googlePost(
+      new NextRequest('http://localhost:3000/api/auth/google', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: nonceCookie2,
+          'x-forwarded-for': '203.0.113.32',
+        },
+        body: JSON.stringify({
+          credential: idToken2,
+        }),
+      })
+    );
+
+    expect(googleRes2.status).toBe(200);
+    const googleJson2 = await googleRes2.json();
+    expect(googleJson2.success).toBe(true);
+    expect(googleJson2.user.avatarUrl).toBe('https://lh3.googleusercontent.com/a/avatar-v2');
+
+    const dbRows2 = await dbHandle
+      .select()
+      .from(schema.usersTable)
+      .where(eq(schema.usersTable.email, email));
+    expect(dbRows2).toHaveLength(1);
+    expect(dbRows2[0].avatarUrl).toBe('https://lh3.googleusercontent.com/a/avatar-v2');
+  });
+});

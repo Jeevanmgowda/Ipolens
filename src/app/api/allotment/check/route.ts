@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requestLogger } from '@/lib/logger.util';
 import { z } from 'zod';
 import { DatabaseUnavailableError } from '@/db';
 import { getAuthenticatedUser, unauthorizedResponse } from '@/lib/security/session';
@@ -77,7 +78,7 @@ export async function GET(request?: Request) {
     if (err instanceof DatabaseUnavailableError) {
       return NextResponse.json({ success: true, data: { ipos: [], today, automaticChecksEnabled: false, note: 'IPO directory unavailable.' } });
     }
-    console.error('[API] /api/allotment/check GET:', err);
+    requestLogger(request ?? { headers: new Headers() }, '/api/allotment/check GET').error('Request failed', { err });
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }
@@ -159,7 +160,7 @@ export async function POST(request: Request) {
         { status: 503 }
       );
     }
-    console.error('[API] /api/allotment/check POST:', err);
+    requestLogger(request, '/api/allotment/check POST').error('Request failed', { err });
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }

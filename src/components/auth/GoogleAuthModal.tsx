@@ -2,12 +2,19 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { GoogleAuthPayload, InvestorCategory } from '@/types/auth';
-import { isValidEmail } from '@/lib/security/sanitize';
-import { X, Check, User as UserIcon, Plus, Shield, Sparkles, ExternalLink } from 'lucide-react';
+import { X, Shield, Lock, AlertCircle, CreditCard, RefreshCw } from 'lucide-react';
 
 declare global {
   interface Window {
-    google?: any;
+    google?: {
+      accounts?: {
+        id?: {
+          initialize: (config: Record<string, unknown>) => void;
+          renderButton: (parent: HTMLElement, options: Record<string, unknown>) => void;
+          cancel?: () => void;
+        };
+      };
+    };
   }
 }
 
@@ -21,141 +28,182 @@ interface GoogleAuthModalProps {
   defaultPrimaryPan?: string;
 }
 
-interface MockGoogleAccount {
-  name: string;
-  email: string;
-  avatarUrl: string;
-}
+const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 
-const DEFAULT_GOOGLE_ACCOUNTS: MockGoogleAccount[] = [
-  {
-    name: 'Jeevan M Gowda',
-    email: 'jeevan.gowda@gmail.com',
-    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-  },
-  {
-    name: 'Primary Family Desk',
-    email: 'investor.family@gmail.com',
-    avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
-  },
-];
-
-function parseGoogleJwt(token: string): { name?: string; email?: string; picture?: string; sub?: string } | null {
-  try {
-    const base64Url = token.split('.')[1];
-    if (!base64Url) return null;
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-    const jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split('')
-        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-        .join('')
-    );
-    return JSON.parse(jsonPayload);
-  } catch (err) {
-    console.error('Failed to parse Google JWT:', err);
-    return null;
-  }
-}
-
-export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
-  isOpen,
+/**
+ * Google Sign-In / Sign-Up modal backed strictly by Google Identity Services (GIS)
+ * and server-side RS256 ID-token + HttpOnly-nonce verification.
+ * Contains zero hardcoded accounts, zero demo fallbacks, and zero client-parsed identity claims.
+ */
+const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
   onClose,
   onSelectAccount,
   isLoading = false,
-  mode = 'signup',
+  mode = 'signin',
   defaultInvestorCategory = 'Retail',
   defaultPrimaryPan = '',
 }) => {
-  const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || '';
-  const hasRealGoogleApi = Boolean(
-    googleClientId &&
-    !googleClientId.includes('your_') &&
-    googleClientId.includes('.apps.googleusercontent.com')
-  );
-
   const googleBtnContainerRef = useRef<HTMLDivElement>(null);
-  const [selectedEmail, setSelectedEmail] = useState<string>(DEFAULT_GOOGLE_ACCOUNTS[0].email);
-  const [isCustomMode, setIsCustomMode] = useState<boolean>(false);
-  const [customName, setCustomName] = useState<string>('');
-  const [customEmail, setCustomEmail] = useState<string>('');
-  const [customCategory, setCustomCategory] = useState<InvestorCategory>(defaultInvestorCategory);
-  const [customPan, setCustomPan] = useState<string>(defaultPrimaryPan);
-  const [error, setError] = useState<string | null>(null);
-  const [isGsiLoaded, setIsGsiLoaded] = useState<boolean>(false);
+  const onSelectRef = useRef(onSelectAccount);
 
-  // Dynamically load Google Identity Services script
+  const [investorCategory, setInvestorCategory] = useState<InvestorCategory>(defaultInvestorCategory);
+  const [primaryPan, setPrimaryPan] = useState<string>(defaultPrimaryPan);
+  const investorCategoryRef = useRef(investorCategory);
+  const primaryPanRef = useRef(primaryPan);
+
   useEffect(() => {
-    if (!isOpen) return;
+    onSelectRef.current = onSelectAccount;
+    investorCategoryRef.current = investorCategory;
+    primaryPanRef.current = primaryPan;
+  }, [onSelectAccount, investorCategory, primaryPan]);
+
+  const [nonceState, setNonceState] = useState<{
+    status: 'loading' | 'ready' | 'unconfigured' | 'error';
+    nonce: string | null;
+    clientId: string | null;
+    error: string | null;
+  }>({ status: 'loading', nonce: null, clientId: null, error: null });
+  const [retryTick, setRetryTick] = useState(0);
+
+  const [isGsiLoaded, setIsGsiLoaded] = useState<boolean>(
+    () => typeof window !== 'undefined' && Boolean(window.google?.accounts?.id)
+  );
+  const [gsiError, setGsiError] = useState<string | null>(null);
+  const [panError, setPanError] = useState<string | null>(null);
+
+  // Close on Escape
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isLoading) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isLoading, onClose]);
+
+  // Issue a fresh one-time HttpOnly nonce whenever the modal opens or user retries
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/auth/google/nonce', { cache: 'no-store', credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((json) => {
+        if (cancelled) return;
+        const clientId =
+          (typeof json?.clientId === 'string' && json.clientId) ||
+          process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
+          '';
+        const isConfigured = Boolean(
+          json?.configured &&
+            clientId &&
+            !clientId.includes('your_') &&
+            clientId.includes('.apps.googleusercontent.com')
+        );
+        if (!isConfigured) {
+          setNonceState({ status: 'unconfigured', nonce: null, clientId: null, error: null });
+          return;
+        }
+        if (!json?.nonce) {
+          setNonceState({
+            status: 'error',
+            nonce: null,
+            clientId: null,
+            error: 'Server did not issue a Google sign-in nonce. Please retry.',
+          });
+          return;
+        }
+        setNonceState({ status: 'ready', nonce: json.nonce, clientId, error: null });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setNonceState({
+            status: 'error',
+            nonce: null,
+            clientId: null,
+            error: 'Could not initialize Google sign-in session. Please try again.',
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [retryTick]);
+
+  // Dynamically load the official Google Identity Services script only when configured
+  useEffect(() => {
+    if (nonceState.status !== 'ready') return;
 
     if (window.google?.accounts?.id) {
-      setIsGsiLoaded(true);
+      queueMicrotask(() => setIsGsiLoaded(true));
       return;
     }
 
     const scriptId = 'google-identity-services-script';
     let script = document.getElementById(scriptId) as HTMLScriptElement | null;
+    const onLoad = () => {
+      setGsiError(null);
+      setIsGsiLoaded(true);
+    };
+    const onErr = () => {
+      setGsiError('Unable to load Google Identity Services. Check your network or content blocker.');
+    };
+
     if (!script) {
       script = document.createElement('script');
       script.id = scriptId;
       script.src = 'https://accounts.google.com/gsi/client';
       script.async = true;
       script.defer = true;
-      script.onload = () => setIsGsiLoaded(true);
+      script.addEventListener('load', onLoad);
+      script.addEventListener('error', onErr);
       document.body.appendChild(script);
     } else {
-      setIsGsiLoaded(true);
+      script.addEventListener('load', onLoad);
+      script.addEventListener('error', onErr);
+      if (window.google?.accounts?.id) queueMicrotask(onLoad);
     }
-  }, [isOpen]);
 
-  const [signInNonce, setSignInNonce] = useState<string | null>(null);
-
-  // One-time nonce bound to this browser via an HttpOnly cookie; Google embeds it in
-  // the ID token so a captured token cannot be replayed elsewhere.
-  useEffect(() => {
-    if (!isOpen || !hasRealGoogleApi) return;
-    let cancelled = false;
-    fetch('/api/auth/google/nonce', { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((json) => {
-        if (!cancelled && json?.nonce) setSignInNonce(json.nonce);
-      })
-      .catch(() => {
-        if (!cancelled) setError('Could not start Google sign-in. Please try again.');
-      });
     return () => {
-      cancelled = true;
+      script?.removeEventListener('load', onLoad);
+      script?.removeEventListener('error', onErr);
     };
-  }, [isOpen, hasRealGoogleApi]);
+  }, [nonceState.status]);
 
-  // Initialize Google Identity Services when script and Client ID are ready
+  // Initialize GIS and render the official Google button
   useEffect(() => {
-    if (!isOpen || !hasRealGoogleApi || !isGsiLoaded || !signInNonce || !window.google?.accounts?.id) return;
+    if (
+      nonceState.status !== 'ready' ||
+      !nonceState.clientId ||
+      !nonceState.nonce ||
+      !isGsiLoaded ||
+      !window.google?.accounts?.id
+    ) {
+      return;
+    }
 
     try {
       window.google.accounts.id.initialize({
-        client_id: googleClientId,
-        nonce: signInNonce,
-        callback: async (response: any) => {
-          if (response?.credential) {
-            const payload = parseGoogleJwt(response.credential);
-            if (payload?.email) {
-              await onSelectAccount({
-                name: payload.name || payload.email.split('@')[0],
-                email: payload.email,
-                avatarUrl: payload.picture,
-                googleId: payload.sub,
-                credential: response.credential,
-                investorCategory: defaultInvestorCategory,
-                primaryPan: defaultPrimaryPan ? defaultPrimaryPan.trim().toUpperCase() : undefined,
-              });
-            } else {
-              setError('Google identity verification failed: No email returned.');
-            }
-          }
-        },
+        client_id: nonceState.clientId,
+        nonce: nonceState.nonce,
+        ux_mode: 'popup',
         auto_select: false,
         cancel_on_tap_outside: true,
+        callback: async (response: { credential?: string }) => {
+          if (!response?.credential) {
+            setGsiError('Google did not return a signed credential.');
+            return;
+          }
+          const cleanPan = primaryPanRef.current.trim().toUpperCase();
+          if (cleanPan && !PAN_PATTERN.test(cleanPan)) {
+            setPanError('Invalid PAN format. Expected 10 characters like ABCDE1234F (or leave blank).');
+            return;
+          }
+          setPanError(null);
+          setGsiError(null);
+          await onSelectRef.current({
+            credential: response.credential,
+            investorCategory: investorCategoryRef.current,
+            primaryPan: cleanPan || undefined,
+          });
+        },
       });
 
       if (googleBtnContainerRef.current) {
@@ -167,59 +215,45 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
           text: mode === 'signup' ? 'signup_with' : 'signin_with',
           shape: 'rectangular',
           logo_alignment: 'left',
-          width: 360,
+          width: 340,
         });
       }
-
-      // Prompt One-Tap
-      window.google.accounts.id.prompt();
-    } catch (err: any) {
-      console.warn('Google Identity Services init notice:', err);
-    }
-  }, [isOpen, hasRealGoogleApi, isGsiLoaded, signInNonce, googleClientId, mode, defaultInvestorCategory, defaultPrimaryPan, onSelectAccount]);
-
-  if (!isOpen) return null;
-
-  const handleContinue = async () => {
-    setError(null);
-    if (isCustomMode) {
-      if (!customName.trim()) {
-        setError('Please enter your Google account name.');
-        return;
-      }
-      if (!customEmail.trim() || !isValidEmail(customEmail.trim())) {
-        setError('Please enter a valid Google email address.');
-        return;
-      }
-
-      await onSelectAccount({
-        name: customName.trim(),
-        email: customEmail.trim(),
-        avatarUrl: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(customName.trim())}`,
-        investorCategory: customCategory,
-        primaryPan: customPan.trim() ? customPan.trim().toUpperCase() : undefined,
-      });
-    } else {
-      const account = DEFAULT_GOOGLE_ACCOUNTS.find((a) => a.email === selectedEmail) || DEFAULT_GOOGLE_ACCOUNTS[0];
-      await onSelectAccount({
-        name: account.name,
-        email: account.email,
-        avatarUrl: account.avatarUrl,
-        investorCategory: defaultInvestorCategory,
-        primaryPan: defaultPrimaryPan ? defaultPrimaryPan.trim().toUpperCase() : undefined,
+    } catch (err) {
+      console.warn('[GoogleAuthModal] GIS init failed:', err);
+      queueMicrotask(() => {
+        setGsiError('Could not render Google Sign-In button. Please try email sign-in or reload.');
       });
     }
+
+    return () => {
+      window.google?.accounts?.id?.cancel?.();
+    };
+  }, [nonceState.status, nonceState.clientId, nonceState.nonce, isGsiLoaded, mode]);
+
+  const handleRetry = () => {
+    setGsiError(null);
+    setNonceState({ status: 'loading', nonce: null, clientId: null, error: null });
+    setRetryTick((tick) => tick + 1);
   };
 
+  const displayError = panError || gsiError || nonceState.error;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-md rounded-2xl bg-[#0f172a] border border-white/15 p-6 shadow-2xl space-y-5 text-slate-100">
-        {/* Google Header */}
-        <div className="flex items-start justify-between">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="google-auth-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isLoading) onClose();
+      }}
+    >
+      <div className="relative w-full max-w-md rounded-2xl bg-[#0b1222] border border-white/15 p-6 shadow-2xl space-y-5 text-slate-100">
+        {/* Header */}
+        <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            {/* Official Google G Logo */}
             <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center shadow-md p-2 shrink-0">
-              <svg className="w-6 h-6" viewBox="0 0 24 24">
+              <svg className="w-6 h-6" viewBox="0 0 24 24" aria-hidden="true">
                 <path
                   fill="#4285F4"
                   d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -239,11 +273,11 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
               </svg>
             </div>
             <div>
-              <h3 className="text-base font-bold text-white tracking-tight">
-                {mode === 'signup' ? 'Sign up with Google' : 'Sign in with Google'}
+              <h3 id="google-auth-modal-title" className="text-base font-bold text-white tracking-tight">
+                {mode === 'signup' ? 'Register with Google' : 'Sign in with Google'}
               </h3>
               <p className="text-xs text-slate-400">
-                {hasRealGoogleApi ? 'Official Google Identity Services' : 'Choose an account to continue to IPOLENS'}
+                Cryptographically verified OAuth 2.0 ID token
               </p>
             </div>
           </div>
@@ -252,222 +286,145 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
             type="button"
             onClick={onClose}
             disabled={isLoading}
-            className="p-1 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition cursor-pointer"
+            aria-label="Close Google authorization modal"
+            className="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition cursor-pointer disabled:opacity-50"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {error && (
-          <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs">
-            {error}
+        {displayError && (
+          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+            <span>{displayError}</span>
           </div>
         )}
 
-        {/* Real Google Identity Services API Button (When NEXT_PUBLIC_GOOGLE_CLIENT_ID is active) */}
-        {hasRealGoogleApi ? (
-          <div className="space-y-4 py-2">
-            <div className="p-3 rounded-xl bg-cyan-950/40 border border-cyan-500/30 text-xs text-cyan-200 flex items-start gap-2.5">
-              <Sparkles className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
-              <div>
-                <strong className="text-white block font-semibold">Live Google OAuth Active</strong>
-                <span>Click the official Google button below to select your Google Account with authentic 1-click verification.</span>
-              </div>
-            </div>
-
-            <div className="flex justify-center py-2">
-              <div ref={googleBtnContainerRef} className="min-h-[44px] flex items-center justify-center" />
-            </div>
-
-            <div className="relative my-3">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-white/10" />
-              </div>
-              <div className="relative flex justify-center text-[10px] uppercase">
-                <span className="bg-[#0f172a] px-2 text-slate-500">Or use test account</span>
-              </div>
-            </div>
+        {nonceState.status === 'loading' && (
+          <div className="py-8 flex flex-col items-center justify-center gap-3 text-xs text-slate-400">
+            <div className="w-5 h-5 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
+            <span>Preparing secure Google session...</span>
           </div>
-        ) : (
-          /* Notice informing how to connect real Google Cloud Client ID */
-          <div className="p-3 rounded-xl bg-gradient-to-r from-blue-950/40 via-purple-950/30 to-slate-900 border border-cyan-500/20 text-xs text-slate-300 space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-cyan-300 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-                Live Google API Integration Ready
-              </span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-mono">
-                OAuth 2.0
-              </span>
+        )}
+
+        {nonceState.status === 'unconfigured' && (
+          <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 space-y-2.5 text-xs">
+            <div className="flex items-center gap-2 font-semibold text-amber-300">
+              <Lock className="w-4 h-4 shrink-0" />
+              <span>Google OAuth is not configured on this server</span>
             </div>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              To trigger the authentic Google account chooser popup, add <code className="text-cyan-300">NEXT_PUBLIC_GOOGLE_CLIENT_ID</code> in your <code className="text-slate-200">.env.local</code>. Below are instant simulated profiles for development.
+            <p className="text-slate-300 leading-relaxed">
+              For security, IPOLENS only accepts signed Google ID tokens verified against Google&rsquo;s public keys. Add{' '}
+              <code className="text-cyan-300">GOOGLE_CLIENT_ID</code> (and{' '}
+              <code className="text-cyan-300">NEXT_PUBLIC_GOOGLE_CLIENT_ID</code>) to{' '}
+              <code className="text-slate-200">.env.local</code>, or use email and password authentication.
             </p>
           </div>
         )}
 
-        {!isCustomMode ? (
-          <div className="space-y-2">
-            {DEFAULT_GOOGLE_ACCOUNTS.map((account) => {
-              const isSelected = selectedEmail === account.email;
-              return (
-                <button
-                  key={account.email}
-                  type="button"
-                  onClick={() => setSelectedEmail(account.email)}
-                  className={`w-full p-3 rounded-xl border flex items-center justify-between text-left transition cursor-pointer ${
-                    isSelected
-                      ? 'bg-cyan-500/10 border-cyan-500/50 shadow-md shadow-cyan-500/10'
-                      : 'bg-slate-900/60 border-white/10 hover:border-white/20'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={account.avatarUrl}
-                      alt={account.name}
-                      className="w-10 h-10 rounded-full object-cover border border-white/20"
-                    />
-                    <div>
-                      <p className="text-sm font-semibold text-white">{account.name}</p>
-                      <p className="text-xs text-slate-400 font-mono">{account.email}</p>
-                    </div>
-                  </div>
-
-                  <div
-                    className={`w-5 h-5 rounded-full flex items-center justify-center border transition ${
-                      isSelected
-                        ? 'bg-cyan-400 border-cyan-400 text-black'
-                        : 'border-white/20 text-transparent'
-                    }`}
-                  >
-                    <Check className="w-3.5 h-3.5 stroke-[3]" />
-                  </div>
-                </button>
-              );
-            })}
-
-            {/* Option to use another account */}
+        {nonceState.status === 'error' && (
+          <div className="flex justify-center py-2">
             <button
               type="button"
-              onClick={() => setIsCustomMode(true)}
-              className="w-full p-3 rounded-xl border border-dashed border-white/20 hover:border-cyan-400/50 bg-slate-900/40 hover:bg-cyan-500/5 flex items-center gap-3 text-left transition cursor-pointer text-xs text-slate-300 hover:text-white"
+              onClick={handleRetry}
+              className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex items-center gap-2 transition cursor-pointer"
             >
-              <div className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-slate-400">
-                <Plus className="w-4 h-4" />
-              </div>
-              <div>
-                <p className="font-semibold text-white">Use another Google account</p>
-                <p className="text-slate-400">Sign in with any Gmail or Workspace address</p>
-              </div>
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry Google Initialization</span>
             </button>
-          </div>
-        ) : (
-          /* Custom Account Form */
-          <div className="space-y-3.5 p-4 rounded-xl bg-slate-900/70 border border-white/10">
-            <div className="flex items-center justify-between pb-2 border-b border-white/10">
-              <span className="text-xs font-semibold text-cyan-300">Custom Google Account Details</span>
-              <button
-                type="button"
-                onClick={() => setIsCustomMode(false)}
-                className="text-[11px] text-slate-400 hover:text-white underline cursor-pointer"
-              >
-                Back to saved accounts
-              </button>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-medium text-slate-300 mb-1">Google Account Name</label>
-              <input
-                type="text"
-                placeholder="e.g. Ramesh Kumar"
-                value={customName}
-                onChange={(e) => setCustomName(e.target.value)}
-                className="w-full px-3 py-1.5 bg-slate-950 border border-white/15 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-medium text-slate-300 mb-1">Google Email Address</label>
-              <input
-                type="email"
-                placeholder="name@gmail.com"
-                value={customEmail}
-                onChange={(e) => setCustomEmail(e.target.value)}
-                className="w-full px-3 py-1.5 bg-slate-950 border border-white/15 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
-              />
-            </div>
-
-            {mode === 'signup' && (
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <div>
-                  <label className="block text-[10px] font-medium text-slate-400 mb-1">Investor Category</label>
-                  <select
-                    value={customCategory}
-                    onChange={(e) => setCustomCategory(e.target.value as InvestorCategory)}
-                    className="w-full px-2 py-1.5 bg-slate-950 border border-white/15 rounded-lg text-xs text-white focus:outline-none focus:border-cyan-500 cursor-pointer"
-                  >
-                    <option value="Retail">Retail (≤ ₹2L)</option>
-                    <option value="sNII">sNII (₹2L - 10L)</option>
-                    <option value="bNII">bNII (&gt; ₹10L)</option>
-                    <option value="Institutional">Institutional</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-medium text-slate-400 mb-1">PAN (Optional)</label>
-                  <input
-                    type="text"
-                    maxLength={10}
-                    placeholder="ABCDE1234F"
-                    value={customPan}
-                    onChange={(e) => setCustomPan(e.target.value.toUpperCase())}
-                    className="w-full px-2 py-1.5 bg-slate-950 border border-white/15 rounded-lg text-xs text-white font-mono uppercase focus:outline-none focus:border-cyan-500"
-                  />
-                </div>
-              </div>
-            )}
           </div>
         )}
 
-        {/* Security & Data Sharing Notice */}
-        <div className="flex items-start gap-2 text-[11px] text-slate-400 leading-relaxed bg-white/5 p-3 rounded-xl border border-white/5">
-          <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+        {nonceState.status === 'ready' && (
+          <div className="space-y-4">
+            {mode === 'signup' && (
+              <div className="p-3.5 rounded-xl bg-slate-900/80 border border-white/10 space-y-3">
+                <p className="text-[11px] font-medium text-slate-300">
+                  Account preferences (saved to your database profile on sign-up)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[10px] font-medium text-slate-400 mb-1">
+                      Investor Category
+                    </label>
+                    <select
+                      value={investorCategory}
+                      onChange={(e) => setInvestorCategory(e.target.value as InvestorCategory)}
+                      disabled={isLoading}
+                      className="w-full px-2.5 py-1.5 bg-slate-950 border border-white/15 rounded-lg text-xs text-white focus:outline-none focus:border-cyan-500 cursor-pointer"
+                    >
+                      <option value="Retail">Retail (≤ ₹2L)</option>
+                      <option value="sNII">sNII (₹2L – 10L)</option>
+                      <option value="bNII">bNII (&gt; ₹10L)</option>
+                      <option value="Institutional">Institutional (QIB)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-medium text-slate-400 mb-1">
+                      Primary PAN (Optional)
+                    </label>
+                    <div className="relative">
+                      <CreditCard className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        maxLength={10}
+                        placeholder="ABCDE1234F"
+                        value={primaryPan}
+                        disabled={isLoading}
+                        onChange={(e) => {
+                          const val = e.target.value.toUpperCase();
+                          setPrimaryPan(val);
+                          if (!val.trim() || PAN_PATTERN.test(val.trim())) setPanError(null);
+                        }}
+                        className="w-full pl-8 pr-2.5 py-1.5 bg-slate-950 border border-white/15 rounded-lg text-xs text-white font-mono uppercase placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col items-center justify-center py-2 min-h-[52px]">
+              {isLoading ? (
+                <div className="flex items-center gap-2 text-xs text-cyan-300 py-2">
+                  <div className="w-4 h-4 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
+                  <span>Verifying Google token &amp; saving session...</span>
+                </div>
+              ) : (
+                <div ref={googleBtnContainerRef} className="min-h-[44px] flex items-center justify-center" />
+              )}
+              {!isGsiLoaded && !gsiError && !isLoading && (
+                <span className="text-[11px] text-slate-400 mt-1">Loading Google Sign-In button...</span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Security & Privacy Notice */}
+        <div className="flex items-start gap-2.5 text-[11px] text-slate-400 leading-relaxed bg-white/[0.03] p-3 rounded-xl border border-white/10">
+          <Shield className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
           <span>
-            To continue, Google will share your verified name, email address, and profile picture with IPOLENS.
-            No broker passwords or Google credentials are ever saved.
+            Google shares only your verified name, email, and profile avatar via a nonce-bound RS256 ID token.
+            Your session is stored in an <code className="text-slate-300">HttpOnly</code> cookie backed by PostgreSQL.
           </span>
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex items-center justify-end gap-2.5 pt-2">
+        <div className="flex justify-end pt-1">
           <button
             type="button"
             onClick={onClose}
             disabled={isLoading}
-            className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white font-medium text-xs transition cursor-pointer"
+            className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white font-medium text-xs transition cursor-pointer disabled:opacity-50"
           >
-            Cancel
+            {nonceState.status === 'unconfigured' ? 'Use Email & Password' : 'Cancel'}
           </button>
-
-          {!hasRealGoogleApi && (
-            <button
-              type="button"
-              onClick={handleContinue}
-              disabled={isLoading}
-              className="px-5 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-teal-400 hover:from-cyan-400 hover:to-teal-300 text-black font-bold text-xs shadow-lg shadow-cyan-500/25 transition cursor-pointer flex items-center gap-2 disabled:opacity-50"
-            >
-              {isLoading ? (
-                <>
-                  <div className="w-3.5 h-3.5 border-2 border-black border-t-transparent rounded-full animate-spin" />
-                  <span>Authorizing Google...</span>
-                </>
-              ) : (
-                <span>Continue with Google</span>
-              )}
-            </button>
-          )}
         </div>
       </div>
     </div>
   );
+};
+
+export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = (props) => {
+  if (!props.isOpen) return null;
+  return <GoogleAuthModalInner {...props} />;
 };

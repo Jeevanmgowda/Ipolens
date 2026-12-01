@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requestLogger } from '@/lib/logger.util';
 import { z } from 'zod';
 import { DatabaseUnavailableError } from '@/db';
 import { getAuthenticatedUser, unauthorizedResponse } from '@/lib/security/session';
@@ -34,12 +35,12 @@ const NoteBody = z.object({
   note: z.string().max(500).optional(),
 });
 
-function fail(err: unknown, where: string) {
+function fail(err: unknown, where: string, request: Request) {
   if (err instanceof AllotmentNoteError) return NextResponse.json({ success: false, error: err.message }, { status: err.status });
   if (err instanceof DatabaseUnavailableError) {
     return NextResponse.json({ success: false, error: 'Saved results are temporarily unavailable.' }, { status: 503 });
   }
-  console.error(`[API] /api/allotment/notes ${where}:`, err);
+  requestLogger(request, `/api/allotment/notes ${where}`).error('Request failed', { err });
   return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
 }
 
@@ -65,7 +66,7 @@ export async function GET(request: Request) {
     ]);
     return NextResponse.json({ success: true, data: { symbol: symbol.data, notes, applications, following } });
   } catch (err) {
-    return fail(err, 'GET');
+    return fail(err, 'GET', request);
   }
 }
 
@@ -86,7 +87,7 @@ export async function POST(request: Request) {
   try {
     return NextResponse.json({ success: true, data: await saveNote(user.id, body.data) });
   } catch (err) {
-    return fail(err, 'POST');
+    return fail(err, 'POST', request);
   }
 }
 
@@ -103,6 +104,6 @@ export async function DELETE(request: Request) {
     if (!removed) return NextResponse.json({ success: false, error: 'Note not found.' }, { status: 404 });
     return NextResponse.json({ success: true });
   } catch (err) {
-    return fail(err, 'DELETE');
+    return fail(err, 'DELETE', request);
   }
 }

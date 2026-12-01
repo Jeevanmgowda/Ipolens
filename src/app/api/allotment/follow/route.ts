@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requestLogger } from '@/lib/logger.util';
 import { z } from 'zod';
 import { DatabaseUnavailableError } from '@/db';
 import { getAuthenticatedUser, unauthorizedResponse } from '@/lib/security/session';
@@ -17,11 +18,11 @@ const SymbolSchema = z
   .regex(/^[A-Za-z0-9&._-]+$/)
   .transform((s) => s.toUpperCase());
 
-function fail(err: unknown, where: string) {
+function fail(err: unknown, where: string, request: Request) {
   if (err instanceof DatabaseUnavailableError) {
     return NextResponse.json({ success: false, error: 'Allotment alerts are temporarily unavailable.' }, { status: 503 });
   }
-  console.error(`[API] /api/allotment/follow ${where}:`, err);
+  requestLogger(request, `/api/allotment/follow ${where}`).error('Request failed', { err });
   return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
 }
 
@@ -36,7 +37,7 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json({ success: true, data: { symbol: symbol.data, following: await isFollowing(user.id, symbol.data) } });
   } catch (err) {
-    return fail(err, 'GET');
+    return fail(err, 'GET', request);
   }
 }
 
@@ -58,7 +59,7 @@ export async function POST(request: Request) {
     await followIpo(user.id, ipo.symbol);
     return NextResponse.json({ success: true, data: { symbol: ipo.symbol, following: true, allotmentDate: ipo.allotmentDate } });
   } catch (err) {
-    return fail(err, 'POST');
+    return fail(err, 'POST', request);
   }
 }
 
@@ -72,6 +73,6 @@ export async function DELETE(request: Request) {
     await unfollowIpo(user.id, symbol.data);
     return NextResponse.json({ success: true, data: { symbol: symbol.data, following: false } });
   } catch (err) {
-    return fail(err, 'DELETE');
+    return fail(err, 'DELETE', request);
   }
 }

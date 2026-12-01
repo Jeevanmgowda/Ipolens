@@ -1,24 +1,32 @@
 import { NextResponse } from 'next/server';
-import { validateAndRegisterUser } from '@/services/authStore';
+import { registerUserAccount } from '@/services/authStore';
 import { createSession } from '@/lib/security/session';
 import { sanitizeString } from '@/lib/security/sanitize';
 import { publicErrorMessage } from '@/lib/security/apiError';
+import { DatabaseUnavailableError } from '@/db';
 
 export async function POST(request: Request) {
   try {
-    const rawBody = await request.json();
+    const rawBody = await request.json().catch(() => null);
+    if (!rawBody || typeof rawBody !== 'object') {
+      return NextResponse.json({ success: false, error: 'Invalid registration payload.' }, { status: 400 });
+    }
     const body = {
       ...rawBody,
-      name: rawBody.name ? sanitizeString(rawBody.name) : '',
-      email: rawBody.email ? sanitizeString(rawBody.email) : '',
-      primaryPan: rawBody.primaryPan ? sanitizeString(rawBody.primaryPan).toUpperCase() : undefined,
+      name: typeof rawBody.name === 'string' ? sanitizeString(rawBody.name) : '',
+      email: typeof rawBody.email === 'string' ? sanitizeString(rawBody.email) : '',
+      password: typeof rawBody.password === 'string' ? rawBody.password : '',
+      primaryPan:
+        typeof rawBody.primaryPan === 'string' && rawBody.primaryPan.trim()
+          ? sanitizeString(rawBody.primaryPan).toUpperCase()
+          : undefined,
     };
-    const result = validateAndRegisterUser(body);
+    const result = await registerUserAccount(body);
 
     if (!result.valid || !result.user) {
       return NextResponse.json(
         { success: false, error: result.error || 'Registration failed' },
-        { status: 400 }
+        { status: result.statusCode || 400 }
       );
     }
 
@@ -40,9 +48,14 @@ export async function POST(request: Request) {
       maxAge: maxAgeSeconds,
     });
 
-
     return response;
-  } catch (err: any) {
+  } catch (err: unknown) {
+    if (err instanceof DatabaseUnavailableError) {
+      return NextResponse.json(
+        { success: false, error: 'Registration service temporarily unavailable. Please try again.' },
+        { status: 503 }
+      );
+    }
     console.error('[API] /api/auth/signup:', err);
     return NextResponse.json(
       { success: false, error: publicErrorMessage(err, 'Internal server error') },

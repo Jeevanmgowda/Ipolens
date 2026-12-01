@@ -1,128 +1,139 @@
 /**
- * Centralized logging utility for IPOLENS backend services.
- * Provides structured logging with appropriate log levels.
+ * Structured server logging for IPOLENS.
+ *
+ * - Production: one JSON object per line ({ time, level, msg, requestId?, ...context }) so Vercel and
+ *   log drains can filter by field. Development: a short readable line.
+ * - LOG_LEVEL (debug | info | warn | error, default info; debug in development) filters output.
+ * - Redaction: values under sensitive keys (password, token, secret, cookie, authorization, pan, ...)
+ *   become "[redacted]"; PANs, emails, bearer tokens and connection-string credentials inside any
+ *   string are masked. Applies to messages, context and Error messages/stacks.
  */
 
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+export type LogContext = Record<string, unknown>;
+
 export interface LogEntry {
-  timestamp: string;
-  level: 'debug' | 'info' | 'warn' | 'error';
-  message: string;
-  context?: Record<string, any>;
+  time: string;
+  level: LogLevel;
+  msg: string;
+  [key: string]: unknown;
 }
 
-class Logger {
-  private logLevel: string;
-  private logBuffer: LogEntry[];
+const LEVELS: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 };
 
-  constructor() {
-    this.logLevel = process.env.LOG_LEVEL?.toLowerCase() || 'info';
-    this.logBuffer = [];
-    // Enable structured logging in production
-    this.logLevel = 'production' in process.env ? 'info' : this.logLevel;
+const SENSITIVE_KEY =
+  /pass(word)?|secret|token|authorization|cookie|session|api[-_]?key|private[-_]?key|otp|totp|pin$|^pan$|pan[-_]?(number|encrypted)|salt|hash|credential|phone/i;
+
+const MAX_STRING = 2000;
+const MAX_DEPTH = 5;
+
+/** Masks secrets and personal data inside free text. */
+export function redactText(input: string): string {
+  return input
+    .replace(/\b([A-Z]{5})[0-9]{4}([A-Z])\b/gi, (_m, a: string, b: string) => `${a.toUpperCase()}****${b.toUpperCase()}`)
+    .replace(/\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g, '$1***@$2')
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [redacted]')
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)([^\s:/@]+):([^\s@/]+)@/gi, '$1$2:[redacted]@')
+    .replace(/\b(sess_|sk_|pk_live_|ghp_|AIza)[A-Za-z0-9_-]{8,}/g, '$1[redacted]')
+    .slice(0, MAX_STRING);
+}
+
+/** Deep-copies a value with sensitive fields and strings redacted. */
+export function redact(value: unknown, depth = 0, seen = new WeakSet<object>()): unknown {
+  if (value === null || value === undefined) return value;
+  if (typeof value === 'string') return redactText(value);
+  if (typeof value === 'number' || typeof value === 'boolean') return value;
+  if (typeof value === 'bigint') return value.toString();
+  if (typeof value === 'function' || typeof value === 'symbol') return undefined;
+  if (value instanceof Date) return value.toISOString();
+  if (value instanceof Error) {
+    const out: Record<string, unknown> = { name: value.name, message: redactText(value.message) };
+    if (value.stack) out.stack = redactText(value.stack.split('\n').slice(0, 8).join('\n'));
+    const code = (value as { code?: unknown }).code;
+    if (typeof code === 'string' || typeof code === 'number') out.code = code;
+    return out;
+  }
+  if (typeof value !== 'object') return String(value);
+  if (seen.has(value)) return '[circular]';
+  if (depth >= MAX_DEPTH) return '[truncated]';
+  seen.add(value);
+  if (Array.isArray(value)) return value.slice(0, 50).map((v) => redact(v, depth + 1, seen));
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    out[k] = SENSITIVE_KEY.test(k) && v !== null && v !== undefined && typeof v !== 'boolean' ? '[redacted]' : redact(v, depth + 1, seen);
+  }
+  return out;
+}
+
+function threshold(): number {
+  const configured = process.env.LOG_LEVEL?.toLowerCase() as LogLevel | undefined;
+  if (configured && configured in LEVELS) return LEVELS[configured];
+  return process.env.NODE_ENV === 'production' ? LEVELS.info : LEVELS.debug;
+}
+
+const BUFFER_LIMIT = 200;
+
+export class Logger {
+  private readonly buffer: LogEntry[] = [];
+
+  constructor(private readonly bound: LogContext = {}) {}
+
+  /** A logger that adds the same fields (e.g. requestId, route) to every entry. */
+  child(context: LogContext): Logger {
+    return new Logger({ ...this.bound, ...context });
   }
 
-  private log(level: LogEntry['level'], message: string, context?: Record<string, any>): void {
-    const entry: LogEntry = {
-      timestamp: new Date().toISOString(),
-      level,
-      message,
-      context,
-    };
+  private write(level: LogLevel, msg: string, context?: LogContext): void {
+    if (LEVELS[level] < threshold()) return;
+    const fields = redact({ ...this.bound, ...(context ?? {}) }) as Record<string, unknown>;
+    const entry: LogEntry = { time: new Date().toISOString(), level, msg: redactText(msg), ...fields };
 
-    // Buffer for potential later async processing
-    this.logBuffer.push(entry);
+    // Recent entries for tests and diagnostics; already redacted.
+    this.buffer.push(entry);
+    if (this.buffer.length > BUFFER_LIMIT) this.buffer.splice(0, this.buffer.length - BUFFER_LIMIT);
 
-    // Keep buffer size manageable
-    if (this.logBuffer.length > 1000) {
-      this.logBuffer.splice(0, this.logBuffer.length - 500);
-    }
-
-    // Production vs development logging
+    const sink = level === 'error' ? console.error : level === 'warn' ? console.warn : level === 'debug' ? console.debug : console.info;
     if (process.env.NODE_ENV === 'production') {
-      this.productionLog(level, message, context);
+      sink(JSON.stringify(entry));
     } else {
-      this.developmentLog(level, message, context);
+      const extra = Object.keys(fields).length ? ` ${JSON.stringify(fields)}` : '';
+      sink(`[${level.toUpperCase()}] ${entry.msg}${extra}`);
     }
   }
 
-  private productionLog(level: LogEntry['level'], message: string, context?: Record<string, any>): void {
-    const timestamp = new Date().toISOString();
-    const contextStr = context && Object.keys(context).length ? ` ${JSON.stringify(context)}` : '';
+  debug = (msg: string, context?: LogContext) => this.write('debug', msg, context);
+  info = (msg: string, context?: LogContext) => this.write('info', msg, context);
+  warn = (msg: string, context?: LogContext) => this.write('warn', msg, context);
+  error = (msg: string, context?: LogContext) => this.write('error', msg, context);
 
-    switch (level) {
-      case 'error':
-        console.error(`[ERROR] ${timestamp} - ${message}${contextStr}`);
-        break;
-      case 'warn':
-        console.warn(`[WARN] ${timestamp} - ${message}${contextStr}`);
-        break;
-      case 'info':
-        console.info(`[INFO] ${timestamp} - ${message}${contextStr}`);
-        break;
-      case 'debug':
-        console.debug(`[DEBUG] ${timestamp} - ${message}${contextStr}`);
-        break;
-    }
-  }
-
-  private developmentLog(level: LogEntry['level'], message: string, context?: Record<string, any>): void {
-    const color = this.getLogColor(level);
-    const contextStr = context && Object.keys(context).length ? ` ${JSON.stringify(context)}` : '';
-
-    console.log(
-      `${color}[${level.toUpperCase()}]${this.reset}
-      ${new Date().toISOString()} - ${message}${contextStr}`
-    );
-  }
-
-  private getLogColor(level: LogEntry['level']): string {
-    switch (level) {
-      case 'error':
-        return '\x1b[31m'; // Red
-      case 'warn':
-        return '\x1b[33m'; // Yellow
-      case 'info':
-        return '\x1b[36m'; // Cyan
-      case 'debug':
-        return '\x1b[90m'; // Gray
-      default:
-        return '\x1b[37m'; // White
-    }
-  }
-
-  private reset = '\x1b[0m';
-
-  // Log level getters
-  get debug(): (message: string, context?: Record<string, any>) => void {
-    return (message: string, context?: Record<string, any>) => this.log('debug', message, context);
-  }
-
-  get info(): (message: string, context?: Record<string, any>) => void {
-    return (message: string, context?: Record<string, any>) => this.log('info', message, context);
-  }
-
-  get warn(): (message: string, context?: Record<string, any>) => void {
-    return (message: string, context?: Record<string, any>) => this.log('warn', message, context);
-  }
-
-  get error(): (message: string, context?: Record<string, any>) => void {
-    return (message: string, context?: Record<string, any>) => this.log('error', message, context);
-  }
-
-  // Export captured logs for monitoring
   exportLogs(): LogEntry[] {
-    return [...this.logBuffer];
+    return [...this.buffer];
   }
 
-  // Clear logs (used in tests)
   clearLogs(): void {
-    this.logBuffer = [];
+    this.buffer.length = 0;
   }
 }
 
 export const logger = new Logger();
 
-// Convenience logging functions
+/** Header the proxy sets on every request and response. */
+export const REQUEST_ID_HEADER = 'x-request-id';
+
+const REQUEST_ID_RE = /^[A-Za-z0-9._-]{8,64}$/;
+
+/** Keeps a caller-supplied id only when it is short and safe to log; otherwise makes a new one. */
+export function resolveRequestId(incoming: string | null | undefined): string {
+  return incoming && REQUEST_ID_RE.test(incoming) ? incoming : crypto.randomUUID();
+}
+
+/** A logger tagged with the request's id (set by src/proxy.ts) and the route name. */
+export function requestLogger(request: Request | { headers: Headers }, route?: string): Logger {
+  const requestId = request.headers.get(REQUEST_ID_HEADER) ?? undefined;
+  return logger.child({ ...(requestId ? { requestId } : {}), ...(route ? { route } : {}) });
+}
+
+// Convenience functions (kept for existing callers).
 export const log = {
   debug: logger.debug,
   info: logger.info,

@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { INVALID_CREDENTIALS_MESSAGE, validateSignInCredentials } from '@/services/authStore';
+import { INVALID_CREDENTIALS_MESSAGE, authenticateUserWithPassword } from '@/services/authStore';
 import { applyRateLimitHeaders, checkRateLimitDistributed } from '@/lib/security/rateLimiter';
 import { createSession } from '@/lib/security/session';
 import { sanitizeString } from '@/lib/security/sanitize';
 import { publicErrorMessage } from '@/lib/security/apiError';
+import { DatabaseUnavailableError } from '@/db';
 
 export async function POST(request: Request) {
   try {
@@ -28,7 +29,7 @@ export async function POST(request: Request) {
       ...rawBody,
       email: rawBody.email ? sanitizeString(rawBody.email) : '',
     };
-    const result = validateSignInCredentials(body);
+    const result = await authenticateUserWithPassword(body);
 
     if (!result.valid || !result.user) {
       return NextResponse.json(
@@ -56,9 +57,14 @@ export async function POST(request: Request) {
       maxAge: maxAgeSeconds,
     });
 
-
     return response;
-  } catch (err: any) {
+  } catch (err: unknown) {
+    if (err instanceof DatabaseUnavailableError) {
+      return NextResponse.json(
+        { success: false, error: 'Authentication service temporarily unavailable. Please try again.' },
+        { status: 503 }
+      );
+    }
     console.error('[API] /api/auth/signin:', err);
     return NextResponse.json(
       { success: false, error: publicErrorMessage(err, 'Internal server error') },

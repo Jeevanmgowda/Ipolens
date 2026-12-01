@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requestLogger } from '@/lib/logger.util';
 import { z } from 'zod';
 import { DatabaseUnavailableError } from '@/db';
 import { getAuthenticatedUser, unauthorizedResponse } from '@/lib/security/session';
@@ -49,7 +50,7 @@ export async function POST(request: Request) {
         { status: 503 }
       );
     }
-    console.error('[API] /api/allotment/check-family:', err);
+    requestLogger(request, '/api/allotment/check-family').error('Request failed', { err });
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }

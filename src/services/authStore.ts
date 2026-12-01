@@ -4,9 +4,17 @@ import { User, SignInCredentials, SignUpCredentials, GoogleAuthPayload } from '.
 import { isValidEmail } from '../lib/security/sanitize';
 import { isValidPan } from './duplicateEnforcer';
 import { hashPassword, verifyPassword } from '../lib/security/passwordHash';
-import { hashPanForLookup, isRawPan, maskPan } from '../lib/security/panEncryption';
-import { eq } from 'drizzle-orm';
-import { db, isDatabaseActive, isPostgresConfigured, reportDatabaseFailure, schema } from '../db';
+import { encryptPan, hashPanForLookup, isRawPan, maskPan } from '../lib/security/panEncryption';
+import { count, eq } from 'drizzle-orm';
+import {
+  DatabaseUnavailableError,
+  getDb,
+  isDatabaseConfigured,
+  isPostgresConfigured,
+  reportDatabaseFailure,
+  schema,
+  type Database,
+} from '../db';
 
 export interface RegisteredUserRecord extends User {
   passwordHash: string;
@@ -49,14 +57,28 @@ export function toPublicUser(record: User & Partial<RegisteredUserRecord>): User
  * a plain-text primary_pan is replaced by its masked form plus the keyed hash.
  * Returns the secured values; the database write is best effort.
  */
+function getActiveDb(): Database | null {
+  if (!isDatabaseConfigured()) return null;
+  try {
+    return getDb();
+  } catch (err) {
+    if (process.env.NODE_ENV === 'production') {
+      throw err instanceof DatabaseUnavailableError ? err : new DatabaseUnavailableError();
+    }
+    reportDatabaseFailure('accessing auth DB', err);
+    return null;
+  }
+}
+
 export async function secureLegacyPrimaryPan(
   userId: string,
   storedPan: string | null | undefined
 ): Promise<{ primaryPan?: string; primaryPanHash?: string }> {
   const secured = securePrimaryPan(storedPan || undefined);
-  if (!storedPan || !isRawPan(storedPan) || !isDatabaseActive() || !db) return secured;
+  const activeDb = getActiveDb();
+  if (!storedPan || !isRawPan(storedPan) || !activeDb) return secured;
   try {
-    await db
+    await activeDb
       .update(schema.usersTable)
       .set({ primaryPan: secured.primaryPan ?? null, primaryPanHash: secured.primaryPanHash ?? null })
       .where(eq(schema.usersTable.id, userId));
@@ -70,9 +92,10 @@ export async function secureLegacyPrimaryPan(
 export async function getPrimaryPanHash(userId: string): Promise<string | undefined> {
   const cached = registeredUsersStore.find((u) => u.id === userId);
   if (cached?.primaryPanHash) return cached.primaryPanHash;
-  if (!isDatabaseActive() || !db) return undefined;
+  const activeDb = getActiveDb();
+  if (!activeDb) return undefined;
   try {
-    const rows = await db
+    const rows = await activeDb
       .select({ primaryPan: schema.usersTable.primaryPan, primaryPanHash: schema.usersTable.primaryPanHash })
       .from(schema.usersTable)
       .where(eq(schema.usersTable.id, userId))
@@ -137,10 +160,11 @@ const DEMO_USER_RECORDS: RegisteredUserRecord[] = [
   },
 ];
 
-// In-memory user store, seeded with the demo accounts only outside production.
-export const registeredUsersStore: RegisteredUserRecord[] = isDemoAccountsEnabled()
-  ? DEMO_USER_RECORDS.map((u) => ({ ...u, ...securePrimaryPan(u.primaryPan) }))
-  : [];
+// In-memory test store: seeded with test fixtures only in automated tests (never in dev or prod).
+export const registeredUsersStore: RegisteredUserRecord[] =
+  process.env.NODE_ENV === 'test' && isDemoAccountsEnabled()
+    ? DEMO_USER_RECORDS.map((u) => ({ ...u, ...securePrimaryPan(u.primaryPan) }))
+    : [];
 
 // One message for unknown email and wrong password, so sign-in does not reveal
 // which emails have accounts (docs/security/AUDIT_2026-11-27.md, M2).
@@ -274,9 +298,10 @@ export function validateAndRegisterUser(creds: SignUpCredentials): { valid: bool
   registeredUsersStore.push(newUser);
 
   // Synchronize to PostgreSQL if configured
-  if (isPostgresConfigured && db) {
+  const activeDb = getActiveDb();
+  if (isPostgresConfigured && activeDb) {
     try {
-      db.insert(schema.usersTable).values({
+      activeDb.insert(schema.usersTable).values({
         id: newUser.id,
         name: newUser.name,
         email: newUser.email,
@@ -287,7 +312,7 @@ export function validateAndRegisterUser(creds: SignUpCredentials): { valid: bool
         primaryPan: newUser.primaryPan,
         primaryPanHash: newUser.primaryPanHash,
         createdAt: new Date(newUser.createdAt),
-      }).then(() => {}).catch((e: any) => console.warn('[AuthStore] Error syncing user to DB:', e));
+      }).then(() => {}).catch((e: unknown) => console.warn('[AuthStore] Error syncing user to DB:', e));
     } catch (e) {
       console.warn('[AuthStore] Notice inserting user to DB:', e);
     }
@@ -333,7 +358,7 @@ export function registerOrLoginWithGoogle(googleData: GoogleAuthPayload): { vali
     id: `usr_g_${crypto.randomUUID()}`,
     name: name?.trim() || email.split('@')[0],
     email: normalizedEmail,
-    avatarUrl: avatarUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(name || email)}`,
+    avatarUrl: safeAvatarUrl(avatarUrl),
     passwordHash: hash,
     passwordSalt: salt,
     role,
@@ -346,4 +371,310 @@ export function registerOrLoginWithGoogle(googleData: GoogleAuthPayload): { vali
 
   registeredUsersStore.push(newUser);
   return { valid: true, user: toPublicUser(newUser) };
+}
+
+// ---------------------------------------------------------------------------
+// Async database-first authentication & registration service (used by API routes)
+// ---------------------------------------------------------------------------
+
+function safeAvatarUrl(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:') return parsed.toString();
+  } catch {
+    // ignore malformed avatar URL
+  }
+  return undefined;
+}
+
+function roleForCategory(category: User['investorCategory']): User['role'] {
+  if (category === 'Institutional') return 'institutional';
+  if (category === 'bNII' || category === 'sNII') return 'hni';
+  return 'retail';
+}
+
+async function countUserPans(activeDb: Database, userId: string): Promise<number> {
+  try {
+    const rows = await activeDb
+      .select({ total: count() })
+      .from(schema.familyPansTable)
+      .where(eq(schema.familyPansTable.userId, userId));
+    return Number(rows[0]?.total ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
+async function persistPrimaryPanProfile(
+  activeDb: Database,
+  userId: string,
+  holderName: string,
+  rawPan: string
+): Promise<void> {
+  const clean = rawPan.trim().toUpperCase();
+  if (!isRawPan(clean)) return;
+  const panHash = hashPanForLookup(clean);
+  const panEncrypted = encryptPan(clean);
+  await activeDb.insert(schema.familyPansTable).values({
+    id: `pan_${crypto.randomUUID()}`,
+    userId,
+    name: holderName,
+    relationship: 'Self',
+    pan: maskPan(clean),
+    panEncrypted,
+    panHash,
+    broker: 'Primary Demat',
+  });
+}
+
+async function dbRowToPublicUser(
+  activeDb: Database,
+  row: typeof schema.usersTable.$inferSelect
+): Promise<User> {
+  const { primaryPan } = row.primaryPanHash
+    ? { primaryPan: row.primaryPan || undefined }
+    : await secureLegacyPrimaryPan(row.id, row.primaryPan);
+  const panCount = await countUserPans(activeDb, row.id);
+  return toPublicUser({
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    avatarUrl: row.avatarUrl || undefined,
+    role: row.role as User['role'],
+    investorCategory: normalizeInvestorCategory(row.investorCategory),
+    primaryPan,
+    panCount: panCount > 0 ? panCount : primaryPan ? 1 : 0,
+    dematCount: 0,
+    createdAt: row.createdAt.toISOString(),
+  });
+}
+
+export async function authenticateUserWithPassword(
+  creds: SignInCredentials
+): Promise<{ valid: boolean; error?: string; user?: User }> {
+  const { email, password } = creds;
+  if (!email || !email.trim()) {
+    return { valid: false, error: 'Email address is required.' };
+  }
+  if (!password) {
+    return { valid: false, error: 'Password is required.' };
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const activeDb = getActiveDb();
+
+  if (activeDb) {
+    const rows = await activeDb
+      .select()
+      .from(schema.usersTable)
+      .where(eq(schema.usersTable.email, normalizedEmail))
+      .limit(1);
+
+    const row = rows[0];
+    if (row) {
+      if (!row.salt || !row.passwordHash) {
+        return { valid: false, error: 'Account credentials must be reset.' };
+      }
+      const matches = verifyPassword(password, row.passwordHash, row.salt);
+      if (!matches) {
+        return { valid: false, error: INVALID_CREDENTIALS_MESSAGE };
+      }
+      return { valid: true, user: await dbRowToPublicUser(activeDb, row) };
+    }
+
+    // In tests, fall through to seeded test users if not inserted in DB yet.
+    if (process.env.NODE_ENV !== 'test') {
+      const dummy = getDummyCredential();
+      verifyPassword(password.slice(0, 128), dummy.hash, dummy.salt);
+      return { valid: false, error: INVALID_CREDENTIALS_MESSAGE };
+    }
+  }
+
+  return validateSignInCredentials(creds);
+}
+
+export async function registerUserAccount(
+  creds: SignUpCredentials
+): Promise<{ valid: boolean; error?: string; statusCode?: number; user?: User }> {
+  const { name, email, password, primaryPan, termsAccepted } = creds;
+  const investorCategory = normalizeInvestorCategory(creds.investorCategory);
+
+  if (!name || name.trim().length < 2) {
+    return { valid: false, error: 'Full name must be at least 2 characters.', statusCode: 400 };
+  }
+  if (name.trim().length > 100) {
+    return { valid: false, error: 'Full name must be at most 100 characters.', statusCode: 400 };
+  }
+  if (!email || !isValidEmail(email.trim())) {
+    return { valid: false, error: 'Please enter a valid email address.', statusCode: 400 };
+  }
+  const passwordProblem = passwordPolicyError(password, email);
+  if (passwordProblem) {
+    return { valid: false, error: passwordProblem, statusCode: 400 };
+  }
+  if (!termsAccepted) {
+    return { valid: false, error: 'You must accept the terms of service and SEBI disclosures.', statusCode: 400 };
+  }
+  if (primaryPan && primaryPan.trim() && !isValidPan(primaryPan.trim())) {
+    return { valid: false, error: 'Invalid PAN format. PAN must be 10 characters (e.g. ABCDE1234F).', statusCode: 400 };
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const activeDb = getActiveDb();
+
+  if (activeDb) {
+    const existing = await activeDb
+      .select({ id: schema.usersTable.id })
+      .from(schema.usersTable)
+      .where(eq(schema.usersTable.email, normalizedEmail))
+      .limit(1);
+    if (existing.length > 0) {
+      return {
+        valid: false,
+        statusCode: 409,
+        error: 'An account with this email address already exists. Please sign in.',
+      };
+    }
+
+    const { hash, salt } = hashPassword(password);
+    const secured = securePrimaryPan(primaryPan);
+    const id = `usr_${crypto.randomUUID()}`;
+    const role = roleForCategory(investorCategory);
+    const now = new Date();
+
+    try {
+      await activeDb.insert(schema.usersTable).values({
+        id,
+        name: name.trim(),
+        email: normalizedEmail,
+        passwordHash: hash,
+        salt,
+        role,
+        investorCategory,
+        primaryPan: secured.primaryPan ?? null,
+        primaryPanHash: secured.primaryPanHash ?? null,
+        termsAccepted: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+    } catch (err: unknown) {
+      const code = (err as { code?: string; cause?: { code?: string } })?.code || (err as { cause?: { code?: string } })?.cause?.code;
+      if (code === '23505') {
+        return {
+          valid: false,
+          statusCode: 409,
+          error: 'An account with this email address already exists. Please sign in.',
+        };
+      }
+      throw err;
+    }
+
+    if (primaryPan && primaryPan.trim()) {
+      await persistPrimaryPanProfile(activeDb, id, name.trim(), primaryPan);
+    }
+
+    const [created] = await activeDb
+      .select()
+      .from(schema.usersTable)
+      .where(eq(schema.usersTable.id, id))
+      .limit(1);
+
+    return { valid: true, user: await dbRowToPublicUser(activeDb, created) };
+  }
+
+  return validateAndRegisterUser(creds);
+}
+
+export async function authenticateOrRegisterGoogleUser(
+  googleData: GoogleAuthPayload
+): Promise<{ valid: boolean; error?: string; user?: User }> {
+  const { email, name, avatarUrl, investorCategory, primaryPan } = googleData;
+  if (!email || !isValidEmail(email.trim())) {
+    return { valid: false, error: 'A valid Google account email is required.' };
+  }
+  if (primaryPan && primaryPan.trim() && !isValidPan(primaryPan.trim())) {
+    return { valid: false, error: 'Invalid PAN format. PAN must be 10 characters (e.g. ABCDE1234F).' };
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const verifiedAvatar = safeAvatarUrl(avatarUrl);
+  const activeDb = getActiveDb();
+
+  if (activeDb) {
+    const existingRows = await activeDb
+      .select()
+      .from(schema.usersTable)
+      .where(eq(schema.usersTable.email, normalizedEmail))
+      .limit(1);
+
+    if (existingRows.length > 0) {
+      const existing = existingRows[0];
+      const updates: Partial<typeof schema.usersTable.$inferInsert> = { updatedAt: new Date() };
+      if (verifiedAvatar && verifiedAvatar !== existing.avatarUrl) {
+        updates.avatarUrl = verifiedAvatar;
+      }
+      if (name?.trim() && existing.name === existing.email.split('@')[0]) {
+        updates.name = name.trim().slice(0, 100);
+      }
+      await activeDb.update(schema.usersTable).set(updates).where(eq(schema.usersTable.id, existing.id));
+      const [refreshed] = await activeDb
+        .select()
+        .from(schema.usersTable)
+        .where(eq(schema.usersTable.id, existing.id))
+        .limit(1);
+      return { valid: true, user: await dbRowToPublicUser(activeDb, refreshed) };
+    }
+
+    const category = normalizeInvestorCategory(investorCategory);
+    const role = roleForCategory(category);
+    const { hash, salt } = hashPassword(crypto.randomBytes(32).toString('hex'));
+    const secured = securePrimaryPan(primaryPan);
+    const id = `usr_g_${crypto.randomUUID()}`;
+    const displayName = (name?.trim() || normalizedEmail.split('@')[0]).slice(0, 100);
+    const now = new Date();
+
+    try {
+      await activeDb.insert(schema.usersTable).values({
+        id,
+        name: displayName,
+        email: normalizedEmail,
+        passwordHash: hash,
+        salt,
+        role,
+        investorCategory: category,
+        primaryPan: secured.primaryPan ?? null,
+        primaryPanHash: secured.primaryPanHash ?? null,
+        avatarUrl: verifiedAvatar ?? null,
+        termsAccepted: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+    } catch (err: unknown) {
+      const code = (err as { code?: string; cause?: { code?: string } })?.code || (err as { cause?: { code?: string } })?.cause?.code;
+      if (code === '23505') {
+        const [raceRow] = await activeDb
+          .select()
+          .from(schema.usersTable)
+          .where(eq(schema.usersTable.email, normalizedEmail))
+          .limit(1);
+        if (raceRow) return { valid: true, user: await dbRowToPublicUser(activeDb, raceRow) };
+      }
+      throw err;
+    }
+
+    if (primaryPan && primaryPan.trim()) {
+      await persistPrimaryPanProfile(activeDb, id, displayName, primaryPan);
+    }
+
+    const [created] = await activeDb
+      .select()
+      .from(schema.usersTable)
+      .where(eq(schema.usersTable.id, id))
+      .limit(1);
+
+    return { valid: true, user: await dbRowToPublicUser(activeDb, created) };
+  }
+
+  return registerOrLoginWithGoogle({ ...googleData, avatarUrl: verifiedAvatar });
 }

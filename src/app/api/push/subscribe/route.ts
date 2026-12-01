@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requestLogger } from '@/lib/logger.util';
 import { z } from 'zod';
 import { and, eq } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
       });
     return NextResponse.json({ success: true });
   } catch (err) {
-    console.error('[API] /api/push/subscribe POST:', err);
+    requestLogger(request, '/api/push/subscribe POST').error('Request failed', { err });
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }
@@ -56,7 +57,7 @@ export async function DELETE(request: Request) {
       .where(and(eq(schema.pushSubscriptionsTable.endpoint, parsed.data.endpoint), eq(schema.pushSubscriptionsTable.userId, user.id)));
     return NextResponse.json({ success: true });
   } catch (err) {
-    console.error('[API] /api/push/subscribe DELETE:', err);
+    requestLogger(request, '/api/push/subscribe DELETE').error('Request failed', { err });
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }
