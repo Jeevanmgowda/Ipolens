@@ -112,15 +112,13 @@ export const AuthShell: React.FC<AuthShellProps> = ({ mode, children }) => {
               />
 
               <div className="p-6 sm:p-8 space-y-5">
-                <div
-                  role="tablist"
+                <nav
                   aria-label="Authentication mode"
                   className="grid grid-cols-2 p-1 rounded-xl bg-[#050811] border border-white/[0.08]"
                 >
                   <Link
                     href="/signin"
-                    role="tab"
-                    aria-selected={isSignIn}
+                    aria-current={isSignIn ? 'page' : undefined}
                     className={`text-center py-2 rounded-lg text-xs font-semibold transition ${
                       isSignIn
                         ? 'bg-white/[0.1] text-white shadow-sm'
@@ -131,8 +129,7 @@ export const AuthShell: React.FC<AuthShellProps> = ({ mode, children }) => {
                   </Link>
                   <Link
                     href="/signup"
-                    role="tab"
-                    aria-selected={!isSignIn}
+                    aria-current={!isSignIn ? 'page' : undefined}
                     className={`text-center py-2 rounded-lg text-xs font-semibold transition ${
                       !isSignIn
                         ? 'bg-white/[0.1] text-white shadow-sm'
@@ -141,7 +138,7 @@ export const AuthShell: React.FC<AuthShellProps> = ({ mode, children }) => {
                   >
                     Create Account
                   </Link>
-                </div>
+                </nav>
 
                 {children}
               </div>
