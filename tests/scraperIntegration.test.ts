@@ -105,7 +105,7 @@ describe('Python Scraper Integration Pipeline', () => {
     const prevDbUrl = process.env.DATABASE_URL;
     delete process.env.DATABASE_URL;
     try {
-      const offline = await GET();
+      const offline = await GET(new Request('http://localhost/api/scraper/sync'));
       expect(offline.status).toBe(503);
     } finally {
       if (prevDbUrl !== undefined) process.env.DATABASE_URL = prevDbUrl;
@@ -114,7 +114,7 @@ describe('Python Scraper Integration Pipeline', () => {
 
     const { close } = await createTestDatabase();
     try {
-      const res = await GET();
+      const res = await GET(new Request('http://localhost/api/scraper/sync'));
       expect(res.status).toBe(200);
       const json = await res.json();
       expect(json.store).toBe('supabase');

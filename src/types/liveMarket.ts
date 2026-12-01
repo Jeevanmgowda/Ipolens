@@ -70,6 +70,14 @@ export interface LiveMarketIpoItem {
   sector?: string;
   peRatio?: number;
   listingGainPct?: number;
+  /** Latest DRHP analyst rating (4-factor checklist out of 10), when the RHP/DRHP has been analysed. */
+  drhpRating?: {
+    score: number;
+    verdict: 'APPLY' | 'APPLY_FOR_LISTING_GAINS' | 'AVOID' | string;
+    verdictLabel: string;
+    analysedAt: string;
+    documentKind: string | null;
+  };
   /** When the card last received live data (client side). */
   liveCheckedAt?: string;
 }

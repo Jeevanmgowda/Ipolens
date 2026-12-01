@@ -1004,6 +1004,41 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
               <strong className="text-white font-bold">Executive Rationale: </strong>
               {result.verdictReason}
             </p>
+
+            {/* 4-factor checklist from the RHP/DRHP (scored by fixed rules, page-cited facts) */}
+            {result.drhpScorecard && (
+              <div className="mt-4 p-4 rounded-xl bg-slate-950/70 border border-white/5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-white">DRHP checklist rating</span>
+                  <span className="text-sm font-mono font-bold text-cyan-300">{result.drhpScorecard.total.toFixed(1)} / 10</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {result.drhpScorecard.factors.map((f) => (
+                    <div key={f.key} className="p-3 rounded-lg bg-white/[0.03] border border-white/5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-slate-200">{f.label}</span>
+                        <span className="font-mono text-slate-300">
+                          {f.score.toFixed(1)} / {f.max}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 rounded-full bg-white/5 overflow-hidden">
+                        <div className="h-full bg-cyan-400/70" style={{ width: `${Math.max(0, Math.min(100, (f.score / f.max) * 100))}%` }} />
+                      </div>
+                      {f.reasons.length > 0 && (
+                        <ul className="mt-2 space-y-0.5 text-[11px] text-slate-400 list-disc pl-4">
+                          {f.reasons.slice(0, 3).map((r, i) => (
+                            <li key={i}>{r}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[10px] text-slate-500">
+                  {result.source}. Educational analysis from the offer document, not investment advice.
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Deep Live IPO Radar Telemetry Integration Card */}

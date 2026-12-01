@@ -211,6 +211,33 @@ The Python scripts in `scripts/scraper/` are kept for reference only; the app no
 
 ---
 
+### 11b. DRHP Analyst (every IPO)
+
+Each IPO's real offer document (the RHP when filed, else the DRHP, from the links stored in
+`ipos.raw`) is downloaded from SEBI/BSE/NSE, split into page-numbered, section-aware chunks and
+stored in Supabase (`drhp_documents`, `drhp_pages`, `drhp_chunks`). Gemini extracts the facts for
+the 4-factor checklist from retrieved excerpts with page citations; the rating out of 10 is
+computed by fixed rules (`src/lib/services/drhp/scoring.ts`):
+
+1. OFS vs fresh issue · 2. 3-year cash flow and P&L · 3. valuation vs listed peers · 4. risks and growth
+
+- Runs automatically: `node scripts/ingest.mjs drhp` (one analysis), `npm run ingest:watch`
+  (one per cycle), and the Vercel Cron on `/api/scraper/sync?mode=drhp`. Open IPOs go first.
+- `GET /api/ipos/[symbol]/drhp` returns the status and analysis; signed-in users can start one
+  (`POST`) and ask questions answered only from the document (`POST /api/ipos/[symbol]/drhp/ask`).
+- Free-tier friendly: chunks are searchable by full text immediately; embeddings are added a few
+  at a time and topped up on later runs.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | — | required |
+| `GEMINI_ANALYSIS_MODEL` / `GEMINI_FAST_MODEL` | `gemini-flash-latest` | generation models |
+| `GEMINI_FALLBACK_MODELS` | `gemini-3.5-flash,gemini-flash-lite-latest` | tried when a model is overloaded or out of quota |
+| `GEMINI_EMBED_MODEL` | `gemini-embedding-001` | 768-dim embeddings |
+| `DRHP_AUTO_DAILY_LIMIT` | `5` | new analyses per IST day |
+
+---
+
 ### 12. Troubleshooting
 
 - **Server-Sent Events / WebSocket connection dropped:**

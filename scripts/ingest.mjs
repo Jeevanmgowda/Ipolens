@@ -6,6 +6,7 @@
  *   node scripts/ingest.mjs backfill [id] 12-month backfill, batch after batch until done (optional start id)
  *   node scripts/ingest.mjs import-json   one-time import of data/ipos.json
  *   node scripts/ingest.mjs all           live, then backfill, then import-json (first load)
+ *   node scripts/ingest.mjs drhp          analyse the next pending RHP/DRHP (DRHP analyst)
  *   node scripts/ingest.mjs watch         live sync every 15 min in market hours (IST), hourly otherwise
  *
  * IPOLENS_URL overrides the server address (default http://localhost:3000).
@@ -101,14 +102,29 @@ async function watch() {
     } catch (err) {
       console.error(`[${stamp()}] live sync failed: ${err.message}`);
     }
+    // One DRHP analysis per cycle (capped per day by DRHP_AUTO_DAILY_LIMIT on the server).
+    try {
+      await drhp();
+    } catch (err) {
+      console.error(`[${stamp()}] drhp run failed: ${err.message}`);
+    }
     await sleep(isMarketHoursIst() ? 15 * 60_000 : 60 * 60_000);
   }
 }
 
 const mode = process.argv[2] || 'live';
-const run = { live, backfill, 'import-json': importJson, watch, all: async () => { await live(); await backfill(); await importJson(); } }[mode];
+async function drhp() {
+  const { report } = await sync({ mode: 'drhp', max: 1 });
+  console.log(
+    `[${stamp()}] drhp: ${report.pending} pending, ${report.analysedToday}/${report.dailyLimit} today` +
+      (report.started.length ? `, analysing ${report.started.join(', ')} in the background` : ', nothing started') +
+      (report.next.length ? ` (queue: ${report.next.join(', ')})` : '')
+  );
+}
+
+const run = { live, backfill, 'import-json': importJson, drhp, watch, all: async () => { await live(); await backfill(); await importJson(); } }[mode];
 if (!run) {
-  console.error('Usage: node scripts/ingest.mjs <live|backfill|import-json|all|watch>');
+  console.error('Usage: node scripts/ingest.mjs <live|backfill|import-json|drhp|all|watch>');
   process.exit(1);
 }
 run().catch((err) => {

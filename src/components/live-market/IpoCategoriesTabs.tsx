@@ -13,6 +13,7 @@ import {
 import { predictGmpForIpo } from '@/services/mlListingGainModel';
 import { IpoLogo } from '@/components/ui/IpoLogo';
 import { prefetchForCard } from '@/lib/client/marketPrefetch';
+import { DrhpRatingBadge } from './DrhpRatingBadge';
 import {
   Search,
   Filter,
@@ -355,7 +356,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [seriesFilter, setSeriesFilter] = useState<'all' | 'EQ' | 'SME' | 'DEBT'>('all');
   const [watchlistOnly, setWatchlistOnly] = useState<boolean>(false);
-  const [sortBy, setSortBy] = useState<'gmp' | 'subscription' | 'issuesize' | 'listingdate' | 'price' | 'change'>('gmp');
+  const [sortBy, setSortBy] = useState<'gmp' | 'subscription' | 'issuesize' | 'listingdate' | 'price' | 'change' | 'drhp'>('gmp');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   // Render cards in pages: drawing all ~360 listed IPOs at once froze the page on every update.
   const PAGE_SIZE = 24;
@@ -411,6 +412,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
       })
       .sort((a, b) => {
         if (sortBy === 'gmp') return b.gmpPercent - a.gmpPercent;
+        if (sortBy === 'drhp') return (b.drhpRating?.score ?? -1) - (a.drhpRating?.score ?? -1);
         if (sortBy === 'subscription') return b.currentSubscription - a.currentSubscription;
         if (sortBy === 'price') return (b.currentPrice || b.priceHigh) - (a.currentPrice || a.priceHigh);
         if (sortBy === 'change') return (b.dayChangePercent || 0) - (a.dayChangePercent || 0);
@@ -566,6 +568,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
             >
               <option value="gmp">Highest GMP (%)</option>
               <option value="subscription">Highest Subscription (x)</option>
+              <option value="drhp">Highest DRHP Rating</option>
               <option value="price">Issue / Current Price</option>
               <option value="change">Day % Change</option>
               <option value="issuesize">Issue Size</option>
@@ -620,7 +623,8 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                           }`}
                         >
                           {ipo.series}
-                        </span>
+                        </span>{' '}
+                        <DrhpRatingBadge rating={ipo.drhpRating} />
                       </div>
                     </div>
 
@@ -1028,7 +1032,8 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                               }`}
                             >
                               {ipo.series}
-                            </span>
+                            </span>{' '}
+                            <DrhpRatingBadge rating={ipo.drhpRating} compact />
                           </div>
                         </div>
                       </td>

@@ -7,6 +7,10 @@
     {
       "path": "/api/scraper/sync",
       "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/scraper/sync?mode=drhp",
+      "schedule": "30 */2 * * *"
     }
   ]
 }

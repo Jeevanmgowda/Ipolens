@@ -12,6 +12,9 @@ import { clearSupabaseIpoCache } from '@/services/supabaseIpoProvider';
  * Spins up an in-process Postgres (PGlite + pgvector), applies every Drizzle migration in
  * ./drizzle and routes the app's getDb() to it. Each call returns a fresh, empty database.
  */
+// Embedding batches are paced for Gemini's free tier; tests use a fake Gemini, so no pause.
+process.env.DRHP_EMBED_PAUSE_MS ??= '0';
+
 export async function createTestDatabase(): Promise<{ db: Database; close: () => Promise<void> }> {
   const client = new PGlite({ extensions: { vector } });
   const db = drizzle(client, { schema });

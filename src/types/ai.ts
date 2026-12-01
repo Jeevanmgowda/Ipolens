@@ -139,4 +139,11 @@ export interface DrhpAnalysisResult {
   ragIndexReady?: boolean;
   sections?: DrhpSectionOverview[];
   forensicRiskMatrix?: ForensicRiskCategory[];
+  /** Real 4-factor checklist score (src/lib/services/drhp/scoring.ts) when analysed from the RHP/DRHP. */
+  drhpScorecard?: {
+    total: number;
+    verdict: 'APPLY' | 'APPLY_FOR_LISTING_GAINS' | 'AVOID';
+    verdictLabel: string;
+    factors: Array<{ key: string; label: string; score: number; max: number; reasons: string[] }>;
+  };
 }
