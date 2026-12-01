@@ -136,7 +136,7 @@ export default function SignUpPage() {
       <div className="space-y-1">
         <h2 className="text-xl font-bold text-white tracking-tight">Create your free account</h2>
         <p className="text-xs text-slate-400">
-          Set up your database-backed profile in seconds.
+          Register with Google or email.
         </p>
       </div>
 

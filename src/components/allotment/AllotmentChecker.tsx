@@ -556,8 +556,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
       <div className="flex flex-col gap-1">
         <h2 className="text-xl font-bold text-white">Allotment check</h2>
         <p className="text-sm text-slate-400">
-          Check IPO allotment for your own and your family&rsquo;s PANs. Results come from the registrar; when an automatic
-          check isn&rsquo;t possible you get a one-click link to the registrar&rsquo;s page.
+          Check PAN allotment status or open the registrar portal.
         </p>
       </div>
 
@@ -862,8 +861,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
       {tab === 'results' && (
         <section className="space-y-4">
           <p className="text-sm text-slate-400">
-            Check on the registrar&rsquo;s site, then note each result here. Results on applications you recorded in Family
-            PANs also update your applications, portfolio and P&amp;L.
+            Save registrar results here to update applications and portfolio.
             {selected && (
               <>
                 {' '}
@@ -1131,7 +1129,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
       {/* Registrars */}
       {tab === 'registrars' && (
         <section className="space-y-3">
-          <p className="text-sm text-slate-400">Official allotment pages. The registrar&rsquo;s page is always the authoritative result.</p>
+          <p className="text-sm text-slate-400">Official registrar allotment links.</p>
           <ul className="grid gap-3 sm:grid-cols-2">
             {Object.values(REGISTRARS)
               .filter((r) => r.slug !== 'other')

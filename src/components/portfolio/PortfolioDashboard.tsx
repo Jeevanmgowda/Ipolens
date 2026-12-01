@@ -116,7 +116,7 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
             Safe Demat Portfolio & P&L Intelligence
           </h3>
           <p className="text-xs text-slate-400 mt-1">
-            Credential-free demat holdings tracking with ISIN matching and IPO allotment origin linkage.
+            Demat holdings, ISIN matching &amp; IPO origin tracking.
           </p>
         </div>
 

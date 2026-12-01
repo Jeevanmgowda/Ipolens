@@ -82,7 +82,7 @@ export default function SignInPage() {
       <div className="space-y-1">
         <h2 className="text-xl font-bold text-white tracking-tight">Sign in to your account</h2>
         <p className="text-xs text-slate-400">
-          Use verified Google sign-in or your registered IPOLENS credentials.
+          Sign in with Google or email.
         </p>
       </div>
 

@@ -53,10 +53,8 @@ export function Footer() {
         )}
 
         <p className="max-w-4xl leading-relaxed text-slate-500">
-          {SITE_NAME} is an information and research tool. It is not registered with SEBI as an investment adviser or
-          research analyst, and nothing on this site is investment advice. Grey-market premium (GMP) figures are unofficial
-          and unregulated. Market data may be delayed. Check the offer document and consult a registered adviser before
-          investing.
+          {SITE_NAME} is for informational research only — not SEBI-registered investment advice. GMP figures are
+          unofficial; verify offer documents before investing.
         </p>
 
         <p className="text-slate-500">

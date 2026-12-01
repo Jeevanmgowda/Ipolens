@@ -557,9 +557,8 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
             <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
               AI DRHP Prospectus Forensic Analyst
             </h2>
-            <p className="text-xs text-slate-400 mt-1 max-w-2xl leading-relaxed">
-              Automated institutional deep dive analysis of Draft Red Herring Prospectus filings powered by real time
-              primary market telemetry from Live IPO Radar.
+            <p className="text-xs text-slate-400 mt-1 max-w-2xl">
+              RHP/DRHP prospectus summary backed by live IPO telemetry.
             </p>
           </div>
 
@@ -965,7 +964,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                 Analysing {pending.symbol}&apos;s {pending.documentKind ?? 'offer document'}
                 {pending.pageCount ? ` (${pending.pageCount} pages)` : ''}
               </p>
-              <p className="text-xs text-slate-400">Usually ready in a few minutes. You can keep browsing; this page updates by itself.</p>
+              <p className="text-xs text-slate-400">Ready in a few minutes; updates automatically.</p>
             </div>
           </div>
           <ol className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">

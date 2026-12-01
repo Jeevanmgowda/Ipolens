@@ -464,11 +464,11 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
 
               <p className="text-[10px] text-slate-400 leading-relaxed">
                 {strategy === 'max_probability' &&
-                  'Balances sNII vs Retail multiples to maximize probability of getting at least one allotment ($1 - \\prod(1 - P_i)$).'}
+                  'Maximizes probability of winning at least one allotment.'}
                 {strategy === 'max_expected_profit' &&
-                  'Prioritizes sNII/bNII where winning awards multiple lots, maximizing total listing gains based on live GMP.'}
+                  'Prioritizes sNII/bNII for multi-lot listing gains.'}
                 {strategy === 'capital_efficient' &&
-                  'Applies 1 lot Retail across all available family PANs. Never bids >1 lot per Retail PAN, preventing wasted capital under SEBI lottery rules.'}
+                  '1 lot Retail per PAN to avoid idle blocked cash.'}
               </p>
             </div>
           </div>

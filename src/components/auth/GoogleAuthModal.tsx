@@ -282,7 +282,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
                   {mode === 'signup' ? 'Register with Google' : 'Continue with Google'}
                 </h3>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Verified RS256 ID token · Backed by PostgreSQL
+                  Google OAuth 2.0
                 </p>
               </div>
             </div>
@@ -313,16 +313,15 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
           )}
 
           {nonceState.status === 'unconfigured' && (
-            <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 space-y-2.5 text-xs">
+            <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 space-y-2 text-xs">
               <div className="flex items-center gap-2 font-semibold text-amber-300">
                 <Lock className="w-4 h-4 shrink-0" />
-                <span>Google OAuth is not configured on this server</span>
+                <span>Google OAuth is not configured</span>
               </div>
               <p className="text-slate-300 leading-relaxed">
-                IPOLENS only accepts real signed Google ID tokens verified against Google&rsquo;s public keys. Add{' '}
-                <code className="text-cyan-300">GOOGLE_CLIENT_ID</code> (and{' '}
-                <code className="text-cyan-300">NEXT_PUBLIC_GOOGLE_CLIENT_ID</code>) to{' '}
-                <code className="text-slate-200">.env.local</code>, or use email and password authentication.
+                Set <code className="text-cyan-300">GOOGLE_CLIENT_ID</code> and{' '}
+                <code className="text-cyan-300">NEXT_PUBLIC_GOOGLE_CLIENT_ID</code> in{' '}
+                <code className="text-slate-200">.env.local</code>, or use email sign-in.
               </p>
             </div>
           )}
@@ -416,12 +415,9 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
           )}
 
           {/* Security Footer */}
-          <div className="flex items-start gap-2.5 text-[11px] text-slate-400 leading-relaxed bg-white/[0.02] p-3.5 rounded-xl border border-white/[0.06]">
-            <Shield className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-            <span>
-              Google shares only your verified name, email, and avatar via a nonce-bound ID token.
-              Sessions use an <code className="text-slate-300">HttpOnly</code> cookie stored in PostgreSQL.
-            </span>
+          <div className="flex items-center gap-2 text-[11px] text-slate-400">
+            <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>Verified Google ID token · HttpOnly session</span>
           </div>
 
           <div className="flex justify-end">
