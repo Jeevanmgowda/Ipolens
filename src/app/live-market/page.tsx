@@ -369,18 +369,6 @@ export default function LiveMarketPage() {
         />
       </main>
 
-      {/* FOOTER */}
-      <footer className="border-t border-white/5 py-6 bg-slate-950/80 text-xs text-slate-500 mt-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <img src="/logo.png" alt="IPOLENS" className="h-6 w-auto object-contain opacity-80" />
-            <span>• Live IPO Market & Real-Time Trading Intelligence</span>
-          </div>
-          <div className="text-slate-400 font-mono text-[11px] text-center sm:text-right">
-            Upstox Market Feed V3 Architecture • Direct NSE Order Book • SEBI Regulatory Disclaimer Compliant
-          </div>
-        </div>
-      </footer>
 
       {/* EXTENDED IPO DETAILS MODAL (Requirement 4, 5, 6) */}
       {selectedIpoForDetail && (

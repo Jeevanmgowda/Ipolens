@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Navbar, ActiveTab } from '@/components/Navbar';
 import { LiveIpoRadar } from '@/components/radar/LiveIpoRadar';
 import { AiResearchView } from '@/components/research/AiResearchView';
@@ -11,28 +12,23 @@ import { AllotmentChecker } from '@/components/allotment/AllotmentChecker';
 import { PortfolioDashboard } from '@/components/portfolio/PortfolioDashboard';
 import { WatchlistView } from '@/components/watchlist/WatchlistView';
 import { AnchorLockInTracker } from '@/components/radar/AnchorLockInTracker';
-import { Shield, Sparkles, Layers, Activity } from 'lucide-react';
+
+const TAB_IDS: readonly ActiveTab[] = ['radar', 'analyst', 'pans', 'allotment', 'portfolio', 'watchlist', 'lockin'];
+
+function isTab(value: string | null): value is ActiveTab {
+  return value !== null && (TAB_IDS as readonly string[]).includes(value);
+}
 
 export default function Home() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('radar');
+  // Initial tab and analyst symbol come from the URL (e.g. /?tab=analyst&symbol=SWIGGY from /live-market).
+  // Pages render per request, so the real search params are available on the server too.
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const symbolParam = searchParams.get('symbol');
+  const [activeTab, setActiveTab] = useState<ActiveTab>(isTab(tabParam) ? tabParam : 'radar');
   const [activeIpoCount, setActiveIpoCount] = useState<number>(0);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [refreshKey, setRefreshKey] = useState<number>(0);
-
-  // Sync tab and symbol from URL parameters if navigated from /live-market
-  React.useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const tab = params.get('tab') as ActiveTab | null;
-      if (tab && ['radar', 'analyst', 'pans', 'allotment', 'portfolio', 'watchlist', 'lockin'].includes(tab)) {
-        setActiveTab(tab);
-      }
-      const sym = params.get('symbol');
-      if (sym) {
-        setSelectedIpoForAi({ symbol: sym, companyName: sym });
-      }
-    }
-  }, []);
 
   // Multi-PAN Bidding Modal State
   const [isMultiApplyOpen, setIsMultiApplyOpen] = useState<boolean>(false);
@@ -42,20 +38,18 @@ export default function Home() {
     price: number;
     lotSize: number;
   }>({
-    symbol: 'JIOPLAT',
-    companyName: 'Jio Platforms Limited',
-    price: 450,
-    lotSize: 33,
+    // Filled in when the user picks an IPO; no placeholder issue is preselected.
+    symbol: '',
+    companyName: '',
+    price: 0,
+    lotSize: 0,
   });
 
   // AI Analyst selection state
   const [selectedIpoForAi, setSelectedIpoForAi] = useState<{
     symbol: string;
     companyName: string;
-  }>({
-    symbol: 'JIOPLAT',
-    companyName: 'Jio Platforms Limited',
-  });
+  }>(symbolParam ? { symbol: symbolParam, companyName: symbolParam } : { symbol: '', companyName: '' });
 
   const handleApplyWithPans = (
     symbol: string,
@@ -164,18 +158,6 @@ export default function Home() {
         }}
       />
 
-      {/* Institutional Footer */}
-      <footer className="border-t border-white/5 py-6 bg-slate-950/80 text-xs text-slate-500">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5">
-            <img src="/logo.png" alt="IPOLENS" className="h-6 w-auto object-contain opacity-80" />
-            <span>• Production-Ready Primary Market & Portfolio Platform</span>
-          </div>
-          <div className="text-slate-400 font-mono text-[11px]">
-            Direct Feeds from NSE India • Zero Broker Credentials Required • SEBI Rule Compliant
-          </div>
-        </div>
-      </footer>
     </div>
   );
 }

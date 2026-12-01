@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { CONTACT_EMAIL } from '@/lib/site';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { GoogleAuthPayload } from '@/types/auth';
@@ -23,6 +24,8 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 
+const SHOW_DEMO_ACCOUNTS = process.env.NODE_ENV !== 'production';
+
 export default function SignInPage() {
   const router = useRouter();
   const { signIn, signInWithGoogle, loginWithDemo, isAuthenticated, user } = useAuth();
@@ -30,7 +33,7 @@ export default function SignInPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
+  const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [isGoogleModalOpen, setIsGoogleModalOpen] = useState(false);
@@ -55,8 +58,6 @@ export default function SignInPage() {
   };
 
   const [showForgotModal, setShowForgotModal] = useState(false);
-  const [forgotEmail, setForgotEmail] = useState('');
-  const [forgotSent, setForgotSent] = useState(false);
 
   // If already logged in, show quick welcome banner or allow jumping back
   const handleDemoLogin = async (type: 'institutional' | 'retail') => {
@@ -145,18 +146,18 @@ export default function SignInPage() {
           <div className="hidden lg:flex lg:col-span-6 flex-col justify-center space-y-6 pr-6">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-300 text-xs font-medium w-fit">
               <Activity className="w-3.5 h-3.5 animate-pulse text-cyan-400" />
-              <span>Direct NSE India Exchange Gateway</span>
+              <span>IPO research for Indian investors</span>
             </div>
 
             <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white leading-tight">
-              Institutional IPO Intelligence & <br />
+              Track every IPO and <br />
               <span className="bg-gradient-to-r from-cyan-400 via-teal-300 to-emerald-400 bg-clip-text text-transparent">
-                Multi-PAN Execution
+                your family&rsquo;s applications
               </span>
             </h1>
 
             <p className="text-slate-400 text-sm leading-relaxed">
-              Real-time exchange telemetry, automated SEBI-compliant family bidding, 1-click registrar allotment scans, and AI DRHP financial risk analysis in a unified terminal.
+              IPO dates, subscription and grey-market premium history, family PAN application tracking, registrar allotment links and AI prospectus summaries in one place.
             </p>
 
             <div className="space-y-3.5 pt-2">
@@ -165,8 +166,8 @@ export default function SignInPage() {
                   <TrendingUp className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-xs font-semibold text-slate-200">Live Bidding Demand Curves</h2>
-                  <p className="text-[11px] text-slate-400">Institutional QIB, sNII, bNII, and Retail subscription tracking.</p>
+                  <h2 className="text-xs font-semibold text-slate-200">Subscription tracking</h2>
+                  <p className="text-[11px] text-slate-400">QIB, NII and retail subscription figures, refreshed from public sources.</p>
                 </div>
               </div>
 
@@ -175,8 +176,8 @@ export default function SignInPage() {
                   <Users className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-xs font-semibold text-slate-200">SEBI Multi-PAN Application Engine</h2>
-                  <p className="text-[11px] text-slate-400">Coordinate family bidding without duplicate bid rejections.</p>
+                  <h2 className="text-xs font-semibold text-slate-200">Family PAN application tracker</h2>
+                  <p className="text-[11px] text-slate-400">Record each family member&rsquo;s applications and spot duplicate bids on the same PAN.</p>
                 </div>
               </div>
 
@@ -185,15 +186,15 @@ export default function SignInPage() {
                   <Sparkles className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-xs font-semibold text-slate-200">AI DRHP Forensic Summaries</h2>
-                  <p className="text-[11px] text-slate-400">Gemini-powered valuation scrutiny and anchor investor analysis.</p>
+                  <h2 className="text-xs font-semibold text-slate-200">AI prospectus summaries</h2>
+                  <p className="text-[11px] text-slate-400">Automated summaries of offer documents. Information only, not investment advice.</p>
                 </div>
               </div>
             </div>
 
             <div className="flex items-center gap-3 pt-2 text-[11px] text-slate-400">
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              <span>Zero broker credentials required • AES-256 local encryption</span>
+              <span>No broker login needed • PANs encrypted at rest</span>
             </div>
           </div>
 
@@ -207,17 +208,18 @@ export default function SignInPage() {
                 </div>
                 <h2 className="text-xl font-bold text-white tracking-tight">Sign In to IPOLENS</h2>
                 <p className="text-xs text-slate-400 mt-1">
-                  Enter your credentials to access your terminal session.
+                  Enter your email and password.
                 </p>
               </div>
 
-              {/* Instant 1-Click Demo Buttons for Fast Evaluation */}
+              {/* Demo accounts exist only outside production (see authStore.isDemoAccountsEnabled). */}
+              {SHOW_DEMO_ACCOUNTS && (
               <div className="mb-6 p-3 rounded-xl bg-slate-900/90 border border-cyan-500/20">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-[11px] font-semibold text-cyan-300 uppercase tracking-wider flex items-center gap-1">
-                    <Sparkles className="w-3 h-3 text-cyan-400" /> Quick 1-Click Demo Access
+                    <Sparkles className="w-3 h-3 text-cyan-400" /> Demo accounts
                   </span>
-                  <span className="text-[10px] text-slate-400">Test instantly</span>
+                  <span className="text-[10px] text-slate-400">Development only</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -247,6 +249,7 @@ export default function SignInPage() {
                   </button>
                 </div>
               </div>
+              )}
 
               {/* Google Sign-In Quick Action */}
               <div className="mb-4">
@@ -394,67 +397,46 @@ export default function SignInPage() {
         </div>
       </main>
 
-      {/* Forgot Password Modal */}
+      {/* Forgot Password: no email provider is configured yet, so say so plainly. */}
       {showForgotModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-          <div className="max-w-md w-full glass-panel rounded-2xl p-6 border border-white/10 shadow-2xl relative animate-in fade-in zoom-in-95 duration-150">
-            <h3 className="text-base font-bold text-white mb-2">Reset Password</h3>
-            <p className="text-xs text-slate-400 mb-4">
-              Enter your registered institutional email to receive secure password recovery instructions.
-            </p>
-
-            {forgotSent ? (
-              <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs space-y-3">
-                <div className="flex items-center gap-2 font-semibold">
-                  <CheckCircle2 className="w-4 h-4" /> Password reset email dispatched!
-                </div>
-                <p className="text-[11px] text-slate-300">
-                  If an account exists for {forgotEmail || 'this email'}, you will receive a recovery token shortly.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowForgotModal(false);
-                    setForgotSent(false);
-                  }}
-                  className="w-full py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-lg text-xs font-semibold cursor-pointer"
-                >
-                  Return to Sign In
-                </button>
-              </div>
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (forgotEmail) setForgotSent(true);
-                }}
-                className="space-y-4"
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="forgot-title"
+        >
+          <div className="max-w-md w-full glass-panel rounded-2xl p-6 border border-white/10 shadow-2xl relative">
+            <h3 id="forgot-title" className="text-base font-bold text-white mb-2">
+              Forgot your password?
+            </h3>
+            <div className="space-y-3 text-xs text-slate-300 leading-relaxed">
+              <p>Password reset by email isn&rsquo;t available yet.</p>
+              <ul className="list-disc pl-5 space-y-1 text-slate-400">
+                <li>If you signed up with Google, use &ldquo;Continue with Google&rdquo; instead.</li>
+                <li>
+                  Otherwise{' '}
+                  {CONTACT_EMAIL ? (
+                    <a href={`mailto:${CONTACT_EMAIL}`} className="text-cyan-300 underline underline-offset-2">
+                      email us at {CONTACT_EMAIL}
+                    </a>
+                  ) : (
+                    <Link href="/contact" className="text-cyan-300 underline underline-offset-2">
+                      contact us
+                    </Link>
+                  )}{' '}
+                  from your account&rsquo;s email address and we&rsquo;ll help you regain access.
+                </li>
+              </ul>
+            </div>
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowForgotModal(false)}
+                className="px-4 py-1.5 text-xs font-semibold bg-cyan-500 hover:bg-cyan-400 text-black rounded-lg cursor-pointer transition"
               >
-                <input
-                  type="email"
-                  required
-                  placeholder="investor@domain.com"
-                  value={forgotEmail}
-                  onChange={(e) => setForgotEmail(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-900 border border-white/10 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
-                />
-                <div className="flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowForgotModal(false)}
-                    className="px-3 py-1.5 text-xs text-slate-400 hover:text-white rounded-lg cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-1.5 text-xs font-semibold bg-cyan-500 hover:bg-cyan-400 text-black rounded-lg cursor-pointer transition"
-                  >
-                    Send Reset Link
-                  </button>
-                </div>
-              </form>
-            )}
+                Back to sign in
+              </button>
+            </div>
           </div>
         </div>
       )}

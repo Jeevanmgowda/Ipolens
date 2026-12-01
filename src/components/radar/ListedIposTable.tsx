@@ -133,7 +133,7 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
             </div>
             <p className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              Live NSE/BSE intraday quotes active
+              NSE/BSE quotes (may be delayed up to 15 min)
             </p>
           </div>
           <div className="p-3 rounded-xl bg-purple-500/10 text-purple-400">

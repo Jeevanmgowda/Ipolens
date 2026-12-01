@@ -244,7 +244,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
               <span className="font-mono font-bold text-white text-base">NSE:{displaySymbol}</span>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Live NSE Exchange Feed
+                NSE market data (may be delayed)
               </span>
             </div>
             <div className="flex items-baseline gap-2.5">
@@ -360,7 +360,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
           <div className="w-full h-80 flex flex-col items-center justify-center gap-3">
             <RefreshCw className="w-6 h-6 text-cyan-400 animate-spin" />
             <div className="space-y-1 text-center font-mono text-xs text-slate-400">
-              <p>Connecting to Live NSE Exchange Data Pipeline...</p>
+              <p>Loading market data…</p>
               <p className="text-[10px] text-slate-500">Querying real historical candlestick data for {displaySymbol}</p>
             </div>
           </div>

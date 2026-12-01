@@ -731,7 +731,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input
                 type="text"
-                placeholder="Search Live IPO Radar ticker or company name (e.g. JIOPLAT, SWIGGY, HYUNDAI, BAJAJHFL, HDFP, ACMEIND)..."
+                placeholder="Search an IPO ticker or company name (e.g. SWIGGY, HYUNDAI, BAJAJHFL)..."
                 value={symbol}
                 onChange={(e) => setSymbol(e.target.value.toUpperCase())}
                 className="w-full pl-10 pr-4 py-3 rounded-xl bg-slate-950 border border-white/10 text-xs text-white placeholder-slate-500 font-mono focus:outline-none focus:border-purple-500 transition"

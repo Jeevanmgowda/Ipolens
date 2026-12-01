@@ -760,16 +760,14 @@ export const AllotmentChecker: React.FC = () => {
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <span className="font-bold text-white uppercase tracking-wider text-[11px]">
-                  Zero-Retention PAN Security (DPDP & SEBI Compliant)
-                </span>
-                <span className="px-2 py-0.2 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                  SHA-256 HASHED
+                  How your PAN is used
                 </span>
               </div>
               <p className="text-slate-300 text-xs leading-relaxed">
-                Permanent Account Numbers (PANs) are strictly processed in-memory for this single query. They are{' '}
-                <strong>never logged, never stored as raw plaintext in Redis or PostgreSQL</strong>, and masked as{' '}
-                <code className="text-cyan-300 font-mono">ABCDE****F</code> in all logs and client envelopes.
+                You can check your own PAN or a family PAN saved in Family PANs. For this check the PAN is only sent to the
+                IPO&rsquo;s registrar; it isn&rsquo;t stored by the check and is shown masked as{' '}
+                <code className="text-cyan-300 font-mono">ABCDE****F</code>. The registrar&rsquo;s own website is the
+                authoritative result.
               </p>
             </div>
           </div>

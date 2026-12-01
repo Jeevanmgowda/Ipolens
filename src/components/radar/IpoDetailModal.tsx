@@ -1065,7 +1065,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
         {/* Modal Footer Actions */}
         <div className="p-4 border-t border-white/10 bg-slate-950/70 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="text-xs text-slate-400">
-            {isListed ? 'Stock listed on NSE/BSE • Live quotes active' : 'Institutional primary market book • Real-time telemetry'}
+            {isListed ? 'Listed on NSE/BSE • Quotes may be delayed' : 'Primary market issue • Figures from public sources'}
           </div>
 
           <div className="flex items-center gap-2">

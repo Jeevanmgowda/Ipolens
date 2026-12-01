@@ -112,7 +112,7 @@ export const IpoMarketOverview: React.FC<IpoMarketOverviewProps> = ({
             </span>
             <span className="text-xs text-purple-400 block font-medium mt-0.5">Secondary Trading</span>
           </div>
-          <p className="text-[10px] text-slate-500 mt-2">Live NSE quotes active</p>
+          <p className="text-[10px] text-slate-500 mt-2">Exchange quotes (may be delayed)</p>
         </div>
 
         {/* Card 5: Total IPOs Tracked */}

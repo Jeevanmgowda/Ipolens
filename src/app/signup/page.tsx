@@ -33,7 +33,7 @@ export default function SignUpPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [investorCategory, setInvestorCategory] = useState<InvestorCategory>('Retail');
   const [primaryPan, setPrimaryPan] = useState('');
-  const [termsAccepted, setTermsAccepted] = useState(true);
+  const [termsAccepted, setTermsAccepted] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -102,7 +102,7 @@ export default function SignUpPage() {
     }
 
     if (!termsAccepted) {
-      setError('You must accept the terms of service and SEBI disclosures.');
+      setError('Please accept the Terms of Use and Privacy Policy to continue.');
       return;
     }
 
@@ -178,18 +178,18 @@ export default function SignUpPage() {
           <div className="hidden lg:flex lg:col-span-5 flex-col justify-center space-y-6 pr-4">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs font-medium w-fit">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Free Institutional-Grade Access</span>
+              <span>Free account</span>
             </div>
 
             <h1 className="text-3xl font-extrabold tracking-tight text-white leading-tight">
-              Join Leading Investors & Desk Analysts on <br />
+              Create your free <br />
               <span className="bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-400 bg-clip-text text-transparent">
-                IPOLENS Platform
+                IPOLENS account
               </span>
             </h1>
 
             <p className="text-slate-400 text-sm leading-relaxed">
-              Empower your primary market investments with high-speed exchange data, multi-PAN family bidding coordination, and automated allotment tracking.
+              Follow Indian IPOs, keep track of your family&rsquo;s applications and check allotment on the registrar&rsquo;s site, all in one place.
             </p>
 
             <div className="space-y-3 pt-2">
@@ -197,35 +197,35 @@ export default function SignUpPage() {
                 <div className="w-6 h-6 rounded-full bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 shrink-0">
                   ✓
                 </div>
-                <span>Zero broker credentials or Demat passwords needed</span>
+                <span>No broker login or demat password needed</span>
               </div>
               <div className="flex items-center gap-3 text-xs text-slate-300">
                 <div className="w-6 h-6 rounded-full bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 shrink-0">
                   ✓
                 </div>
-                <span>SEBI Duplicate Bid Rule automated prevention</span>
+                <span>Warnings for duplicate bids on the same PAN</span>
               </div>
               <div className="flex items-center gap-3 text-xs text-slate-300">
                 <div className="w-6 h-6 rounded-full bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 shrink-0">
                   ✓
                 </div>
-                <span>Instant registrar allotment scanner (KFintech, Link Intime)</span>
+                <span>Allotment links for each registrar (KFintech, MUFG Intime, Bigshare)</span>
               </div>
               <div className="flex items-center gap-3 text-xs text-slate-300">
                 <div className="w-6 h-6 rounded-full bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 shrink-0">
                   ✓
                 </div>
-                <span>Gemini-powered AI DRHP balance sheet scrutiny</span>
+                <span>AI summaries of offer documents (not investment advice)</span>
               </div>
             </div>
 
             <div className="p-4 rounded-xl bg-slate-900/60 border border-white/5 space-y-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
                 <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                <span>Regulatory Safety Guaranteed</span>
+                <span>How your data is protected</span>
               </div>
               <p className="text-[11px] text-slate-400 leading-relaxed">
-                All PAN and demographic data is locally encrypted in memory. We never route UPI mandates without your broker or banking app approval.
+                PANs are encrypted (or stored masked) on our servers and only shown back to you masked. IPOLENS never places bids or moves money; applications are made through your own broker or bank.
               </p>
             </div>
           </div>
@@ -429,7 +429,19 @@ export default function SignUpPage() {
                       className="mt-0.5 rounded bg-slate-900 border-white/20 text-emerald-500 focus:ring-0 focus:ring-offset-0 cursor-pointer"
                     />
                     <span className="text-xs text-slate-400 leading-relaxed">
-                      I agree to the SEBI single-bid compliance terms and platform privacy policy.
+                      I agree to the{' '}
+                      <Link href="/terms" target="_blank" rel="noopener" className="text-cyan-300 underline underline-offset-2">
+                        Terms of Use
+                      </Link>{' '}
+                      and{' '}
+                      <Link href="/privacy" target="_blank" rel="noopener" className="text-cyan-300 underline underline-offset-2">
+                        Privacy Policy
+                      </Link>
+                      , and I have read the{' '}
+                      <Link href="/disclaimer" target="_blank" rel="noopener" className="text-cyan-300 underline underline-offset-2">
+                        risk disclaimer
+                      </Link>
+                      .
                     </span>
                   </label>
                 </div>
