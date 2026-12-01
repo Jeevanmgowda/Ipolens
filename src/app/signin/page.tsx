@@ -33,6 +33,7 @@ export default function SignInPage() {
   const [isGoogleModalOpen, setIsGoogleModalOpen] = useState(false);
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [googleError, setGoogleError] = useState<string | null>(null);
 
   const forgotTriggerRef = useRef<HTMLButtonElement>(null);
   const forgotDialogRef = useRef<HTMLDivElement>(null);
@@ -99,17 +100,17 @@ export default function SignInPage() {
 
   const handleGoogleAccountSelect = async (payload: GoogleAuthPayload) => {
     setGoogleLoading(true);
-    setError(null);
+    setGoogleError(null);
     try {
       const res = await signInWithGoogle(payload);
       if (res.success) {
         setIsGoogleModalOpen(false);
         router.push('/');
       } else {
-        setError(res.error || 'Google sign-in failed.');
+        setGoogleError(res.error || 'Google sign-in failed.');
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Google authorization error.');
+      setGoogleError(err instanceof Error ? err.message : 'Google authorization error.');
     } finally {
       setGoogleLoading(false);
     }
@@ -168,7 +169,10 @@ export default function SignInPage() {
       {/* Google OAuth Button */}
       <button
         type="button"
-        onClick={() => setIsGoogleModalOpen(true)}
+        onClick={() => {
+          setGoogleError(null);
+          setIsGoogleModalOpen(true);
+        }}
         disabled={loading || googleLoading}
         className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs transition-all shadow-sm flex items-center justify-between cursor-pointer disabled:opacity-60 border border-slate-200"
       >
@@ -360,10 +364,14 @@ export default function SignInPage() {
       {/* Google Authorization Modal */}
       <GoogleAuthModal
         isOpen={isGoogleModalOpen}
-        onClose={() => setIsGoogleModalOpen(false)}
+        onClose={() => {
+          setGoogleError(null);
+          setIsGoogleModalOpen(false);
+        }}
         onSelectAccount={handleGoogleAccountSelect}
         isLoading={googleLoading}
         mode="signin"
+        error={googleError}
       />
     </AuthShell>
   );

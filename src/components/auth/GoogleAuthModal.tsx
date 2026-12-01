@@ -47,6 +47,7 @@ interface GoogleAuthModalProps {
   mode?: 'signup' | 'signin';
   defaultInvestorCategory?: InvestorCategory;
   defaultPrimaryPan?: string;
+  error?: string | null;
 }
 
 const PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
@@ -58,6 +59,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
   mode = 'signin',
   defaultInvestorCategory = 'Retail',
   defaultPrimaryPan = '',
+  error = null,
 }) => {
   const googleBtnContainerRef = useRef<HTMLDivElement>(null);
   const onSelectRef = useRef(onSelectAccount);
@@ -254,7 +256,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
 
   const trimmedPan = primaryPan.trim().toUpperCase();
   const panValid = Boolean(trimmedPan && PAN_PATTERN.test(trimmedPan));
-  const displayError = panError || gsiError || nonceState.error;
+  const displayError = panError || gsiError || nonceState.error || error;
 
   return (
     <div
@@ -299,7 +301,10 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
           </div>
 
           {displayError && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2.5">
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2.5"
+            >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
               <span className="leading-relaxed">{displayError}</span>
             </div>
