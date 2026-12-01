@@ -86,6 +86,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
   const [isGsiLoaded, setIsGsiLoaded] = useState<boolean>(
     () => typeof window !== 'undefined' && Boolean(window.google?.accounts?.id)
   );
+  const [gsiRetryTick, setGsiRetryTick] = useState(0);
   const [gsiError, setGsiError] = useState<string | null>(null);
   const [panError, setPanError] = useState<string | null>(null);
 
@@ -161,6 +162,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
       setIsGsiLoaded(true);
     };
     const onErr = () => {
+      script?.remove();
       setGsiError('Unable to load Google Identity Services. Check your network or content blocker.');
     };
 
@@ -183,7 +185,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
       script?.removeEventListener('load', onLoad);
       script?.removeEventListener('error', onErr);
     };
-  }, [nonceState.status]);
+  }, [nonceState.status, gsiRetryTick]);
 
   // Initialize GIS and render the official Google button
   useEffect(() => {
@@ -252,6 +254,11 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
     setGsiError(null);
     setNonceState({ status: 'loading', nonce: null, clientId: null, error: null });
     setRetryTick((tick) => tick + 1);
+  };
+
+  const handleRetryGsi = () => {
+    setGsiError(null);
+    setGsiRetryTick((tick) => tick + 1);
   };
 
   const trimmedPan = primaryPan.trim().toUpperCase();
@@ -409,6 +416,15 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
                     <div className="w-4 h-4 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
                     <span>Verifying Google token &amp; saving session...</span>
                   </div>
+                ) : !isGsiLoaded && gsiError ? (
+                  <button
+                    type="button"
+                    onClick={handleRetryGsi}
+                    className="px-4 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex items-center gap-2 transition cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Retry Google Sign-In</span>
+                  </button>
                 ) : (
                   <div ref={googleBtnContainerRef} className="min-h-[44px] flex items-center justify-center" />
                 )}
