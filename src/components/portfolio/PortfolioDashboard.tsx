@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { HoldingItem, PortfolioSummary } from '@/types/portfolio';
 import { CsvUploadModal } from './CsvUploadModal';
 import { TaxImpactWidget } from './TaxImpactWidget';
+import { useToast } from '@/components/ui/Toast';
 import {
   PieChart,
   UploadCloud,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react';
 
 export const PortfolioDashboard: React.FC = () => {
+  const toast = useToast();
   const [holdings, setHoldings] = useState<HoldingItem[]>([]);
   const [summary, setSummary] = useState<PortfolioSummary | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -89,10 +91,14 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
       const res = await fetch('/api/portfolio/holdings?id=all', { method: 'DELETE' });
       const json = await res.json();
       if (json.success) {
+        toast.success('All imported holdings were cleared.');
         fetchPortfolio();
+      } else {
+        toast.error(json.error || 'Could not clear holdings.');
       }
     } catch (err) {
       console.error(err);
+      toast.error('Could not reach the server. Please try again.');
     }
   };
 

@@ -28,8 +28,7 @@ export async function GET() {
         zeroRetention: true,
         panStorage: 'none',
         description:
-          'PAN numbers are sensitive personal financial data. They are processed strictly in-memory for the single requested lookup, never persisted, never logged, and never sent to client analytics or third parties.',
-        sebiCompliance: 'Fully compliant with SEBI and Indian Digital Personal Data Protection (DPDP) Act rules.',
+          'Only your own PAN or a family PAN saved to your account can be checked. For a lookup the PAN is sent only to the IPO registrar; this check does not store it, and responses show it masked.',
       },
     },
   });

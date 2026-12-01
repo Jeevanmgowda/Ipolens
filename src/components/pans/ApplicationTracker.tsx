@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { IpoApplication, ApplicationStatus } from '@/types/pan';
+import { useToast } from '@/components/ui/Toast';
 import {
   CheckCircle,
   Clock,
@@ -17,6 +18,7 @@ interface ApplicationTrackerProps {
 }
 
 export const ApplicationTracker: React.FC<ApplicationTrackerProps> = ({ onRefreshTrigger }) => {
+  const toast = useToast();
   const [applications, setApplications] = useState<IpoApplication[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
@@ -57,13 +59,17 @@ export const ApplicationTracker: React.FC<ApplicationTrackerProps> = ({ onRefres
   const handleDelete = async (id: string) => {
     if (!confirm('Remove this application record?')) return;
     try {
-      const res = await fetch(`/api/applications?id=${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/applications?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
       const json = await res.json();
       if (json.success) {
+        toast.success('Application record removed.');
         fetchApplications();
+      } else {
+        toast.error(json.error || 'Could not remove the application.');
       }
     } catch (err) {
       console.error('Failed to delete application:', err);
+      toast.error('Could not reach the server. Please try again.');
     }
   };
 

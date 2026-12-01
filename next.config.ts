@@ -42,6 +42,14 @@ const nextConfig: NextConfig = {
     // multipart overhead; per-route limits are enforced in src/lib/security/bodyLimits.ts.
     proxyClientMaxBodySize: '28mb',
   },
+  async redirects() {
+    return [
+      // Old aliases and the duplicate allotment page now point at the canonical routes.
+      { source: '/login', destination: '/signin', permanent: true },
+      { source: '/register', destination: '/signup', permanent: true },
+      { source: '/allotment', destination: '/?tab=allotment', permanent: false },
+    ];
+  },
   async headers() {
     return [
       {
