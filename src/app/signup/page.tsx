@@ -15,9 +15,7 @@ import {
   EyeOff,
   User as UserIcon,
   ArrowRight,
-  TrendingUp,
   CreditCard,
-  Building2,
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
@@ -51,8 +49,8 @@ export default function SignUpPage() {
       } else {
         setError(res.error || 'Google sign-up failed.');
       }
-    } catch (err: any) {
-      setError(err.message || 'Google authorization error.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Google authorization error.');
     } finally {
       setGoogleLoading(false);
     }
@@ -62,8 +60,8 @@ export default function SignUpPage() {
   const getPasswordStrength = (pass: string): { score: number; label: string; color: string } => {
     if (!pass) return { score: 0, label: '', color: 'bg-transparent' };
     let score = 0;
-    if (pass.length >= 6) score += 1;
     if (pass.length >= 10) score += 1;
+    if (pass.length >= 14) score += 1;
     if (/[A-Z]/.test(pass) && /[0-9]/.test(pass)) score += 1;
     if (/[^A-Za-z0-9]/.test(pass)) score += 1;
 
@@ -122,8 +120,8 @@ export default function SignUpPage() {
       } else {
         setError(res.error || 'Failed to create account.');
       }
-    } catch (err: any) {
-      setError(err.message || 'An unexpected error occurred.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'An unexpected error occurred.');
     } finally {
       setLoading(false);
     }
