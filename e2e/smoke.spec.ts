@@ -60,11 +60,10 @@ test('allotment checker shows its tools and registrar links when signed out', as
 
 test('sign-in page renders the form without submitting anything', async ({ page }) => {
   await page.goto('/signin');
-  await expect(page.getByRole('heading', { name: /Sign In to IPOLENS/i })).toBeVisible();
-  // Labels are not yet associated with their inputs (accessibility follow-up), so match by type.
+  await expect(page.getByRole('heading', { name: /Sign in to your account/i })).toBeVisible();
   await expect(page.locator('main input[type="email"]').first()).toBeVisible();
   await expect(page.locator('main input[type="password"]').first()).toBeVisible();
-  await expect(page.getByRole('button', { name: /Sign In to Terminal/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Sign In$/i })).toBeVisible();
   await expect(page.getByRole('link', { name: /sign up|create/i }).first()).toHaveAttribute('href', '/signup');
 });
 
