@@ -4,6 +4,7 @@ import path from 'path';
 import { escapeHtml } from '@/lib/security/sanitize';
 import { UPSTOX_STATE_COOKIE } from '@/lib/security/upstoxOAuth';
 import { requireAdminInProduction } from '@/lib/security/adminGuard';
+import { saveDailyToken } from '@/lib/upstox/token';
 
 export async function GET(req: NextRequest) {
   const denied = await requireAdminInProduction(req);
@@ -84,6 +85,15 @@ export async function GET(req: NextRequest) {
     const userId = data.user_id || 'N/A';
     const maskedToken = accessToken ? `${accessToken.substring(0, 8)}...••••••••...${accessToken.slice(-4)}` : '••••••••';
 
+    // Persist to Redis + Postgres (provider_tokens) so every instance, including serverless
+    // deployments where .env.local cannot be written, picks the new token up without a restart.
+    const stored = accessToken ? await saveDailyToken(accessToken) : { redis: false, database: false };
+    const storedLabel = stored.database
+      ? '✅ Database + cache (all instances)'
+      : stored.redis
+      ? '✅ Cache (this deployment)'
+      : '⚠️ Not stored';
+
     // Auto-update .env.local if running in local environment
     let envSaved = false;
     try {
@@ -158,6 +168,10 @@ export async function GET(req: NextRequest) {
               <span class="meta-val" style="color: ${envSaved ? '#34d399' : '#f59e0b'};">${envSaved ? '✅ Yes (Ready to Stream)' : '⚠️ Copy Manually Below'}</span>
             </div>
             <div class="meta-row">
+              <span class="meta-label">Shared Token Store:</span>
+              <span class="meta-val" style="color: ${stored.database || stored.redis ? '#34d399' : '#f59e0b'};">${escapeHtml(storedLabel)}</span>
+            </div>
+            <div class="meta-row">
               <span class="meta-label">Token Validity:</span>
               <span class="meta-val">1 Trading Day (SEBI Standard)</span>
             </div>
@@ -171,7 +185,7 @@ export async function GET(req: NextRequest) {
           </div>
 
           <p class="note">
-            ℹ️ <strong>Note on Indian Broker APIs:</strong> Under SEBI compliance guidelines, Upstox access tokens expire after 24 hours (daily around 3:30 AM IST). You can visit <code>http://localhost:3000/api/auth/upstox</code> anytime each morning to quickly refresh your daily token in 1 click!
+            ℹ️ <strong>Note on Indian Broker APIs:</strong> Under SEBI compliance guidelines, Upstox daily access tokens expire around 3:30 AM IST. For uninterrupted live market data, set the 1-year read-only <code>UPSTOX_ANALYTICS_TOKEN</code>; this daily login is then only needed for account-scoped endpoints. Visit <code>/api/auth/upstox</code> to refresh the daily token in 1 click.
           </p>
         </div>
 

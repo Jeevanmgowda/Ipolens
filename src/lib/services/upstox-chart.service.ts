@@ -1,5 +1,7 @@
 import { CandleData } from '@/types/ipo';
 import { getRedisClient } from '@/lib/redis';
+import { getUpstoxMarketToken } from '@/lib/upstox/token';
+import { upstoxFetch } from '@/lib/upstox/client';
 import { LISTED_IPOS_REGISTRY } from '@/services/listedIpoService';
 import { getCandles } from '@/lib/market/ipoMarketData';
 
@@ -51,12 +53,8 @@ export class UpstoxChartService {
   /**
    * Resolve token safely
    */
-  private static getAccessToken(): string {
-    const token = process.env.UPSTOX_ACCESS_TOKEN || '';
-    if (!token || token.includes('your_') || token.includes('YOUR_') || token.length < 20) {
-      return '';
-    }
-    return token.trim();
+  private static async getAccessToken(): Promise<string> {
+    return (await getUpstoxMarketToken()).token;
   }
 
   /**
@@ -115,7 +113,7 @@ export class UpstoxChartService {
     const isCoolingDown =
       now < UpstoxChartService.upstoxCooldownUntil ||
       now < (UpstoxChartService.instrumentCooldownUntil.get(resolvedKey) ?? 0);
-    const token = isCoolingDown ? null : this.getAccessToken();
+    const token = isCoolingDown ? '' : await this.getAccessToken();
 
     // If token not available, fetch live exchange candles directly from real market feed
     if (!token) {
@@ -136,28 +134,14 @@ export class UpstoxChartService {
         url = `${this.baseUrl}/historical-candle/${encodeURIComponent(resolvedKey)}/${interval}/${finalToDate}/${finalFromDate}`;
       }
 
-      const res = await fetch(url, {
-        headers: {
-          'Accept': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
-        signal: AbortSignal.timeout(3000),
-        cache: 'no-store',
-      });
+      const res = await upstoxFetch(url, { timeoutMs: 3000, init: { cache: 'no-store' } });
 
       if (!res.ok) {
         // If historical intraday failed with date segments, try the intraday endpoint as a graceful retry
         let retryStatus: number | undefined;
         if (interval === '1minute' || interval === '30minute') {
           const fallbackIntradayUrl = `${this.baseUrl}/historical-candle/intraday/${encodeURIComponent(resolvedKey)}/${interval}`;
-          const retryRes = await fetch(fallbackIntradayUrl, {
-            headers: {
-              'Accept': 'application/json',
-              'Authorization': `Bearer ${token}`,
-            },
-            signal: AbortSignal.timeout(3000),
-            cache: 'no-store',
-          });
+          const retryRes = await upstoxFetch(fallbackIntradayUrl, { timeoutMs: 3000, init: { cache: 'no-store' } });
           retryStatus = retryRes.status;
           if (retryRes.ok) {
             const retryJson = await retryRes.json();

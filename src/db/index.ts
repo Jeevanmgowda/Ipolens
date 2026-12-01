@@ -2,6 +2,7 @@ import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from './schema';
+import { databaseConnectionHint } from './connectionHint';
 
 /**
  * PostgreSQL Database Connection with Drizzle ORM
@@ -77,8 +78,10 @@ export function reportDatabaseFailure(operation: string, err: any): void {
     dbCircuitCooldownUntil = now + CIRCUIT_COOLDOWN_MS;
     recentNetworkFailures = [];
     if (now - lastDbWarningTime > 60_000) {
+      const hint = databaseConnectionHint(connectionString);
       console.warn(
-        `[Database] PostgreSQL connection unreachable (${err?.cause?.code || err?.code || 'TIMEOUT'}). Pausing database access for ${CIRCUIT_COOLDOWN_MS / 1000}s.`
+        `[Database] PostgreSQL connection unreachable (${err?.cause?.code || err?.code || 'TIMEOUT'}). Pausing database access for ${CIRCUIT_COOLDOWN_MS / 1000}s.` +
+          (hint ? `\n[Database] Hint: ${hint}` : '')
       );
       lastDbWarningTime = now;
     }
