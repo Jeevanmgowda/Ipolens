@@ -242,7 +242,8 @@ export async function embedPendingChunks(
       }
       throw err;
     }
-    if (i + batchSize < pending.length) await new Promise((r) => setTimeout(r, opts.pauseMs ?? 4000));
+    const pause = opts.pauseMs ?? (Number(process.env.DRHP_EMBED_PAUSE_MS ?? 4000) || 0);
+    if (i + batchSize < pending.length && pause > 0) await new Promise((r) => setTimeout(r, pause));
   }
   const [row] = await db
     .select({ n: sql<number>`count(*)::int` })
