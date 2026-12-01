@@ -71,7 +71,7 @@ Supabase takes daily backups on paid plans; point-in-time recovery is an add-on.
 pg_dump "$env:DATABASE_URL" --format=custom --file=ipolens-$(Get-Date -Format yyyyMMdd-HHmm).dump
 ```
 
-Restore into a new project first, check row counts for `ipos`, `users`, `ipo_applications` and `family_pans`, then switch `DATABASE_URL`. Practise a restore once per quarter.
+For a live restore and database cutover without losing accepted writes, stop all writers before taking the final backup (put the app in maintenance / read-only mode and pause scheduled `/api/scraper/sync` and `/api/cron/*` jobs), keep writes stopped while restoring into a new project and verifying row counts for `ipos`, `users`, `ipo_applications` and `family_pans`, switch `DATABASE_URL` and redeploy, and only then re-enable writes and crons. (If writes stayed enabled during the backup window, replay or reconcile any writes recorded after the backup timestamp before resuming live traffic.) Practise a restore once per quarter.
 
 ## Tests
 
