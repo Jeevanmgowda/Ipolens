@@ -230,8 +230,13 @@ export async function analyseIpo(symbol: string, opts: { force?: boolean } = {})
         }
         break;
       } catch (err) {
+        const rawMessage = err instanceof Error ? err.message : String(err);
+        const errorMessage =
+          !(err instanceof BadRequestError) && isLastingFailure(rawMessage)
+            ? `Transient network error: ${rawMessage}`
+            : rawMessage;
+        await recordUnusableDocument(sym, wanted, errorMessage);
         if (!(err instanceof BadRequestError)) throw err; // network trouble: retry on a later run
-        await recordUnusableDocument(sym, wanted, (err as Error).message);
       }
     }
     if (!doc) return getIpoDrhpStatus(sym);
@@ -321,24 +326,61 @@ export async function pendingCandidates(now = new Date()): Promise<IpoRecord[]> 
   if (!eligible.length) return [];
 
   const docRows = await getDb()
-    .select({ id: schema.drhpDocumentsTable.id, symbol: schema.drhpDocumentsTable.symbol, sourceUrl: schema.drhpDocumentsTable.sourceUrl, status: schema.drhpDocumentsTable.status, error: schema.drhpDocumentsTable.error })
+    .select({
+      id: schema.drhpDocumentsTable.id,
+      symbol: schema.drhpDocumentsTable.symbol,
+      sourceUrl: schema.drhpDocumentsTable.sourceUrl,
+      status: schema.drhpDocumentsTable.status,
+      error: schema.drhpDocumentsTable.error,
+      updatedAt: schema.drhpDocumentsTable.updatedAt,
+    })
     .from(schema.drhpDocumentsTable)
-    .where(and(eq(schema.drhpDocumentsTable.userId, SYSTEM_OWNER), inArray(schema.drhpDocumentsTable.symbol, eligible.map((r) => r.symbol))));
-  const ready = new Set(
-    (await analysesFor(docRows.map((d) => d.id))).filter((a) => a.status === 'READY').map((a) => a.documentId)
-  );
+    .where(and(eq(schema.drhpDocumentsTable.userId, SYSTEM_OWNER), inArray(schema.drhpDocumentsTable.symbol, eligible.map((r) => r.symbol))))
+    .orderBy(desc(schema.drhpDocumentsTable.createdAt));
+  const allAnalyses = await analysesFor(docRows.map((d) => d.id));
+  const ready = new Set(allAnalyses.filter((a) => a.status === 'READY').map((a) => a.documentId));
+  const latestAnalysisByDoc = new Map<string, (typeof allAnalyses)[number]>();
+  for (const a of allAnalyses) {
+    if (!latestAnalysisByDoc.has(a.documentId)) latestAnalysisByDoc.set(a.documentId, a);
+  }
   const done = new Set(docRows.filter((d) => ready.has(d.id)).map((d) => `${d.symbol}|${d.sourceUrl}`));
 
-  return eligible
-    .filter((r) => {
-      const docsOfIpo = docRows.filter((d) => d.symbol === r.symbol);
-      // effectiveOfferDocument already excludes URLs that failed for a lasting reason while keeping transient errors retryable.
-      const eff = effectiveOfferDocument(r, docsOfIpo);
-      if (!eff) return false;
-      const key = `${r.symbol}|${eff.url}`;
-      return !done.has(key);
+  const queued: Array<{ ipo: IpoRecord; failedAt: number | null }> = [];
+  for (const r of eligible) {
+    const docsOfIpo = docRows.filter((d) => d.symbol === r.symbol);
+    // effectiveOfferDocument already excludes URLs that failed for a lasting reason while keeping transient errors retryable.
+    const eff = effectiveOfferDocument(r, docsOfIpo);
+    if (!eff) continue;
+    const key = `${r.symbol}|${eff.url}`;
+    if (done.has(key)) continue;
+
+    const matchingDoc = docsOfIpo.find((d) => d.sourceUrl === eff.url);
+    const matchingAnalysis = matchingDoc ? latestAnalysisByDoc.get(matchingDoc.id) : undefined;
+    const failedAt =
+      matchingDoc?.status === 'FAILED'
+        ? matchingDoc.updatedAt.getTime()
+        : matchingAnalysis?.status === 'FAILED'
+          ? matchingAnalysis.updatedAt.getTime()
+          : null;
+    queued.push({ ipo: r, failedAt });
+  }
+
+  // Try never-failed IPOs before retrying transient failures, and round-robin failures oldest-first
+  // so one repeatedly failing IPO cannot starve lower-priority healthy candidates.
+  return queued
+    .sort((a, b) => {
+      const aFailed = a.failedAt !== null ? 1 : 0;
+      const bFailed = b.failedAt !== null ? 1 : 0;
+      if (aFailed !== bFailed) return aFailed - bFailed;
+      if (a.failedAt !== null && b.failedAt !== null && a.failedAt !== b.failedAt) {
+        return a.failedAt - b.failedAt;
+      }
+      return (
+        priority(a.ipo, today) - priority(b.ipo, today) ||
+        String(a.ipo.openDate ?? '').localeCompare(String(b.ipo.openDate ?? ''))
+      );
     })
-    .sort((a, b) => priority(a, today) - priority(b, today) || String(a.openDate ?? '').localeCompare(String(b.openDate ?? '')));
+    .map((x) => x.ipo);
 }
 
 /** Analyses started today (IST) for system documents, counting failures, against the daily cap. */
@@ -360,22 +402,30 @@ export async function runAutoAnalyses(opts: { max?: number; now?: Date; analyse?
   const report: AutoRunReport = { candidates: candidates.length, analysedToday, dailyLimit, processed: [], stoppedReason: null, embeddingsAdded: 0 };
   report.embeddingsAdded = await topUpEmbeddings().catch(() => 0);
 
-  for (const ipo of candidates.slice(0, Math.max(1, opts.max ?? 1))) {
+  const target = Math.max(1, opts.max ?? 1);
+  const maxAttempts = target + 2;
+  let succeeded = 0;
+  let attempts = 0;
+  for (const ipo of candidates) {
+    if (succeeded >= target || attempts >= maxAttempts) break;
     if (analysedToday >= dailyLimit) {
       report.stoppedReason = `Daily limit of ${dailyLimit} analyses reached.`;
       break;
     }
+    attempts++;
     try {
       const status = await analyse(ipo.symbol);
       report.processed.push({ symbol: ipo.symbol, state: status.state });
+      analysedToday++;
+      if (status.state === 'READY') succeeded++;
     } catch (err) {
       report.processed.push({ symbol: ipo.symbol, state: 'FAILED', error: (err as Error).message.slice(0, 300) });
+      analysedToday = await analysesStartedToday(opts.now);
       if (err instanceof AiQuotaError) {
         report.stoppedReason = 'Gemini quota exhausted; will retry on the next run.';
         break;
       }
     }
-    analysedToday++;
   }
   report.analysedToday = analysedToday;
   return report;

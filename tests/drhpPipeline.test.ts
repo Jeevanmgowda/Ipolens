@@ -3,12 +3,22 @@ import { createTestDatabase } from './helpers/testDb';
 import { seedIpo } from './helpers/seed';
 
 // Gemini mocked: embeddings can be switched to "quota exhausted" to prove full-text-only retrieval.
-const state = vi.hoisted(() => ({ embedQuota: false, extractedPages: null as string[] | null }));
+const state = vi.hoisted(() => ({ embedQuota: false, extractedPages: null as string[] | null, downloadError: null as Error | null }));
 vi.mock('@/lib/services/drhp/document-parsing', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/services/drhp/document-parsing')>();
   return {
     ...actual,
     extractPdfPages: vi.fn(async (data: Uint8Array) => state.extractedPages ?? actual.extractPdfPages(data)),
+  };
+});
+vi.mock('@/lib/services/drhp/document.service', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/services/drhp/document.service')>();
+  return {
+    ...actual,
+    downloadOfferDocument: vi.fn(async (url: string, depth?: number) => {
+      if (state.downloadError) throw state.downloadError;
+      return actual.downloadOfferDocument(url, depth);
+    }),
   };
 });
 vi.mock('@/lib/services/drhp/gemini', async () => {
@@ -40,6 +50,7 @@ describe('DRHP pipeline', () => {
   beforeEach(async () => {
     state.embedQuota = false;
     state.extractedPages = null;
+    state.downloadError = null;
     ({ close } = await createTestDatabase());
   });
   afterEach(async () => close());
@@ -199,6 +210,219 @@ describe('DRHP pipeline', () => {
 
     const queue = await pendingCandidates();
     expect(queue.map((r) => r.symbol)).toEqual(['RETRY503']);
+  });
+
+  it('prevents a repeatedly failing candidate from starving healthy lower-priority candidates while still retrying failures', async () => {
+    const { getDb, schema } = await import('@/db');
+    const { pendingCandidates, runAutoAnalyses } = await import('@/lib/services/drhp/pipeline');
+
+    await seedIpo({
+      id: 'ig_fail_open',
+      symbol: 'FAILOPEN',
+      openDate: '2020-01-01',
+      closeDate: '2099-01-01',
+      listingDate: '2099-01-05',
+      extra: { rhpUrl: 'https://www.bseindia.com/failopen.pdf' },
+    });
+    await seedIpo({
+      id: 'ig_fail_older',
+      symbol: 'FAILOLDER',
+      openDate: '2099-01-02',
+      closeDate: '2099-01-04',
+      listingDate: '2099-01-08',
+      extra: { rhpUrl: 'https://www.bseindia.com/failolder.pdf' },
+    });
+    await seedIpo({
+      id: 'ig_healthy',
+      symbol: 'HEALTHY',
+      openDate: '2099-01-03',
+      closeDate: '2099-01-05',
+      listingDate: '2099-01-09',
+      extra: { rhpUrl: 'https://www.bseindia.com/healthy.pdf' },
+    });
+
+    // Simulate FAILOPEN failing more recently than FAILOLDER, while HEALTHY has never been attempted.
+    const olderTime = new Date('2026-12-01T00:00:00Z');
+    const newerTime = new Date('2026-12-01T06:00:00Z');
+    await getDb().insert(schema.drhpDocumentsTable).values([
+      {
+        id: 'd_fail_open',
+        userId: 'system',
+        symbol: 'FAILOPEN',
+        sourceUrl: 'https://www.bseindia.com/failopen.pdf',
+        sha256: '3'.repeat(64),
+        status: 'FAILED',
+        error: 'Could not download the document (HTTP 503).',
+        updatedAt: newerTime,
+      },
+      {
+        id: 'd_fail_older',
+        userId: 'system',
+        symbol: 'FAILOLDER',
+        sourceUrl: 'https://www.bseindia.com/failolder.pdf',
+        sha256: '4'.repeat(64),
+        status: 'FAILED',
+        error: 'Could not download the document (HTTP 503).',
+        updatedAt: olderTime,
+      },
+    ]);
+
+    // Fresh HEALTHY runs before transient failures, and failures rotate oldest-first.
+    const initialQueue = await pendingCandidates();
+    expect(initialQueue.map((r) => r.symbol)).toEqual(['HEALTHY', 'FAILOLDER', 'FAILOPEN']);
+
+    // Even if candidates[0] throws a transient error on the current run with max: 1, the next candidate gets a turn.
+    const seen: string[] = [];
+    const analyse = vi.fn(async (symbol: string) => {
+      seen.push(symbol);
+      if (symbol === 'HEALTHY') throw new Error('fetch failed (ECONNRESET)');
+      return { state: 'READY' } as never;
+    });
+    const report = await runAutoAnalyses({ max: 1, analyse });
+    expect(seen).toEqual(['HEALTHY', 'FAILOLDER']);
+    expect(report.processed.map((p) => [p.symbol, p.state])).toEqual([
+      ['HEALTHY', 'FAILED'],
+      ['FAILOLDER', 'READY'],
+    ]);
+  });
+
+  it('counts persisted FAILED rows from runAndStoreAnalysis non-AiQuotaError rejections against the daily limit', async () => {
+    const { getDb, schema } = await import('@/db');
+    const { runAndStoreAnalysis } = await import('@/lib/services/drhp/analyst.service');
+    const { runAutoAnalyses } = await import('@/lib/services/drhp/pipeline');
+
+    await seedIpo({
+      id: 'ig_lim_a',
+      symbol: 'LIMA',
+      openDate: '2020-01-01',
+      closeDate: '2099-01-01',
+      listingDate: '2099-01-05',
+      extra: { rhpUrl: 'https://www.bseindia.com/lima.pdf' },
+    });
+    await seedIpo({
+      id: 'ig_lim_b',
+      symbol: 'LIMB',
+      openDate: '2099-01-02',
+      closeDate: '2099-01-03',
+      listingDate: '2099-01-08',
+      extra: { rhpUrl: 'https://www.bseindia.com/limb.pdf' },
+    });
+    await getDb().insert(schema.drhpDocumentsTable).values({
+      id: 'doc_lima',
+      userId: 'system',
+      symbol: 'LIMA',
+      sourceUrl: 'https://www.bseindia.com/lima.pdf',
+      sha256: '5'.repeat(64),
+      status: 'UPLOADED',
+    });
+
+    process.env.DRHP_AUTO_DAILY_LIMIT = '1';
+    try {
+      const seen: string[] = [];
+      const analyse = vi.fn(async (symbol: string) => {
+        seen.push(symbol);
+        if (symbol === 'LIMA') {
+          await runAndStoreAnalysis('doc_lima');
+        }
+        return { state: 'READY' } as never;
+      });
+
+      const report = await runAutoAnalyses({ max: 3, analyse });
+      expect(seen).toEqual(['LIMA']);
+      expect(report.analysedToday).toBe(1);
+      expect(report.stoppedReason).toMatch(/Daily limit of 1/);
+      expect(report.processed).toHaveLength(1);
+      expect(report.processed[0]).toMatchObject({ symbol: 'LIMA', state: 'FAILED' });
+    } finally {
+      delete process.env.DRHP_AUTO_DAILY_LIMIT;
+    }
+  });
+
+  it('only counts READY statuses toward the success target while continuing past PROCESSING and FAILED', async () => {
+    const { runAutoAnalyses } = await import('@/lib/services/drhp/pipeline');
+
+    await seedIpo({ id: 'ig_p', symbol: 'PROCCO', openDate: '2020-01-01', closeDate: '2099-01-01', listingDate: '2099-01-05', extra: { rhpUrl: 'https://www.bseindia.com/p.pdf' } });
+    await seedIpo({ id: 'ig_f', symbol: 'FAILCO', openDate: '2099-01-02', closeDate: '2099-01-03', listingDate: '2099-01-08', extra: { rhpUrl: 'https://www.bseindia.com/f.pdf' } });
+    await seedIpo({ id: 'ig_r', symbol: 'READYCO', openDate: '2099-01-03', closeDate: '2099-01-04', listingDate: '2099-01-09', extra: { rhpUrl: 'https://www.bseindia.com/r.pdf' } });
+    await seedIpo({ id: 'ig_e', symbol: 'EXTRACO', openDate: '2099-01-04', closeDate: '2099-01-05', listingDate: '2099-01-10', extra: { rhpUrl: 'https://www.bseindia.com/e.pdf' } });
+
+    const seen: string[] = [];
+    const analyse = vi.fn(async (symbol: string) => {
+      seen.push(symbol);
+      if (symbol === 'PROCCO') return { state: 'PROCESSING' } as never;
+      if (symbol === 'FAILCO') return { state: 'FAILED' } as never;
+      return { state: 'READY' } as never;
+    });
+
+    const report = await runAutoAnalyses({ max: 1, analyse });
+    expect(seen).toEqual(['PROCCO', 'FAILCO', 'READYCO']);
+    expect(report.processed.map((p) => [p.symbol, p.state])).toEqual([
+      ['PROCCO', 'PROCESSING'],
+      ['FAILCO', 'FAILED'],
+      ['READYCO', 'READY'],
+    ]);
+  });
+
+  it('persists a retryable failure timestamp on analyseIpo download exceptions so pendingCandidates rotates it', async () => {
+    const { getDb, schema } = await import('@/db');
+    const { eq } = await import('drizzle-orm');
+    const { analyseIpo, isLastingFailure, pendingCandidates } = await import('@/lib/services/drhp/pipeline');
+
+    await seedIpo({
+      id: 'ig_dl_a',
+      symbol: 'DLFAIL',
+      openDate: '2020-01-01',
+      closeDate: '2099-01-01',
+      listingDate: '2099-01-05',
+      extra: { rhpUrl: 'https://www.bseindia.com/dlfail.pdf' },
+    });
+    await seedIpo({
+      id: 'ig_dl_b',
+      symbol: 'DLOTHER',
+      openDate: '2099-01-02',
+      closeDate: '2099-01-04',
+      listingDate: '2099-01-08',
+      extra: { rhpUrl: 'https://www.bseindia.com/dlother.pdf' },
+    });
+    await seedIpo({
+      id: 'ig_dl_c',
+      symbol: 'DLOLDER',
+      openDate: '2099-01-03',
+      closeDate: '2099-01-05',
+      listingDate: '2099-01-09',
+      extra: { rhpUrl: 'https://www.bseindia.com/dlolder.pdf' },
+    });
+
+    const olderTime = new Date(Date.now() - 60_000);
+    await getDb().insert(schema.drhpDocumentsTable).values({
+      id: 'd_dl_older',
+      userId: 'system',
+      symbol: 'DLOLDER',
+      sourceUrl: 'https://www.bseindia.com/dlolder.pdf',
+      sha256: '6'.repeat(64),
+      status: 'FAILED',
+      error: 'Could not download the document (HTTP 503).',
+      updatedAt: olderTime,
+    });
+
+    state.downloadError = new Error('socket hang up');
+    await expect(analyseIpo('DLFAIL')).rejects.toThrow('socket hang up');
+
+    const [recorded] = await getDb().select().from(schema.drhpDocumentsTable).where(eq(schema.drhpDocumentsTable.symbol, 'DLFAIL'));
+    expect(recorded).toBeTruthy();
+    expect(recorded.status).toBe('FAILED');
+    expect(isLastingFailure(recorded.error)).toBe(false);
+    expect(recorded.updatedAt.getTime()).toBeGreaterThan(olderTime.getTime());
+
+    // Never-failed DLOTHER comes first, then older failure DLOLDER, then freshly-failed DLFAIL.
+    expect((await pendingCandidates()).map((r) => r.symbol)).toEqual(['DLOTHER', 'DLOLDER', 'DLFAIL']);
+
+    // Re-failing DLOLDER refreshes its updatedAt, rotating DLFAIL ahead of DLOLDER.
+    await new Promise((r) => setTimeout(r, 5));
+    await expect(analyseIpo('DLOLDER')).rejects.toThrow('socket hang up');
+    const [refreshed] = await getDb().select().from(schema.drhpDocumentsTable).where(eq(schema.drhpDocumentsTable.id, 'd_dl_older'));
+    expect(refreshed.updatedAt.getTime()).toBeGreaterThan(recorded.updatedAt.getTime());
+    expect((await pendingCandidates()).map((r) => r.symbol)).toEqual(['DLOTHER', 'DLFAIL', 'DLOLDER']);
   });
 });
 
