@@ -129,14 +129,17 @@ export default proxy;
 
 export const config = {
   matcher: [
+    // Always run the proxy (rate limiting, CORS, request IDs) for API routes, including dynamic
+    // symbol paths that happen to end in `.ico` (e.g. /api/ipos/FOO.ico, /api/market/charts/FOO.ico).
+    '/api/:path*',
     /*
-     * Match all request paths except for the ones starting with:
+     * Match all non-API request paths except for the ones starting with:
      * - _next/static (static files)
      * - _next/image (image optimization files)
      * - favicon.ico, manifest.webmanifest, robots.txt, sitemap.xml
      * - public assets (.svg, .png, .jpg, .ico, etc.)
      */
-    '/((?!_next/static|_next/image|favicon.ico|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
+    '/((?!api/|_next/static|_next/image|favicon.ico|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
   ],
 };
 

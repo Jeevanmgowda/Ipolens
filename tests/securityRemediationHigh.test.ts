@@ -117,6 +117,38 @@ describe('R8 / H5 + M6: no ReDoS and bounded request bodies', () => {
     expect((await post('/api/analysis', String(30 * 1024 * 1024))).status).toBe(413);
     expect((await post('/api/pans', null, { 'transfer-encoding': 'chunked' })).status).toBe(411);
   });
+
+  it('matches dynamic API .ico requests in the proxy matcher while excluding static assets', async () => {
+    const { config, proxy } = await import('@/proxy');
+    const { tryToParsePath } = await import('next/dist/lib/try-to-parse-path');
+    const { getMiddlewareRouteMatcher } = await import('next/dist/shared/lib/router/utils/middleware-route-matcher');
+    const compiled = config.matcher.map((pattern) => {
+      const parsed = tryToParsePath(pattern);
+      expect(parsed.error).toBeUndefined();
+      expect(parsed.regexStr).toBeTruthy();
+      return { regexp: parsed.regexStr!, originalSource: pattern };
+    });
+    const matchesProxy = getMiddlewareRouteMatcher(compiled);
+    const dummyReq = {} as never;
+
+    expect(matchesProxy('/api/ipos/SWIGGY.ico', dummyReq, {})).toBe(true);
+    expect(matchesProxy('/api/market/charts/SWIGGY.ico', dummyReq, {})).toBe(true);
+    expect(matchesProxy('/api/ipo-logo', dummyReq, {})).toBe(true);
+    expect(matchesProxy('/allotment/SWIGGY', dummyReq, {})).toBe(true);
+
+    expect(matchesProxy('/favicon.ico', dummyReq, {})).toBe(false);
+    expect(matchesProxy('/icons/custom.ico', dummyReq, {})).toBe(false);
+    expect(matchesProxy('/logo.png', dummyReq, {})).toBe(false);
+    expect(matchesProxy('/_next/static/chunks/app.js', dummyReq, {})).toBe(false);
+    expect(matchesProxy('/robots.txt', dummyReq, {})).toBe(false);
+
+    const corsBlocked = await proxy(
+      new NextRequest('http://localhost/api/ipos/SWIGGY.ico', {
+        headers: { origin: 'https://evil.example' },
+      })
+    );
+    expect(corsBlocked.status).toBe(403);
+  });
 });
 
 describe('R9 / H7 + M2: rate limits cannot be dodged; sign-in does not leak accounts', () => {
