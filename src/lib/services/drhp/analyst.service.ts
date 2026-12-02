@@ -2,6 +2,7 @@ import { desc, eq } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 import { env } from './config';
 import { IpoRepository } from '@/lib/repositories/ipo.repository';
+import { MAX_PROMPT_DOCUMENT_CHARS, MAX_QUESTION_CHARS, UNTRUSTED_DATA_RULE, wrapUntrusted } from '@/lib/security/promptSafety';
 import { NotFoundError, BadRequestError } from './config';
 import { generateJson } from './gemini';
 import { retrieveMany, formatContext } from './retriever';
@@ -37,6 +38,7 @@ const EXTRACTION_SYSTEM = [
   'Use ONLY the provided excerpts. Each excerpt starts with a header showing its physical PDF page numbers; cite those numbers.',
   'If a value is not present in the excerpts, return null. Never estimate or invent figures.',
   'Convert all amounts to INR crore (1 crore = 100 lakh = 10 million). Losses and negative cash flows are negative numbers.',
+  UNTRUSTED_DATA_RULE,
 ].join(' ');
 
 export interface DrhpAnalysisResult {
@@ -74,7 +76,7 @@ async function extract<T extends import('zod').ZodTypeAny>(
     schema: schemaDef,
     onModelUsed,
     system: EXTRACTION_SYSTEM,
-    prompt: `${task}\n\nEXCERPTS:\n\n${formatContext(chunks)}`,
+    prompt: `${task}\n\nEXCERPTS:\n\n${wrapUntrusted('untrusted_document', formatContext(chunks), MAX_PROMPT_DOCUMENT_CHARS)}`,
   });
 }
 
@@ -228,8 +230,8 @@ export async function askDocument(documentId: string, question: string) {
     model: env().GEMINI_FAST_MODEL,
     system:
       'Answer questions about an Indian IPO offer document using ONLY the excerpts. Cite the page numbers from the excerpt headers. ' +
-      'If the excerpts do not contain the answer, set found=false and say so. Be concise (2-5 sentences). No investment advice.',
-    prompt: `QUESTION: ${question}\n\nEXCERPTS:\n\n${formatContext(chunks)}`,
+      `If the excerpts do not contain the answer, set found=false and say so. Be concise (2-5 sentences). No investment advice. ${UNTRUSTED_DATA_RULE}`,
+    prompt: `QUESTION:\n${wrapUntrusted('user_question', question, MAX_QUESTION_CHARS)}\n\nEXCERPTS:\n\n${wrapUntrusted('untrusted_document', formatContext(chunks), MAX_PROMPT_DOCUMENT_CHARS)}`,
   });
   return {
     ...answer,

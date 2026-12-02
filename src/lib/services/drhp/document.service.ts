@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 import { BROWSER_UA } from '@/lib/ingestion/http';
+import { safeGet, UnsafeUrlError, type SafeResponse } from '@/lib/security/safeFetch';
 import { AiQuotaError, BadRequestError } from './config';
 import { chunkPages, extractPdfPages, tagSections, type DrhpSection } from './document-parsing';
 import { embedTexts } from './gemini';
@@ -31,29 +32,35 @@ export async function downloadOfferDocument(rawUrl: string, depth = 0): Promise<
   }
   if (!hostAllowed(url)) throw new BadRequestError(`Only offer documents hosted on ${ALLOWED_HOSTS.join(', ')} can be fetched.`);
 
-  const res = await fetch(url, {
-    headers: { 'User-Agent': BROWSER_UA, Accept: 'application/pdf,text/html;q=0.9' },
-    signal: AbortSignal.timeout(90000),
-    redirect: 'follow',
-  });
-  if (!res.ok) throw new BadRequestError(`Could not download the document (HTTP ${res.status}).`);
-  const finalUrl = new URL(res.url || url.toString());
+  let res: SafeResponse;
+  try {
+    res = await safeGet(url.toString(), {
+      timeoutMs: 90_000,
+      maxBytes: MAX_PDF_BYTES,
+      maxRedirects: 3,
+      headers: { 'User-Agent': BROWSER_UA, Accept: 'application/pdf,text/html;q=0.9' },
+    });
+  } catch (err) {
+    if (err instanceof UnsafeUrlError) throw new BadRequestError(err.message);
+    throw new BadRequestError(`Could not download the document (${(err as Error).message}).`);
+  }
+  if (res.status < 200 || res.status >= 300) {
+    throw new BadRequestError(`Could not download the document (HTTP ${res.status}).`);
+  }
+  const finalUrl = new URL(res.finalUrl || url.toString());
   if (!hostAllowed(finalUrl)) throw new BadRequestError('The document redirected to a host that is not allowed.');
 
-  const type = res.headers.get('content-type') || '';
-  const len = Number(res.headers.get('content-length') || 0);
-  if (len > MAX_PDF_BYTES) throw new BadRequestError('Document is larger than 60 MB.');
-
+  const type = res.contentType;
   if (type.includes('html')) {
     if (depth > 0) throw new BadRequestError('No PDF found at that link.');
-    const html = await res.text();
+    const html = res.body.toString('utf8');
     const match =
       /file=(https?:\/\/[^"'&\s]+\.pdf)/i.exec(html) || /(https?:\/\/[^"'\s]+\.pdf)/i.exec(html) || /src="([^"]+\.pdf)"/i.exec(html);
     if (!match) throw new BadRequestError('No PDF link was found on that page.');
     return downloadOfferDocument(new URL(match[1], finalUrl).toString(), depth + 1);
   }
 
-  let buf: Uint8Array = new Uint8Array(await res.arrayBuffer());
+  let buf: Uint8Array = new Uint8Array(res.body);
   if (buf.byteLength > MAX_PDF_BYTES) throw new BadRequestError('Document is larger than 60 MB.');
   // Exchanges often publish the RHP/DRHP as a .zip: take the PDF inside.
   if (isZip(buf)) {
@@ -70,6 +77,30 @@ export async function downloadOfferDocument(rawUrl: string, depth = 0): Promise<
 export async function getDocument(id: string): Promise<DrhpDocument | null> {
   const rows = await getDb().select().from(schema.drhpDocumentsTable).where(eq(schema.drhpDocumentsTable.id, id)).limit(1);
   return rows[0] ?? null;
+}
+
+export interface SectionOutlineEntry {
+  section: DrhpSection;
+  pageStart: number;
+  pageEnd: number;
+  chunks: number;
+}
+
+/** The document's detected chapters with their page spans, in page order (from the chunk index). */
+export async function getSectionOutline(documentId: string): Promise<SectionOutlineEntry[]> {
+  const c = schema.drhpChunksTable;
+  const rows = await getDb()
+    .select({
+      section: c.section,
+      pageStart: sql<number>`min(${c.pageStart})`.mapWith(Number),
+      pageEnd: sql<number>`max(${c.pageEnd})`.mapWith(Number),
+      chunks: sql<number>`count(*)`.mapWith(Number),
+    })
+    .from(c)
+    .where(eq(c.documentId, documentId))
+    .groupBy(c.section)
+    .orderBy(sql`min(${c.pageStart})`);
+  return rows.map((r) => ({ ...r, section: r.section as DrhpSection }));
 }
 
 export async function listDocuments(filter: { symbol?: string; userId?: string }) {

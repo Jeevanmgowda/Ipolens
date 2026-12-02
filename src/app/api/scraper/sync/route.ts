@@ -45,9 +45,9 @@ const intIn = (v: unknown, min: number, max: number): number | undefined => {
   return Number.isInteger(n) ? Math.min(max, Math.max(min, n)) : undefined;
 };
 
-export async function GET(req?: Request) {
+export async function GET(req: Request) {
   // Vercel Cron calls GET with `Authorization: Bearer $CRON_SECRET`: run the live sync.
-  if (req && bearerMatches(req.headers.get('authorization') || '', process.env.CRON_SECRET)) {
+  if (bearerMatches(req.headers.get('authorization') || '', process.env.CRON_SECRET)) {
     return POST(
       new Request(req.url, {
         method: 'POST',

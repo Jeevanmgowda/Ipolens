@@ -7,7 +7,8 @@ import { extractPdfText } from '@/lib/services/pdfText';
 import { requireAiAccess } from '@/lib/security/aiGuard';
 import { CompanyNameSchema, DrhpTextSchema, QuestionSchema, SymbolSchema, firstIssue } from '@/lib/security/schemas';
 import { isDatabaseConfigured } from '@/db';
-import { analyseIpo, analysesStartedToday, getIpoDrhpStatus } from '@/lib/services/drhp/pipeline';
+import { analyseIpo, analysesStartedToday, getIpoDrhpStatus, type IpoDrhpStatus } from '@/lib/services/drhp/pipeline';
+import { getSectionOutline, type SectionOutlineEntry } from '@/lib/services/drhp/document.service';
 import { askDocument } from '@/lib/services/drhp/analyst.service';
 import { AiQuotaError, env as drhpEnv } from '@/lib/services/drhp/config';
 import { toUiAnalysis, toUiAnswer } from '@/lib/services/drhp/legacyView';
@@ -19,11 +20,21 @@ export const maxDuration = 300;
  * analysis, or starts one (within DRHP_AUTO_DAILY_LIMIT) and says it is being prepared. Never
  * falls back to a generated or template "DRHP".
  */
+/** Chapter spans of the analysed document; an index lookup failure must not break the analysis. */
+async function outlineFor(status: IpoDrhpStatus): Promise<SectionOutlineEntry[]> {
+  const documentId = status.result?.documentId;
+  if (!documentId) return [];
+  return getSectionOutline(documentId).catch((err) => {
+    console.warn('[drhp] section outline failed', status.symbol, (err as Error).message);
+    return [];
+  });
+}
+
 async function documentAnalysis(symbol: string, companyName?: string): Promise<Response> {
   const sym = symbol.toUpperCase();
   const status = await getIpoDrhpStatus(sym);
   if (status.result && status.state === 'READY') {
-    return NextResponse.json({ success: true, data: toUiAnalysis(status, companyName), state: status.state });
+    return NextResponse.json({ success: true, data: toUiAnalysis(status, companyName, await outlineFor(status)), state: status.state });
   }
   if (status.state === 'NO_DOCUMENT') {
     return NextResponse.json(
@@ -55,7 +66,7 @@ async function documentAnalysis(symbol: string, companyName?: string): Promise<R
       pageCount: status.pageCount,
       sourceUrl: status.sourceUrl,
       // An older analysis (e.g. of the DRHP while the RHP is being read) can be shown meanwhile.
-      previous: status.result ? toUiAnalysis(status, companyName) : null,
+      previous: status.result ? toUiAnalysis(status, companyName, await outlineFor(status)) : null,
       error: `Reading ${sym}'s ${status.documentKind ?? 'offer document'}${status.pageCount ? ` (${status.pageCount} pages)` : ''} and checking the 4 checkpoints. This usually takes a few minutes.`,
     },
     { status: 202 }

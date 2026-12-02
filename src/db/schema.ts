@@ -21,7 +21,9 @@ export const familyPansTable = pgTable('family_pans', {
   dematId: varchar('demat_id', { length: 64 }),                    // DP Client ID
   bankUpi: varchar('bank_upi', { length: 64 }),                    // UPI ID for ASBA mandate
   createdAt: timestamp('created_at').notNull().defaultNow(),
-});
+}, (t) => [
+  index('family_pans_user_pan_hash_idx').on(t.userId, t.panHash),
+]);
 
 // 2. IPO Applications Table (SEBI Multi-PAN Bidding Tracker)
 export const ipoApplicationsTable = pgTable('ipo_applications', {
@@ -58,13 +60,15 @@ export const portfolioHoldingsTable = pgTable('portfolio_holdings', {
   symbol: varchar('symbol', { length: 32 }).notNull(),
   isin: varchar('isin', { length: 32 }).notNull(),
   companyName: varchar('company_name', { length: 256 }).notNull(),
-  quantity: integer('quantity').notNull(),
+  quantity: numeric('quantity', { precision: 18, scale: 4 }).notNull(), // fractional for ETF / MF units in a CAS
   averageBuyPrice: numeric('average_buy_price', { precision: 12, scale: 2 }).notNull(),
   currentPrice: numeric('current_price', { precision: 12, scale: 2 }).notNull(),
   isIpoAllotment: boolean('is_ipo_allotment').default(false),
   importedFromBroker: varchar('imported_from_broker', { length: 64 }), // 'Zerodha' | 'Groww' | 'AngelOne' | 'Upstox'
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
-});
+}, (t) => [
+  index('portfolio_holdings_user_idx').on(t.userId),
+]);
 
 // 4. Exchange Telemetry & Subscription Snapshots Table
 export const exchangeSnapshotsTable = pgTable('exchange_snapshots', {

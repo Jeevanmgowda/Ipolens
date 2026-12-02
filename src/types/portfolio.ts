@@ -26,8 +26,9 @@ export interface PortfolioSummary {
   totalUnrealizedPnlPercent: number;
   totalHoldingsCount: number;
   ipoAllotmentCount: number;
-  dayPnl: number;
-  dayPnlPercent: number;
+  /** Null until live prices are wired in: the CSV snapshot carries no previous close. */
+  dayPnl: number | null;
+  dayPnlPercent: number | null;
 }
 
 export interface RowParseError {
@@ -43,6 +44,8 @@ export interface CsvImportResult {
   totalRowsProcessed: number;
   validHoldingsImported: number;
   duplicateRowsSkipped: number;
+  /** Extra rows for an already-seen security folded into its holding (weighted average). */
+  mergedRowsCount?: number;
   rejectedRowsCount: number;
   errors: RowParseError[];
   importedHoldings: HoldingItem[];

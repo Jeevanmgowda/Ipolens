@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { CsvImportResult, SupportedBroker } from '@/types/portfolio';
 import { getSampleCsv } from '@/services/brokerParser';
 import {
@@ -13,6 +13,8 @@ import {
   ShieldCheck,
   Building2,
 } from 'lucide-react';
+
+const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
 interface CsvUploadModalProps {
   isOpen: boolean;
@@ -29,11 +31,25 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
   const [uploading, setUploading] = useState<boolean>(false);
   const [result, setResult] = useState<CsvImportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [replaceExisting, setReplaceExisting] = useState<boolean>(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (!isOpen) return null;
 
+  const handleClose = () => {
+    setResult(null);
+    setError(null);
+    setDragActive(false);
+    onClose();
+  };
+
   const handleFileUpload = async (file: File) => {
-    if (!file) return;
+    if (!file || uploading) return;
+    if (file.size > MAX_FILE_BYTES) {
+      setResult(null);
+      setError('File is larger than 2 MB. Export only the holdings sheet as CSV.');
+      return;
+    }
     setError(null);
     setResult(null);
     setUploading(true);
@@ -43,20 +59,24 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
       const res = await fetch('/api/portfolio/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ csvContent: text, fileName: file.name }),
+        body: JSON.stringify({ csvContent: text, fileName: file.name, replace: replaceExisting }),
       });
 
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (json.success && json.data) {
         setResult(json.data);
         onSuccess();
       } else {
-        setError(json.error || 'Failed to process CSV file.');
+        // A 422 still carries the per-row reasons; show them instead of a generic error.
+        setResult(json.data ?? null);
+        setError(json.error || `Failed to process CSV file (HTTP ${res.status}).`);
       }
     } catch (err: any) {
       setError(err.message || 'Error uploading file.');
     } finally {
       setUploading(false);
+      // Allow re-selecting the same file after fixing it.
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -87,7 +107,8 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
           </div>
 
           <button
-            onClick={onClose}
+            onClick={handleClose}
+            aria-label="Close"
             className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -148,15 +169,12 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
               ? 'border-cyan-400 bg-cyan-500/10'
               : 'border-white/15 bg-slate-950/60 hover:border-cyan-500/40'
           }`}
-          onClick={() => {
-            const input = document.getElementById('csv-file-input') as HTMLInputElement;
-            if (input) input.click();
-          }}
+          onClick={() => fileInputRef.current?.click()}
         >
           <input
-            id="csv-file-input"
+            ref={fileInputRef}
             type="file"
-            accept=".csv"
+            accept=".csv,text/csv"
             className="hidden"
             onChange={(e) => {
               if (e.target.files && e.target.files[0]) {
@@ -174,6 +192,21 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
           </p>
         </div>
 
+        <label className="mt-3 flex items-start gap-2 text-xs text-slate-300 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={replaceExisting}
+            onChange={(e) => setReplaceExisting(e.target.checked)}
+            className="mt-0.5 accent-cyan-500"
+          />
+          <span>
+            Replace my imported holdings with this file
+            <span className="block text-[11px] text-slate-500">
+              Use for a full holdings statement, so stocks you have sold are removed. Otherwise only the stocks in this file are updated.
+            </span>
+          </span>
+        </label>
+
         {/* Error Alert */}
         {error && (
           <div className="mt-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs">
@@ -182,7 +215,7 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
         )}
 
         {/* Import Results Summary */}
-        {result && (
+        {result && result.validHoldingsImported > 0 && (
           <div className="mt-4 p-4 rounded-xl bg-slate-950 border border-white/10 space-y-2 text-xs">
             <div className="flex items-center justify-between">
               <span className="font-bold text-white flex items-center gap-1.5 text-emerald-400">
@@ -206,18 +239,34 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
               </div>
             </div>
 
-            {result.errors.length > 0 && (
-              <div className="mt-2 text-[11px] text-rose-300">
-                Skipped {result.errors.length} rows with format issues (e.g. Row {result.errors[0].rowNumber}: {result.errors[0].reason})
+            {!!result.mergedRowsCount && (
+              <div className="text-[11px] text-slate-400">
+                {result.mergedRowsCount} extra row(s) for the same stock were combined using a weighted average price.
               </div>
             )}
           </div>
         )}
 
+        {result && result.errors.length > 0 && (
+          <details className="mt-3 text-[11px] text-rose-300">
+            <summary className="cursor-pointer">
+              {result.rejectedRowsCount} row(s) skipped. Show reasons
+            </summary>
+            <ul className="mt-2 space-y-1 max-h-40 overflow-y-auto font-mono">
+              {result.errors.slice(0, 20).map((e) => (
+                <li key={`${e.rowNumber}-${e.reason}`}>
+                  Row {e.rowNumber}: {e.reason}
+                </li>
+              ))}
+              {result.rejectedRowsCount > 20 && <li>…and {result.rejectedRowsCount - 20} more</li>}
+            </ul>
+          </details>
+        )}
+
         {/* Footer */}
         <div className="mt-6 flex justify-end">
           <button
-            onClick={onClose}
+            onClick={handleClose}
             className="px-5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs cursor-pointer"
           >
             Done

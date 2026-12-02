@@ -41,16 +41,6 @@ export async function POST(request: Request) {
     }
     const { name, relationship, pan: cleanPan, broker, dematId, bankUpi } = parsed.data;
 
-    // Exact duplicate check against the caller's own PANs (keyed hash / decryption),
-    // instead of the old masked-prefix comparison that could miss real duplicates
-    // and flag different PANs.
-    if (await DbRepositoryService.userOwnsFamilyPan(userId, cleanPan)) {
-      return NextResponse.json(
-        { success: false, error: 'This PAN is already registered in your family profiles.' },
-        { status: 400 }
-      );
-    }
-
     const newProfile: FamilyPanProfile = {
       id: `pan_${crypto.randomUUID()}`,
       name: sanitizeString(name).slice(0, 100),
@@ -62,7 +52,15 @@ export async function POST(request: Request) {
       createdAt: new Date().toISOString(),
     };
 
-    const saved = await DbRepositoryService.savePan(newProfile, userId, cleanPan);
+    // Duplicate check (keyed hash) and insert are atomic per user, so concurrent
+    // requests for the same PAN cannot both register it.
+    const saved = await DbRepositoryService.createPanIfAbsent(newProfile, userId, cleanPan);
+    if (!saved) {
+      return NextResponse.json(
+        { success: false, error: 'This PAN is already registered in your family profiles.' },
+        { status: 400 }
+      );
+    }
 
     return NextResponse.json({
       success: true,
@@ -87,7 +85,10 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ success: false, error: 'ID is required' }, { status: 400 });
     }
 
-    await DbRepositoryService.deletePan(id, userId);
+    const removed = await DbRepositoryService.deletePan(id, userId);
+    if (!removed) {
+      return NextResponse.json({ success: false, error: 'PAN profile not found.' }, { status: 404 });
+    }
 
     return NextResponse.json({
       success: true,

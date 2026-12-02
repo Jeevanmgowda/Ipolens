@@ -1725,7 +1725,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                       SEBI Institutional Forensic Risk Matrix
                     </h4>
                     <p className="text-[11px] text-slate-400">
-                      Multi-factor forensic audit across 5 mandatory prospectus disclosure pillars
+                      Checklist scores and key disclosures, each cited to the offer document
                     </p>
                   </div>
                 </div>
@@ -1733,6 +1733,11 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
               </div>
 
               <div className="space-y-3">
+                {(result.forensicRiskMatrix || []).length === 0 && (
+                  <p className="p-6 text-center text-xs text-slate-400 rounded-xl bg-slate-950/40 border border-dashed border-white/10">
+                    No forensic checks are available for this analysis yet.
+                  </p>
+                )}
                 {(result.forensicRiskMatrix || []).map((risk, idx) => (
                   <div
                     key={idx}
@@ -1754,10 +1759,12 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                     </div>
 
                     <div className="flex items-center gap-3 shrink-0">
-                      <div className="text-right">
-                        <span className="text-[10px] text-slate-500 block">Safety Score</span>
-                        <span className="font-mono font-bold text-xs text-slate-200">{risk.score}/100</span>
-                      </div>
+                      {typeof risk.score === 'number' && (
+                        <div className="text-right">
+                          <span className="text-[10px] text-slate-500 block">Safety Score</span>
+                          <span className="font-mono font-bold text-xs text-slate-200">{risk.score}/100</span>
+                        </div>
+                      )}
                       <div
                         className={`px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-wider border ${
                           risk.rating === 'LOW'
@@ -1798,6 +1805,11 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                 </span>
               </div>
 
+              {(result.sections || []).length === 0 && (
+                <p className="p-6 text-center text-xs text-slate-400 rounded-xl bg-slate-950/40 border border-dashed border-white/10">
+                  The chapter index for this offer document is not available yet.
+                </p>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {(result.sections || []).map((sec) => (
                   <div
@@ -1812,7 +1824,9 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                         className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                           sec.riskRating === 'LOW'
                             ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'bg-amber-500/20 text-amber-300'
+                            : sec.riskRating === 'MEDIUM'
+                            ? 'bg-amber-500/20 text-amber-300'
+                            : 'bg-rose-500/20 text-rose-300'
                         }`}
                       >
                         {sec.riskRating} RISK
