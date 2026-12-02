@@ -1,25 +1,36 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { registerUserAccount } from '@/services/authStore';
 import { createSession } from '@/lib/security/session';
 import { sanitizeString } from '@/lib/security/sanitize';
 import { publicErrorMessage } from '@/lib/security/apiError';
 import { DatabaseUnavailableError } from '@/db';
+import type { SignUpCredentials } from '@/types/auth';
+
+const signupPayloadSchema = z.object({
+  name: z.string(),
+  email: z.string(),
+  password: z.string(),
+  investorCategory: z.string().optional(),
+  primaryPan: z.string().optional(),
+  termsAccepted: z.boolean(),
+});
 
 export async function POST(request: Request) {
   try {
     const rawBody = await request.json().catch(() => null);
-    if (!rawBody || typeof rawBody !== 'object') {
+    const parsed = signupPayloadSchema.safeParse(rawBody);
+    if (!parsed.success) {
       return NextResponse.json({ success: false, error: 'Invalid registration payload.' }, { status: 400 });
     }
-    const body = {
-      ...rawBody,
-      name: typeof rawBody.name === 'string' ? sanitizeString(rawBody.name) : '',
-      email: typeof rawBody.email === 'string' ? sanitizeString(rawBody.email) : '',
-      password: typeof rawBody.password === 'string' ? rawBody.password : '',
-      primaryPan:
-        typeof rawBody.primaryPan === 'string' && rawBody.primaryPan.trim()
-          ? sanitizeString(rawBody.primaryPan).toUpperCase()
-          : undefined,
+    const data = parsed.data;
+    const body: SignUpCredentials = {
+      name: sanitizeString(data.name),
+      email: sanitizeString(data.email),
+      password: data.password,
+      investorCategory: (data.investorCategory ?? 'Retail') as SignUpCredentials['investorCategory'],
+      termsAccepted: data.termsAccepted,
+      primaryPan: data.primaryPan?.trim() ? sanitizeString(data.primaryPan).toUpperCase() : undefined,
     };
     const result = await registerUserAccount(body);
 

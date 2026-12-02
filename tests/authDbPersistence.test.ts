@@ -148,6 +148,57 @@ describe('Auth DB persistence and Google OIDC verification', () => {
     expect(dupRes.status).toBe(409);
   });
 
+  it('rejects non-string signup fields and non-string primaryPan while keeping blank primaryPan optional', async () => {
+    for (const badPrimaryPan of [12345, null, {}, ['ABCDE1234F'], true]) {
+      const res = await signupPost(
+        new NextRequest('http://localhost:3000/api/auth/signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.12' },
+          body: JSON.stringify({
+            name: 'Type Test',
+            email: 'type.test@example.com',
+            password: 'StrongPassword#2026',
+            primaryPan: badPrimaryPan,
+            termsAccepted: true,
+          }),
+        })
+      );
+      expect(res.status).toBe(400);
+    }
+
+    const malformedRes = await signupPost(
+      new NextRequest('http://localhost:3000/api/auth/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.13' },
+        body: JSON.stringify({
+          name: 'Malformed Pan',
+          email: 'malformed.pan@example.com',
+          password: 'StrongPassword#2026',
+          primaryPan: 'BADPAN',
+          termsAccepted: true,
+        }),
+      })
+    );
+    expect(malformedRes.status).toBe(400);
+    expect((await malformedRes.json()).error).toContain('Invalid PAN format');
+
+    const blankRes = await signupPost(
+      new NextRequest('http://localhost:3000/api/auth/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.14' },
+        body: JSON.stringify({
+          name: 'Blank Pan User',
+          email: 'blank.pan@example.com',
+          password: 'StrongPassword#2026',
+          primaryPan: '   ',
+          termsAccepted: true,
+        }),
+      })
+    );
+    expect(blankRes.status).toBe(200);
+    expect((await blankRes.json()).user.primaryPan).toBeUndefined();
+  });
+
   it('authenticates via Postgres even when in-memory store is empty, resolves /api/auth/me with panCount, and revokes on signout', async () => {
     const email = 'persisted.user@example.com';
     const password = 'VaultPassword#2026';
