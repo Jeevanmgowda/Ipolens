@@ -57,7 +57,7 @@ export class PnLCalculationService {
         symbol,
         isin: ipo?.isin || '-',
         companyName: agg.companyName,
-        quantity: agg.shares,
+        quantity: String(agg.shares),
         averageBuyPrice: avg.toFixed(2),
         currentPrice: current.toFixed(2),
         isIpoAllotment: true,

@@ -64,7 +64,7 @@ describe('AllotmentGatewayService.verifyApplication', () => {
     const journal = await getDb().select().from(schema.portfolioPnlJournalTable);
     expect(journal).toHaveLength(1);
     const holdings = await getDb().select().from(schema.portfolioHoldingsTable);
-    expect(holdings[0].quantity).toBe(150);
+    expect(Number(holdings[0].quantity)).toBe(150);
     expect(holdings[0].isIpoAllotment).toBe(true);
     pnl.mockRestore();
   });

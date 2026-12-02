@@ -1,5 +1,8 @@
-// ISIN to Indian NSE/BSE Symbol and Company Name Resolver
-// Target accuracy: >= 95% as per project specification
+// ISIN -> NSE symbol / company name resolver for broker CSV and CAS imports.
+//
+// Matching is exact only (ISIN, then symbol or alias, then normalised company name).
+// Substring matching was removed: it resolved e.g. "LTIMindtree" and "UltraTech" to
+// L&T because their names contain "LT".
 
 export interface IsinMapping {
   isin: string;
@@ -8,97 +11,135 @@ export interface IsinMapping {
   sector?: string;
 }
 
-// Built-in high-accuracy dictionary for major Indian equities and recent IPOs
-const KNOWN_ISIN_MAP: Record<string, { symbol: string; companyName: string; sector: string }> = {
-  // Major Equities
-  'INE002A01018': { symbol: 'RELIANCE', companyName: 'Reliance Industries Ltd', sector: 'Energy / Conglomerate' },
-  'INE467B01029': { symbol: 'TCS', companyName: 'Tata Consultancy Services Ltd', sector: 'IT Services' },
-  'INE040A01034': { symbol: 'HDFCBANK', companyName: 'HDFC Bank Ltd', sector: 'Banking & Financial' },
-  'INE090A01021': { symbol: 'ICICIBANK', companyName: 'ICICI Bank Ltd', sector: 'Banking & Financial' },
-  'INE009A01021': { symbol: 'INFY', companyName: 'Infosys Ltd', sector: 'IT Services' },
-  'INE062A01020': { symbol: 'SBIN', companyName: 'State Bank of India', sector: 'Public Banking' },
-  'INE030A01027': { symbol: 'HINDUNILVR', companyName: 'Hindustan Unilever Ltd', sector: 'FMCG' },
-  'INE238A01034': { symbol: 'AXISBANK', companyName: 'Axis Bank Ltd', sector: 'Banking & Financial' },
-  'INE018A01030': { symbol: 'LT', companyName: 'Larsen & Toubro Ltd', sector: 'Engineering & Construction' },
-  'INE296A01024': { symbol: 'BAJFINANCE', companyName: 'Bajaj Finance Ltd', sector: 'NBFC' },
-  'INE860A01027': { symbol: 'HCLTECH', companyName: 'HCL Technologies Ltd', sector: 'IT Services' },
-  'INE075A01022': { symbol: 'WIPRO', companyName: 'Wipro Ltd', sector: 'IT Services' },
-  'INE154A01025': { symbol: 'ITC', companyName: 'ITC Ltd', sector: 'FMCG & Hotels' },
-  'INE742F01042': { symbol: 'ADANIENT', companyName: 'Adani Enterprises Ltd', sector: 'Metals & Energy' },
-  'INE121J01017': { symbol: 'BHARTIARTL', companyName: 'Bharti Airtel Ltd', sector: 'Telecom' },
-  'INE155A01022': { symbol: 'TATAMOTORS', companyName: 'Tata Motors Ltd', sector: 'Automotive' },
-  'INE081A01020': { symbol: 'TATASTEEL', companyName: 'Tata Steel Ltd', sector: 'Metals & Mining' },
+interface SecurityEntry {
+  symbol: string;
+  companyName: string;
+  sector: string;
+  /** Omitted when not verified: the entry then matches by symbol or name only. */
+  isin?: string;
+  /** Former or alternate trading symbols. */
+  aliases?: string[];
+  /** Listed through a mainboard IPO that IPOLens tracks. */
+  ipo?: boolean;
+}
 
-  // Recent Major IPOs & Market Offerings
-  'INE084A01016': { symbol: 'BAJAJHFL', companyName: 'Bajaj Housing Finance Ltd', sector: 'Housing Finance' },
-  'INE142M01025': { symbol: 'TATATECH', companyName: 'Tata Technologies Ltd', sector: 'Engineering R&D' },
-  'INE000V01018': { symbol: 'SWIGGY', companyName: 'Swiggy Ltd', sector: 'Consumer Internet' },
-  'INE245A01021': { symbol: 'HYUNDAI', companyName: 'Hyundai Motor India Ltd', sector: 'Automotive' },
-  'INE070A01015': { symbol: 'FIRSTCRY', companyName: 'Brainbees Solutions Ltd (FirstCry)', sector: 'Omnichannel Retail' },
-  'INE437A01024': { symbol: 'ZOMATO', companyName: 'Zomato Ltd', sector: 'Consumer Internet' },
-  'INE758T01015': { symbol: 'PAYTM', companyName: 'One 97 Communications Ltd', sector: 'Fintech' },
-  'INE388Y01029': { symbol: 'POLICYBZR', companyName: 'PB Fintech Ltd', sector: 'Fintech Insurance' },
-  'INE365D01021': { symbol: 'NYKAA', companyName: 'FSN E-Commerce Ventures Ltd', sector: 'Beauty & Fashion' },
-  'INE669E01016': { symbol: 'IREDA', companyName: 'Indian Renewable Energy Dev Agency', sector: 'Green Energy Finance' },
-  'INE058A01010': { symbol: 'ATHER', companyName: 'Ather Energy Ltd', sector: 'EV Mobility' },
-  'INE102A01014': { symbol: 'NSE', companyName: 'National Stock Exchange of India Ltd', sector: 'Financial Market Infra' },
-};
+// ISINs here must be verified against the NSE/NSDL security master before being added:
+// a wrong ISIN silently relabels a user's holding as another company.
+const SECURITIES: SecurityEntry[] = [
+  // Major equities
+  { symbol: 'RELIANCE', isin: 'INE002A01018', companyName: 'Reliance Industries Ltd', sector: 'Energy / Conglomerate' },
+  { symbol: 'TCS', isin: 'INE467B01029', companyName: 'Tata Consultancy Services Ltd', sector: 'IT Services' },
+  { symbol: 'HDFCBANK', isin: 'INE040A01034', companyName: 'HDFC Bank Ltd', sector: 'Banking & Financial' },
+  { symbol: 'ICICIBANK', isin: 'INE090A01021', companyName: 'ICICI Bank Ltd', sector: 'Banking & Financial' },
+  { symbol: 'INFY', isin: 'INE009A01021', companyName: 'Infosys Ltd', sector: 'IT Services' },
+  { symbol: 'SBIN', isin: 'INE062A01020', companyName: 'State Bank of India', sector: 'Public Banking' },
+  { symbol: 'HINDUNILVR', isin: 'INE030A01027', companyName: 'Hindustan Unilever Ltd', sector: 'FMCG' },
+  { symbol: 'AXISBANK', isin: 'INE238A01034', companyName: 'Axis Bank Ltd', sector: 'Banking & Financial' },
+  { symbol: 'LT', isin: 'INE018A01030', companyName: 'Larsen & Toubro Ltd', sector: 'Engineering & Construction' },
+  { symbol: 'BAJFINANCE', isin: 'INE296A01024', companyName: 'Bajaj Finance Ltd', sector: 'NBFC' },
+  { symbol: 'HCLTECH', isin: 'INE860A01027', companyName: 'HCL Technologies Ltd', sector: 'IT Services' },
+  { symbol: 'WIPRO', isin: 'INE075A01022', companyName: 'Wipro Ltd', sector: 'IT Services' },
+  { symbol: 'ITC', isin: 'INE154A01025', companyName: 'ITC Ltd', sector: 'FMCG & Hotels' },
+  { symbol: 'ADANIENT', isin: 'INE423A01024', companyName: 'Adani Enterprises Ltd', sector: 'Metals & Energy' },
+  { symbol: 'ADANIPORTS', isin: 'INE742F01042', companyName: 'Adani Ports and Special Economic Zone Ltd', sector: 'Infrastructure' },
+  { symbol: 'BHARTIARTL', isin: 'INE397D01024', companyName: 'Bharti Airtel Ltd', sector: 'Telecom' },
+  { symbol: 'TATAMOTORS', isin: 'INE155A01022', companyName: 'Tata Motors Ltd', sector: 'Automotive' },
+  { symbol: 'TATASTEEL', isin: 'INE081A01020', companyName: 'Tata Steel Ltd', sector: 'Metals & Mining' },
+
+  // IPO-listed companies
+  { symbol: 'BAJAJHFL', isin: 'INE377Y01014', companyName: 'Bajaj Housing Finance Ltd', sector: 'Housing Finance', ipo: true },
+  { symbol: 'TATATECH', isin: 'INE142M01025', companyName: 'Tata Technologies Ltd', sector: 'Engineering R&D', ipo: true },
+  { symbol: 'SWIGGY', isin: 'INE00H001014', companyName: 'Swiggy Ltd', sector: 'Consumer Internet', ipo: true },
+  { symbol: 'HYUNDAI', companyName: 'Hyundai Motor India Ltd', sector: 'Automotive', ipo: true },
+  { symbol: 'FIRSTCRY', companyName: 'Brainbees Solutions Ltd', sector: 'Omnichannel Retail', ipo: true },
+  { symbol: 'ETERNAL', isin: 'INE758T01015', companyName: 'Eternal Ltd (formerly Zomato)', sector: 'Consumer Internet', aliases: ['ZOMATO'], ipo: true },
+  { symbol: 'PAYTM', isin: 'INE982J01020', companyName: 'One 97 Communications Ltd', sector: 'Fintech', ipo: true },
+  { symbol: 'POLICYBZR', isin: 'INE417T01026', companyName: 'PB Fintech Ltd', sector: 'Fintech Insurance', ipo: true },
+  { symbol: 'NYKAA', isin: 'INE388Y01029', companyName: 'FSN E-Commerce Ventures Ltd', sector: 'Beauty & Fashion', ipo: true },
+  { symbol: 'IREDA', isin: 'INE202E01016', companyName: 'Indian Renewable Energy Development Agency Ltd', sector: 'Green Energy Finance', ipo: true },
+  { symbol: 'ATHER', companyName: 'Ather Energy Ltd', sector: 'EV Mobility', ipo: true },
+];
+
+/** Upper-cases and drops punctuation and corporate suffixes so "Infosys Limited" == "INFOSYS LTD.". */
+export function normalizeCompanyName(name: string): string {
+  return name
+    .toUpperCase()
+    .replace(/\(.*?\)/g, ' ')
+    .replace(/[^A-Z0-9 ]/g, ' ')
+    .replace(/\b(LIMITED|LTD|PVT|PRIVATE|THE|INDIA)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Strips exchange series suffixes such as "-EQ", "-BE", "-SM". */
+export function normalizeSymbol(symbol: string): string {
+  return symbol.trim().toUpperCase().replace(/[-_. ]?(EQ|BE|SM|BZ|ST)$/, '').replace(/\s+/g, '');
+}
+
+/** Indian ISIN: "IN", 9 alphanumerics, 1 check digit. */
+export function isValidIsin(isin: string): boolean {
+  return /^IN[A-Z0-9]{9}[0-9]$/.test(isin);
+}
+
+// O(1) indexes built once at module load.
+const BY_ISIN = new Map<string, SecurityEntry>();
+const BY_SYMBOL = new Map<string, SecurityEntry>();
+const BY_NAME = new Map<string, SecurityEntry>();
+for (const entry of SECURITIES) {
+  if (entry.isin) BY_ISIN.set(entry.isin, entry);
+  BY_SYMBOL.set(entry.symbol, entry);
+  for (const alias of entry.aliases ?? []) BY_SYMBOL.set(alias, entry);
+  BY_NAME.set(normalizeCompanyName(entry.companyName), entry);
+}
+
+export interface ResolvedSecurity {
+  symbol: string;
+  companyName: string;
+  /** Valid ISIN, or '' when none was supplied and none is known. Never fabricated. */
+  isin: string;
+  sector: string;
+  isIpoListing: boolean;
+  /** How the match was made; 'none' means the raw values were passed through. */
+  matchedBy: 'isin' | 'symbol' | 'name' | 'none';
+}
 
 /**
  * Resolves an ISIN code or raw broker text to a normalized stock symbol and company name.
- * Uses exact ISIN lookup with high priority, then falls back to heuristic keyword matching.
+ * A valid ISIN supplied by the broker is always kept, even when it is not in the dictionary.
  */
-export function resolveIsinOrSymbol(
-  rawIsin?: string,
-  rawSymbol?: string,
-  rawName?: string
-): { symbol: string; companyName: string; isin: string; sector: string } {
+export function resolveIsinOrSymbol(rawIsin?: string, rawSymbol?: string, rawName?: string): ResolvedSecurity {
   const cleanIsin = (rawIsin || '').trim().toUpperCase();
+  const isin = isValidIsin(cleanIsin) ? cleanIsin : '';
+  const cleanSymbol = normalizeSymbol(rawSymbol || '');
+  const cleanName = (rawName || '').trim();
 
-  // 1. Direct ISIN match
-  if (cleanIsin && KNOWN_ISIN_MAP[cleanIsin]) {
-    const known = KNOWN_ISIN_MAP[cleanIsin];
-    return {
-      isin: cleanIsin,
-      symbol: known.symbol,
-      companyName: known.companyName,
-      sector: known.sector,
-    };
-  }
+  const toResult = (entry: SecurityEntry, matchedBy: ResolvedSecurity['matchedBy']): ResolvedSecurity => ({
+    isin: isin || entry.isin || '',
+    symbol: entry.symbol,
+    companyName: entry.companyName,
+    sector: entry.sector,
+    isIpoListing: Boolean(entry.ipo),
+    matchedBy,
+  });
 
-  // 2. Direct symbol match
-  const cleanSymbol = (rawSymbol || '').trim().toUpperCase().replace(/[-_]?(EQ|BE|SM)$/, '');
-  for (const [isin, data] of Object.entries(KNOWN_ISIN_MAP)) {
-    if (data.symbol === cleanSymbol) {
-      return {
-        isin: cleanIsin || isin,
-        symbol: data.symbol,
-        companyName: rawName || data.companyName,
-        sector: data.sector,
-      };
-    }
-  }
+  const byIsin = isin ? BY_ISIN.get(isin) : undefined;
+  if (byIsin) return toResult(byIsin, 'isin');
 
-  // 3. Heuristic resolution from raw text or company name
-  const combined = ((rawSymbol || '') + ' ' + (rawName || '')).toUpperCase();
-  for (const [isin, data] of Object.entries(KNOWN_ISIN_MAP)) {
-    if (combined.includes(data.symbol) || combined.includes(data.companyName.toUpperCase())) {
-      return {
-        isin: cleanIsin || isin,
-        symbol: data.symbol,
-        companyName: data.companyName,
-        sector: data.sector,
-      };
-    }
-  }
+  // A known ISIN that is not in the dictionary identifies a different security than any
+  // symbol/name guess would, so only fall back to symbol/name when the ISIN is absent or
+  // when the dictionary entry carries no ISIN to contradict it.
+  const bySymbol = cleanSymbol ? BY_SYMBOL.get(cleanSymbol) : undefined;
+  if (bySymbol && (!isin || !bySymbol.isin)) return toResult(bySymbol, 'symbol');
 
-  // 4. Default fallback: sanitize whatever symbol or name was provided
-  const fallbackSymbol = cleanSymbol || 'UNKNOWN';
-  const fallbackName = (rawName || rawSymbol || 'Unknown Instrument').trim();
+  const byName = cleanName ? BY_NAME.get(normalizeCompanyName(cleanName)) : undefined;
+  if (byName && (!isin || !byName.isin)) return toResult(byName, 'name');
+
   return {
-    isin: cleanIsin || `IN999${fallbackSymbol.slice(0, 7)}`,
-    symbol: fallbackSymbol,
-    companyName: fallbackName,
+    isin,
+    symbol: cleanSymbol || normalizeSymbol(cleanName).slice(0, 32) || 'UNKNOWN',
+    companyName: cleanName || cleanSymbol || 'Unknown Instrument',
     sector: 'Equity',
+    isIpoListing: false,
+    matchedBy: 'none',
   };
 }
