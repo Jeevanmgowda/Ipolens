@@ -53,7 +53,8 @@ export interface DrhpSectionOverview {
 export interface ForensicRiskCategory {
   category: string;
   rating: 'LOW' | 'MEDIUM' | 'HIGH';
-  score: number; // 0 - 100 (higher = safer)
+  /** 0 - 100 (higher = safer); absent for disclosure-only rows that are rated but not scored. */
+  score?: number;
   detail: string;
   citationPage?: number;
   section?: string;

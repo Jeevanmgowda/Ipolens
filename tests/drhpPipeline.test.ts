@@ -92,7 +92,7 @@ describe('DRHP pipeline', () => {
 
   it('indexes for full-text search even when embeddings are out of quota, and still retrieves', async () => {
     const { getDb, schema } = await import('@/db');
-    const { indexDocument } = await import('@/lib/services/drhp/document.service');
+    const { indexDocument, getSectionOutline } = await import('@/lib/services/drhp/document.service');
     const { retrieveMany, orTsQuery } = await import('@/lib/services/drhp/retriever');
     await getDb().insert(schema.drhpDocumentsTable).values({ id: 'doc', userId: 'system', symbol: 'X', sha256: 'y'.repeat(64), pageCount: 3 });
     await getDb().insert(schema.drhpPagesTable).values(PAGES.map((text, i) => ({ documentId: 'doc', pageNumber: i + 1, text })));
@@ -103,6 +103,14 @@ describe('DRHP pipeline', () => {
     expect(embedded).toBe(0);
     const [doc] = await getDb().select().from(schema.drhpDocumentsTable);
     expect(doc.status).toBe('READY');
+
+    // Chapter outline for the DRHP Chapters tab: grouped by section, in page order, with real spans.
+    const outline = await getSectionOutline('doc');
+    expect(outline.length).toBeGreaterThan(0);
+    expect(outline.reduce((n, o) => n + o.chunks, 0)).toBe(chunks);
+    for (let i = 1; i < outline.length; i++) expect(outline[i].pageStart).toBeGreaterThanOrEqual(outline[i - 1].pageStart);
+    expect(outline.every((o) => o.pageEnd >= o.pageStart)).toBe(true);
+    expect(await getSectionOutline('missing')).toEqual([]);
 
     // Long natural-language query: any word may match (OR), not all words in one chunk.
     expect(orTsQuery('objects of the offer net proceeds utilisation')).toBe('objects | offer | net | proceeds | utilisation');
@@ -144,6 +152,41 @@ describe('DRHP results in the existing analyst screen', () => {
     expect(ui.issueStructure).toEqual({ freshIssueCr: 300, ofsCr: 700, totalSizeCr: 1000 });
     expect(ui.citations?.some((c) => c.pageNumber === 2 && c.claim === 'Concentration')).toBe(true);
     expect(ui.drhpScorecard?.total).toBe(6.5);
+
+    // Forensic matrix: one row per factor (scaled to 0-100) plus the litigation and concentration disclosures.
+    expect(ui.forensicRiskMatrix?.map((m) => [m.category, m.rating, m.score, m.citationPage])).toEqual([
+      ['OFS vs fresh issue', 'MEDIUM', 40, 3],
+      ['Cash flow & P&L', 'LOW', 80, 5],
+      ['Outstanding litigation', 'LOW', undefined, 9],
+      ['Customer / supplier concentration', 'HIGH', undefined, 2],
+    ]);
+    expect(ui.sections).toEqual([]); // no chapter index passed
+
+    const withOutline = toUiAnalysis(
+      { symbol: 'ABC', state: 'READY', documentId: 'd', documentKind: 'RHP', sourceUrl: 'u', pageCount: 412, analysisId: 1, analysedAt: '', error: null, result: result as never, stage: null },
+      undefined,
+      [
+        { section: 'cover', pageStart: 1, pageEnd: 1, chunks: 2 },
+        { section: 'risk_factors', pageStart: 2, pageEnd: 2, chunks: 4 },
+        { section: 'the_offer', pageStart: 3, pageEnd: 4, chunks: 3 },
+        { section: 'financial_statements', pageStart: 5, pageEnd: 6, chunks: 6 },
+        { section: 'litigation', pageStart: 9, pageEnd: 9, chunks: 1 },
+        { section: 'other', pageStart: 10, pageEnd: 12, chunks: 5 },
+      ]
+    );
+    const secs = withOutline.sections ?? [];
+    expect(secs.map((s) => [s.chapterNumber, s.title, s.pageRange, s.riskRating])).toEqual([
+      [1, 'Cover & Summary', 'Page 1', 'LOW'],
+      [2, 'Risk Factors', 'Page 2', 'HIGH'],
+      [3, 'The Offer', 'Pages 3–4', 'MEDIUM'],
+      [4, 'Restated Financial Information', 'Pages 5–6', 'LOW'],
+      [5, 'Outstanding Litigation', 'Page 9', 'LOW'],
+    ]);
+    expect(secs[1].keyFindings).toContain('Risk (high): Concentration (p. 2)');
+    expect(secs[2].keyFindings).toEqual(expect.arrayContaining(['Fresh issue: ₹300 Cr', 'Offer for sale: ₹700 Cr', 'Concern: Mostly OFS (p. 3)']));
+    expect(secs[3].keyFindings).toEqual(expect.arrayContaining(['Strength: Growing profits (p. 6)']));
+    expect(secs[4].summary).toBe('None material');
+    expect(secs[0].summary).toMatch(/2 passages indexed/);
 
     const a = toUiAnswer('Use of proceeds?', { found: false, answer: 'Not in the excerpts.', pages: [], sources: [{ pageStart: 2, pageEnd: 2, section: 'objects_of_offer', excerpt: 'x' }] });
     expect(a.notFound).toBe(true);

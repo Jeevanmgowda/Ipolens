@@ -1,12 +1,16 @@
 import type {
   CitationItem,
   DrhpAnalysisResult as UiAnalysis,
+  DrhpSectionOverview,
   FinancialMetric,
+  ForensicRiskCategory,
   QaInteraction,
   RetrievedChunk as UiChunk,
 } from '@/types/ai';
 import type { DrhpAnalysisResult } from './analyst.service';
 import type { IpoDrhpStatus } from './pipeline';
+import type { SectionOutlineEntry } from './document.service';
+import { SECTION_LABELS, type DrhpSection } from './document-parsing';
 
 /**
  * Maps the real DRHP analyst output (page-cited extraction + deterministic 4-factor score) to the
@@ -26,7 +30,173 @@ const VERDICT: Record<string, UiAnalysis['verdict']> = {
   AVOID: 'Avoid',
 };
 
-export function toUiAnalysis(status: IpoDrhpStatus, companyName?: string): UiAnalysis {
+type Level = 'LOW' | 'MEDIUM' | 'HIGH';
+const LEVEL_RANK: Record<Level, number> = { LOW: 0, MEDIUM: 1, HIGH: 2 };
+const maxLevel = (a: Level, b: Level): Level => (LEVEL_RANK[b] > LEVEL_RANK[a] ? b : a);
+const levelOf = (s: 'high' | 'medium' | 'low' | 'unknown'): Level | null =>
+  s === 'high' ? 'HIGH' : s === 'medium' ? 'MEDIUM' : s === 'low' ? 'LOW' : null;
+
+const FACTOR_SECTION: Record<string, DrhpSection> = {
+  offer: 'the_offer',
+  financials: 'financial_statements',
+  valuation: 'basis_for_offer_price',
+  drhp: 'risk_factors',
+};
+
+/**
+ * SEBI forensic matrix: one row per scored checkpoint (score scaled to 0-100, higher = safer),
+ * plus the litigation and customer-concentration disclosures. Every row comes from the analysis.
+ */
+export function buildForensicMatrix(r: DrhpAnalysisResult): ForensicRiskCategory[] {
+  const citationsFor: Record<string, number[]> = {
+    offer: r.offer.citations,
+    financials: r.financials.citations,
+    valuation: r.valuation.citations,
+    drhp: r.overview.citations,
+  };
+  const rows: ForensicRiskCategory[] = r.scorecard.factors.map((f) => {
+    const score = Math.round((f.score / f.max) * 100);
+    return {
+      category: f.label,
+      rating: score >= 70 ? 'LOW' : score >= 40 ? 'MEDIUM' : 'HIGH',
+      score,
+      detail: f.reasons.join(' ') || 'No reasons were recorded for this checkpoint.',
+      citationPage: citationsFor[f.key]?.[0],
+      section: SECTION_LABELS[FACTOR_SECTION[f.key] ?? 'other'],
+    };
+  });
+
+  const lit = r.overview.litigation;
+  if (lit.summary) {
+    rows.push({
+      category: 'Outstanding litigation',
+      rating: lit.material ? 'HIGH' : 'LOW',
+      detail: lit.summary,
+      citationPage: lit.page ?? undefined,
+      section: SECTION_LABELS.litigation,
+    });
+  }
+  const conc = r.overview.customerConcentration;
+  const concLevel = levelOf(conc.level);
+  if (concLevel) {
+    rows.push({
+      category: 'Customer / supplier concentration',
+      rating: concLevel,
+      detail: conc.summary || `Concentration rated ${conc.level} in the offer document.`,
+      citationPage: conc.page ?? undefined,
+      section: SECTION_LABELS.our_business,
+    });
+  }
+  return rows;
+}
+
+/**
+ * DRHP chapter browser: the chapters detected in the indexed document (with real page spans),
+ * each listing the analysis facts that were read from it.
+ */
+export function buildSections(r: DrhpAnalysisResult, outline: SectionOutlineEntry[]): DrhpSectionOverview[] {
+  const entries = outline.filter((o) => o.section !== 'other');
+  const hasFinancialStatements = entries.some((o) => o.section === 'financial_statements');
+
+  return entries.map((o, i) => {
+    const inRange = (p: number | null | undefined) => typeof p === 'number' && p >= o.pageStart && p <= o.pageEnd;
+    const findings: string[] = [];
+    let rating: Level = 'LOW';
+    let summary = '';
+
+    switch (o.section) {
+      case 'the_offer': {
+        summary = r.offer.notes;
+        if (r.offer.freshIssueCr !== null) findings.push(`Fresh issue: ${cr(r.offer.freshIssueCr)}`);
+        if (r.offer.ofsCr !== null) findings.push(`Offer for sale: ${cr(r.offer.ofsCr)}`);
+        if (r.offer.totalIssueCr !== null) findings.push(`Total issue: ${cr(r.offer.totalIssueCr)}`);
+        break;
+      }
+      case 'capital_structure':
+      case 'management': {
+        const holders = r.offer.sellingShareholders.filter((s) => o.section === 'capital_structure' || s.type === 'promoter' || s.type === 'promoter_group');
+        if (holders.length) summary = `${holders.length} selling shareholder${holders.length === 1 ? '' : 's'} named in the offer.`;
+        findings.push(...holders.slice(0, 4).map((s) => `${s.name} (${s.type.replace('_', ' ')}): ${s.detail}`));
+        break;
+      }
+      case 'objects_of_offer': {
+        if (r.offer.objectsOfIssue.length) summary = 'Planned use of the net proceeds.';
+        findings.push(...r.offer.objectsOfIssue.map((x) => (x.amountCr !== null ? `${x.purpose}: ${cr(x.amountCr)}` : x.purpose)));
+        break;
+      }
+      case 'basis_for_offer_price': {
+        summary = r.valuation.notes;
+        if (r.valuation.issuePeAtUpperBand !== null) findings.push(`Issue P/E at upper band: ${fmtX(r.valuation.issuePeAtUpperBand)}`);
+        if (r.valuation.epsForPe !== null) findings.push(`Basic EPS used for P/E: ₹${r.valuation.epsForPe}`);
+        findings.push(...r.valuation.peers.slice(0, 4).map((p) => `Peer ${p.name}: P/E ${fmtX(p.peRatio)}`));
+        break;
+      }
+      case 'financial_statements':
+      case 'mdna': {
+        if (o.section === 'mdna' && hasFinancialStatements) break;
+        summary = r.financials.notes;
+        findings.push(
+          ...r.financials.periods.map(
+            (p) => `${p.label}: revenue ${cr(p.revenueCr)}, PAT ${cr(p.patCr)}, operating cash flow ${cr(p.cfoCr)}`
+          )
+        );
+        if (r.financials.periods.some((p) => (p.patCr ?? 0) < 0 || (p.cfoCr ?? 0) < 0)) rating = maxLevel(rating, 'MEDIUM');
+        break;
+      }
+      case 'our_business': {
+        summary = r.overview.businessSummary;
+        const conc = r.overview.customerConcentration;
+        const lvl = levelOf(conc.level);
+        if (lvl && conc.summary) {
+          findings.push(withPage(`Concentration (${conc.level}): ${conc.summary}`, conc.page));
+          rating = maxLevel(rating, lvl);
+        }
+        break;
+      }
+      case 'litigation': {
+        const lit = r.overview.litigation;
+        summary = lit.summary;
+        if (lit.summary) rating = maxLevel(rating, lit.material ? 'HIGH' : 'LOW');
+        break;
+      }
+      default:
+        break;
+    }
+
+    // Facts cited from a page inside this chapter.
+    for (const k of r.overview.risks) {
+      if (!inRange(k.page)) continue;
+      findings.push(withPage(`Risk (${k.severity}): ${k.title}`, k.page));
+      rating = maxLevel(rating, levelOf(k.severity) ?? 'LOW');
+    }
+    for (const g of r.overview.growthDrivers) if (inRange(g.page)) findings.push(withPage(`Growth: ${g.title}`, g.page));
+    for (const p of r.narrative.pros) if (inRange(p.page)) findings.push(withPage(`Strength: ${p.point}`, p.page));
+    for (const c of r.narrative.cons) {
+      if (!inRange(c.page)) continue;
+      findings.push(withPage(`Concern: ${c.point}`, c.page));
+      rating = maxLevel(rating, 'MEDIUM');
+    }
+    if (o.section === 'risk_factors' && !summary) {
+      const n = r.overview.risks.filter((k) => inRange(k.page)).length;
+      if (n) summary = `${n} significant risk${n === 1 ? '' : 's'} extracted from this chapter.`;
+    }
+
+    const unique = [...new Set(findings)].slice(0, 6);
+    return {
+      id: `${o.section}-${o.pageStart}`,
+      title: SECTION_LABELS[o.section] ?? o.section,
+      chapterNumber: i + 1,
+      pageRange: o.pageStart === o.pageEnd ? `Page ${o.pageStart}` : `Pages ${o.pageStart}–${o.pageEnd}`,
+      summary:
+        summary ||
+        `${o.chunks} passage${o.chunks === 1 ? '' : 's'} indexed for search; no checklist facts were extracted from this chapter.`,
+      keyFindings: unique,
+      riskRating: rating,
+    };
+  });
+}
+
+export function toUiAnalysis(status: IpoDrhpStatus, companyName?: string, outline: SectionOutlineEntry[] = []): UiAnalysis {
   const r = status.result as DrhpAnalysisResult;
   const full = r.financials.periods.filter((p) => p.isFullYear);
   const first = full[0];
@@ -58,7 +228,7 @@ export function toUiAnalysis(status: IpoDrhpStatus, companyName?: string): UiAna
     ...r.scorecard.factors.map((f) => ({
       claim: `${f.label}: ${f.score}/${f.max}. ${f.reasons[0] ?? ''}`.trim(),
       pageNumber:
-        f.key === 'offer' ? page1(r.offer.citations) : f.key === 'financials' ? page1(r.financials.citations) : f.key === 'valuation' ? page1(r.valuation.citations) : page1(r.overview.citations),
+        f.key === 'offer' ? page1(r.offer.citations) : f.key === 'financials' ? page1(r.financials.citations) : f.key === 'valuation' ? page1(r.valuation.citations) : page1(r.overview.citations), // 'drhp' factor
       excerpt: f.reasons.join(' '),
       section: f.label,
     })),
@@ -101,6 +271,8 @@ export function toUiAnalysis(status: IpoDrhpStatus, companyName?: string): UiAna
     litigations: r.overview.litigation.summary ? [withPage(r.overview.litigation.summary, r.overview.litigation.page)] : [],
     citations,
     ragIndexReady: true,
+    sections: buildSections(r, outline),
+    forensicRiskMatrix: buildForensicMatrix(r),
     drhpScorecard: r.scorecard,
   };
 }

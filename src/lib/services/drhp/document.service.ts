@@ -72,6 +72,30 @@ export async function getDocument(id: string): Promise<DrhpDocument | null> {
   return rows[0] ?? null;
 }
 
+export interface SectionOutlineEntry {
+  section: DrhpSection;
+  pageStart: number;
+  pageEnd: number;
+  chunks: number;
+}
+
+/** The document's detected chapters with their page spans, in page order (from the chunk index). */
+export async function getSectionOutline(documentId: string): Promise<SectionOutlineEntry[]> {
+  const c = schema.drhpChunksTable;
+  const rows = await getDb()
+    .select({
+      section: c.section,
+      pageStart: sql<number>`min(${c.pageStart})`.mapWith(Number),
+      pageEnd: sql<number>`max(${c.pageEnd})`.mapWith(Number),
+      chunks: sql<number>`count(*)`.mapWith(Number),
+    })
+    .from(c)
+    .where(eq(c.documentId, documentId))
+    .groupBy(c.section)
+    .orderBy(sql`min(${c.pageStart})`);
+  return rows.map((r) => ({ ...r, section: r.section as DrhpSection }));
+}
+
 export async function listDocuments(filter: { symbol?: string; userId?: string }) {
   const t = schema.drhpDocumentsTable;
   const conds = [];
