@@ -112,10 +112,7 @@ export const AnchorLockInTracker: React.FC = () => {
             <span className="text-[11px] text-slate-400">30-Day & 90-Day Anchor Release Window</span>
           </div>
           <h3 className="text-base font-bold text-white tracking-wide">Anchor Investor Lock-In Expiry Tracker</h3>
-          <p className="text-xs text-slate-400 mt-1 max-w-2xl leading-relaxed">
-            50% of anchor shares unlock 30 days after allotment and the rest after 90 days. Dates and anchor allocations come from the IPO
-            data feed; values use the latest exchange price once listed (else the issue price).
-          </p>
+          <p className="text-xs text-slate-400 mt-1 max-w-2xl">50% unlocks after 30 days; remaining 50% after 90 days.</p>
           <p className="text-[10px] text-slate-500 mt-1 flex items-center gap-1.5">
             <span className={`inline-block w-1.5 h-1.5 rounded-full ${error ? 'bg-rose-400' : 'bg-emerald-400 animate-pulse'}`} />
             {asOf ? `Updated ${new Date(asOf).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : 'Loading…'}
