@@ -732,4 +732,26 @@ describe('Auth DB persistence and Google OIDC verification', () => {
     expect(sameSubRes.status).toBe(200);
     expect(extractSessionCookie(sameSubRes)).toMatch(/^ipolens_session=.+/);
   });
+
+  it('resets inMemorySessions when database handles switch so fresh tokens cannot cross handles', async () => {
+    const { createSession, validateSession } = await import('@/lib/security/session');
+    const { token: tokenA } = await createSession('usr_handle_a', false);
+    expect(await validateSession(tokenA)).toBe('usr_handle_a');
+
+    // Switch to a fresh isolated database handle while tokenA is still inside SESSION_RECHECK_MS
+    const secondDb = await createTestDatabase();
+    try {
+      expect(await validateSession(tokenA)).toBeNull();
+      const { token: tokenB } = await createSession('usr_handle_b', false);
+      expect(await validateSession(tokenB)).toBe('usr_handle_b');
+
+      // Clearing database override must also drop cached DB sessions
+      setDatabaseForTesting(null);
+      expect(await validateSession(tokenB)).toBeNull();
+    } finally {
+      setDatabaseForTesting(null);
+      await secondDb.close();
+      setDatabaseForTesting(dbHandle);
+    }
+  });
 });

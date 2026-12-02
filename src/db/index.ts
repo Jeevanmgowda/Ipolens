@@ -135,6 +135,7 @@ export class DatabaseUnavailableError extends Error {
 }
 
 let testOverride: Database | null = null;
+let databaseEpoch = 0;
 
 export function getDb(): Database {
   if (testOverride) return testOverride;
@@ -146,8 +147,16 @@ export function isDatabaseConfigured(): boolean {
   return Boolean(testOverride) || isPostgresConfigured;
 }
 
+/** Monotonic counter incremented whenever `setDatabaseForTesting` switches DB handles. */
+export function getDatabaseEpoch(): number {
+  return databaseEpoch;
+}
+
 /** Test-only: route getDb() to the given database (e.g. PGlite). */
 export function setDatabaseForTesting(database: Database | null): void {
+  if (database !== testOverride) {
+    databaseEpoch++;
+  }
   testOverride = database;
 }
 

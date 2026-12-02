@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { getDb, isDatabaseConfigured, reportDatabaseFailure, schema, type Database } from '@/db';
+import { getDatabaseEpoch, getDb, isDatabaseConfigured, reportDatabaseFailure, schema, type Database } from '@/db';
 import { count, eq, and, gt } from 'drizzle-orm';
 import { registeredUsersStore, secureLegacyPrimaryPan, toPublicUser } from '@/services/authStore';
 import { User } from '@/types/auth';
@@ -44,8 +44,24 @@ export const SESSION_IDLE_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 /** last_seen_at is written at most this often per session, to keep request overhead low. */
 const LAST_SEEN_WRITE_INTERVAL_MS = 5 * 60 * 1000;
 
-// In-memory sessions store fallback
-const inMemorySessions = new Map<string, ActiveSession>();
+// In-memory sessions store fallback (reset whenever the active DB override/handle changes)
+let inMemorySessions = new Map<string, ActiveSession>();
+let cachedDbEpoch = getDatabaseEpoch();
+let cachedDbHandle: Database | null = null;
+
+function syncSessionCache(activeDb: Database | null): void {
+  const epoch = getDatabaseEpoch();
+  if (epoch !== cachedDbEpoch) {
+    inMemorySessions = new Map();
+    cachedDbEpoch = epoch;
+    cachedDbHandle = activeDb;
+    return;
+  }
+  if (activeDb !== null && activeDb !== cachedDbHandle) {
+    inMemorySessions = new Map();
+    cachedDbHandle = activeDb;
+  }
+}
 
 const SESSION_DURATION_STANDARD_MS = 24 * 60 * 60 * 1000; // 1 day
 const SESSION_DURATION_REMEMBER_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -64,6 +80,7 @@ export async function createSession(
 
   // Save to PostgreSQL if configured
   const activeDb = getSessionDb();
+  syncSessionCache(activeDb);
   if (activeDb) {
     try {
       await activeDb.insert(schema.sessionsTable).values({
@@ -118,6 +135,7 @@ export async function validateSession(token: string): Promise<string | null> {
   if (!token) return null;
   const now = Date.now();
   const activeDb = getSessionDb();
+  syncSessionCache(activeDb);
 
   // Check in-memory cache first
   const cached = inMemorySessions.get(token);
@@ -189,9 +207,10 @@ export async function validateSession(token: string): Promise<string | null> {
  * Invalidate / destroy a session
  */
 export async function destroySession(token: string): Promise<boolean> {
+  const activeDb = getSessionDb();
+  syncSessionCache(activeDb);
   inMemorySessions.delete(token);
 
-  const activeDb = getSessionDb();
   if (activeDb) {
     try {
       await activeDb.delete(schema.sessionsTable).where(eq(schema.sessionsTable.id, token));
