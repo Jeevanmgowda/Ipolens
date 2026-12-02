@@ -260,9 +260,14 @@ describe('Auth DB persistence and Google OIDC verification', () => {
 
     const sessionCookie = extractSessionCookie(signinRes);
     expect(sessionCookie).toMatch(/^ipolens_session=.+/);
+    const sessionToken = sessionCookie.slice('ipolens_session='.length);
 
-    const sessionsInDb = await dbHandle.select().from(schema.sessionsTable);
-    expect(sessionsInDb.length).toBeGreaterThanOrEqual(1);
+    const sessionsInDb = await dbHandle
+      .select()
+      .from(schema.sessionsTable)
+      .where(eq(schema.sessionsTable.id, sessionToken));
+    expect(sessionsInDb).toHaveLength(1);
+    expect(sessionsInDb[0].userId).toBe(signinJson.user.id);
 
     const meRes = await meGet(
       new NextRequest('http://localhost:3000/api/auth/me', {
@@ -308,9 +313,34 @@ describe('Auth DB persistence and Google OIDC verification', () => {
       const mePanErrJson = await mePanErrRes.json();
       expect(mePanErrJson.user.email).toBe(email);
       expect(mePanErrJson.user.panCount).toBeUndefined();
+
+      // countUserPans failure in authStore must also return panCount unavailable without primary-PAN fallback
+      const signinPanErrRes = await signinPost(
+        new NextRequest('http://localhost:3000/api/auth/signin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.22' },
+          body: JSON.stringify({ email, password }),
+        })
+      );
+      expect(signinPanErrRes.status).toBe(200);
+      const signinPanErrJson = await signinPanErrRes.json();
+      expect(signinPanErrJson.user.panCount).toBeUndefined();
     } finally {
       setDatabaseForTesting(dbHandle);
     }
+
+    // Successful zero count in family_pans preserves the primary-PAN fallback (1)
+    await dbHandle.delete(schema.familyPansTable);
+    const signinZeroPanRes = await signinPost(
+      new NextRequest('http://localhost:3000/api/auth/signin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.23' },
+        body: JSON.stringify({ email, password }),
+      })
+    );
+    expect(signinZeroPanRes.status).toBe(200);
+    const signinZeroPanJson = await signinZeroPanRes.json();
+    expect(signinZeroPanJson.user.panCount).toBe(1);
 
     const signoutRes = await signoutPost(
       new NextRequest('http://localhost:3000/api/auth/signout', {
@@ -319,6 +349,12 @@ describe('Auth DB persistence and Google OIDC verification', () => {
       })
     );
     expect(signoutRes.status).toBe(200);
+
+    const sessionsAfterSignout = await dbHandle
+      .select()
+      .from(schema.sessionsTable)
+      .where(eq(schema.sessionsTable.id, sessionToken));
+    expect(sessionsAfterSignout).toHaveLength(0);
 
     const meAfterSignout = await meGet(
       new NextRequest('http://localhost:3000/api/auth/me', {
@@ -805,5 +841,104 @@ describe('Auth DB persistence and Google OIDC verification', () => {
     } finally {
       setDatabaseForTesting(dbHandle);
     }
+  });
+
+  it('rolls back the account insert if persistPrimaryPanProfile fails so signup can be retried, and commits without PAN', async () => {
+    const origTransaction = dbHandle.transaction.bind(dbHandle);
+    const failPanTxDb = Object.assign(Object.create(Object.getPrototypeOf(dbHandle)), dbHandle, {
+      transaction(callback: (tx: unknown) => Promise<unknown>, config?: unknown) {
+        return origTransaction(async (tx) => {
+          const origTxInsert = tx.insert.bind(tx);
+          const wrappedTx = Object.assign(Object.create(Object.getPrototypeOf(tx)), tx, {
+            insert(table: unknown) {
+              if (table === schema.familyPansTable) {
+                return {
+                  values: async () => {
+                    throw new Error('simulated family_pans insert failure');
+                  },
+                };
+              }
+              return origTxInsert(table as typeof schema.usersTable);
+            },
+          });
+          return callback(wrappedTx);
+        }, config as never);
+      },
+    });
+
+    const email = 'tx.rollback.pan@example.com';
+    const pan = 'ABCDE1234F';
+    setDatabaseForTesting(failPanTxDb);
+    try {
+      const failedRes = await signupPost(
+        new NextRequest('http://localhost:3000/api/auth/signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.81' },
+          body: JSON.stringify({
+            name: 'Rollback User',
+            email,
+            password: 'StrongPassword#2026',
+            primaryPan: pan,
+            termsAccepted: true,
+          }),
+        })
+      );
+      expect(failedRes.status).toBe(500);
+      expect(extractSessionCookie(failedRes)).toBe('');
+
+      // Account row must have been rolled back so retry does not fail with 409.
+      const afterRollback = await dbHandle
+        .select()
+        .from(schema.usersTable)
+        .where(eq(schema.usersTable.email, email));
+      expect(afterRollback).toHaveLength(0);
+    } finally {
+      setDatabaseForTesting(dbHandle);
+    }
+
+    // Retry with working DB succeeds and creates both user + primary PAN profile.
+    const retryRes = await signupPost(
+      new NextRequest('http://localhost:3000/api/auth/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.82' },
+        body: JSON.stringify({
+          name: 'Rollback User',
+          email,
+          password: 'StrongPassword#2026',
+          primaryPan: pan,
+          termsAccepted: true,
+        }),
+      })
+    );
+    expect(retryRes.status).toBe(200);
+    const retryJson = await retryRes.json();
+    expect(retryJson.success).toBe(true);
+    expect(retryJson.user.panCount).toBe(1);
+
+    // Signup without a PAN commits the account row with zero family PAN rows.
+    const noPanEmail = 'tx.nopan@example.com';
+    const noPanRes = await signupPost(
+      new NextRequest('http://localhost:3000/api/auth/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.83' },
+        body: JSON.stringify({
+          name: 'No Pan User',
+          email: noPanEmail,
+          password: 'StrongPassword#2026',
+          termsAccepted: true,
+        }),
+      })
+    );
+    expect(noPanRes.status).toBe(200);
+    const [noPanUser] = await dbHandle
+      .select()
+      .from(schema.usersTable)
+      .where(eq(schema.usersTable.email, noPanEmail));
+    expect(noPanUser).toBeDefined();
+    const noPanRows = await dbHandle
+      .select()
+      .from(schema.familyPansTable)
+      .where(eq(schema.familyPansTable.userId, noPanUser.id));
+    expect(noPanRows).toHaveLength(0);
   });
 });

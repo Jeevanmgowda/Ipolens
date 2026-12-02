@@ -71,7 +71,12 @@ export function toPublicUser(record: User & Partial<RegisteredUserRecord>): User
  * Returns the secured values; the database write is best effort.
  */
 function getActiveDb(): Database | null {
-  if (!isDatabaseConfigured()) return null;
+  if (!isDatabaseConfigured()) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new DatabaseUnavailableError();
+    }
+    return null;
+  }
   try {
     return getDb();
   } catch (err) {
@@ -425,20 +430,21 @@ function roleForCategory(category: User['investorCategory']): User['role'] {
   return 'retail';
 }
 
-async function countUserPans(activeDb: Database, userId: string): Promise<number> {
+async function countUserPans(activeDb: Database, userId: string): Promise<number | undefined> {
   try {
     const rows = await activeDb
       .select({ total: count() })
       .from(schema.familyPansTable)
       .where(eq(schema.familyPansTable.userId, userId));
     return Number(rows[0]?.total ?? 0);
-  } catch {
-    return 0;
+  } catch (err) {
+    reportDatabaseFailure('querying user PAN count from DB', err);
+    return undefined;
   }
 }
 
 async function persistPrimaryPanProfile(
-  activeDb: Database,
+  activeDb: Pick<Database, 'insert'>,
   userId: string,
   holderName: string,
   rawPan: string
@@ -475,7 +481,7 @@ async function dbRowToPublicUser(
     role: row.role as User['role'],
     investorCategory: normalizeInvestorCategory(row.investorCategory),
     primaryPan,
-    panCount: panCount > 0 ? panCount : primaryPan ? 1 : 0,
+    panCount: panCount === undefined ? undefined : panCount > 0 ? panCount : primaryPan ? 1 : 0,
     dematCount: 0,
     createdAt: row.createdAt.toISOString(),
   });
@@ -574,20 +580,32 @@ export async function registerUserAccount(
     const role = roleForCategory(investorCategory);
     const now = new Date();
 
+    let created: typeof schema.usersTable.$inferSelect;
     try {
-      await activeDb.insert(schema.usersTable).values({
-        id,
-        name: name.trim(),
-        email: normalizedEmail,
-        passwordHash: hash,
-        salt,
-        role,
-        investorCategory,
-        primaryPan: secured.primaryPan ?? null,
-        primaryPanHash: secured.primaryPanHash ?? null,
-        termsAccepted: true,
-        createdAt: now,
-        updatedAt: now,
+      created = await activeDb.transaction(async (tx) => {
+        const [inserted] = await tx
+          .insert(schema.usersTable)
+          .values({
+            id,
+            name: name.trim(),
+            email: normalizedEmail,
+            passwordHash: hash,
+            salt,
+            role,
+            investorCategory,
+            primaryPan: secured.primaryPan ?? null,
+            primaryPanHash: secured.primaryPanHash ?? null,
+            termsAccepted: true,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .returning();
+
+        if (primaryPan && primaryPan.trim()) {
+          await persistPrimaryPanProfile(tx, id, name.trim(), primaryPan);
+        }
+
+        return inserted;
       });
     } catch (err: unknown) {
       const code = (err as { code?: string; cause?: { code?: string } })?.code || (err as { cause?: { code?: string } })?.cause?.code;
@@ -600,16 +618,6 @@ export async function registerUserAccount(
       }
       throw err;
     }
-
-    if (primaryPan && primaryPan.trim()) {
-      await persistPrimaryPanProfile(activeDb, id, name.trim(), primaryPan);
-    }
-
-    const [created] = await activeDb
-      .select()
-      .from(schema.usersTable)
-      .where(eq(schema.usersTable.id, id))
-      .limit(1);
 
     return { valid: true, user: await dbRowToPublicUser(activeDb, created) };
   }

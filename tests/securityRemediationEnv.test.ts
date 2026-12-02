@@ -42,3 +42,38 @@ describe('R6 / H8: PAN encryption key is mandatory in production', () => {
     vi.resetModules();
   });
 });
+
+describe('Production signup requires a configured database', () => {
+  it('returns 503 and does not store accounts in memory when DATABASE_URL and POSTGRES_URL are unset in production', async () => {
+    vi.resetModules();
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('DATABASE_URL', '');
+    vi.stubEnv('POSTGRES_URL', '');
+
+    const { isDatabaseConfigured, isPostgresConfigured } = await import('@/db');
+    const { registeredUsersStore } = await import('@/services/authStore');
+    const { POST: signupPost } = await import('@/app/api/auth/signup/route');
+
+    expect(isPostgresConfigured).toBe(false);
+    expect(isDatabaseConfigured()).toBe(false);
+
+    const req = new Request('http://localhost/api/auth/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Prod User',
+        email: 'prod.nodb@example.com',
+        password: 'Kestrel-Harbour-42',
+        termsAccepted: true,
+      }),
+    });
+
+    const res = await signupPost(req);
+    const data = await res.json();
+    expect(res.status).toBe(503);
+    expect(data.success).toBe(false);
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(registeredUsersStore).toHaveLength(0);
+    vi.resetModules();
+  });
+});
