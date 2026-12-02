@@ -98,7 +98,7 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
         <div className="mt-4 p-3 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-xs text-cyan-300 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 shrink-0 text-cyan-400" />
-            <span>Client-parsed CSV with automatic ISIN matching.</span>
+            <span>CSV is uploaded for processing with automatic ISIN matching.</span>
           </div>
         </div>
 
