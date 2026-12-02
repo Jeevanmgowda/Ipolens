@@ -209,8 +209,13 @@ describe('Family PAN check and notifications', () => {
     const subs = await getDb().select().from(schema.pushSubscriptionsTable);
     expect(subs.map((s) => s.endpoint)).toEqual(['https://push.example/ok']);
 
+    // Delivered channels are never re-sent; the failed WhatsApp send is retried (up to 3 attempts in all).
     const second = await notifyAllotmentOutcome(notice, senders);
-    expect(second).toEqual({ IN_APP: 'DUPLICATE', WEB_PUSH: 'DUPLICATE', WHATSAPP: 'DUPLICATE' });
+    expect(second).toEqual({ IN_APP: 'DUPLICATE', WEB_PUSH: 'DUPLICATE', WHATSAPP: 'FAILED' });
+    await notifyAllotmentOutcome(notice, senders);
+    const fourth = await notifyAllotmentOutcome(notice, senders);
+    expect(fourth.WHATSAPP).toBe('DUPLICATE');
+    expect(senders.whatsapp).toHaveBeenCalledTimes(3);
     expect(await getDb().select().from(schema.notificationsTable)).toHaveLength(1);
   });
 });

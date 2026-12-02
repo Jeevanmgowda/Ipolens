@@ -46,6 +46,8 @@ export interface GatewayDeps {
   adapters?: Partial<Record<string, RegistrarAdapter>>;
   redis?: RedisLike;
   directQuery?: boolean;
+  /** Overrides REGISTRAR_LINK_WATCH (tests). */
+  linkWatch?: boolean;
   now?: () => Date;
 }
 
@@ -70,6 +72,11 @@ export function isDirectQueryEnabled(): boolean {
   return process.env.REGISTRAR_DIRECT_QUERY === 'true';
 }
 
+/** Watching registrar company lists for the allotment link opening is on unless explicitly turned off. */
+export function isLinkWatchEnabled(): boolean {
+  return process.env.REGISTRAR_LINK_WATCH !== 'false';
+}
+
 interface IpoForCheck {
   symbol: string;
   companyName: string;
@@ -83,18 +90,38 @@ export class AllotmentGatewayService {
   private readonly adapters: Record<string, RegistrarAdapter>;
   private readonly redis: RedisLike;
   private readonly directQuery: boolean;
+  private readonly linkWatch: boolean;
   private readonly now: () => Date;
 
   constructor(deps: GatewayDeps = {}) {
     this.adapters = { ...defaultAdapters(), ...(deps.adapters as Record<string, RegistrarAdapter>) };
     this.redis = deps.redis ?? (getRedisClient() as RedisLike);
     this.directQuery = deps.directQuery ?? isDirectQueryEnabled();
+    this.linkWatch = deps.linkWatch ?? isLinkWatchEnabled();
     this.now = deps.now ?? (() => new Date());
   }
 
   /** True when an automatic lookup could be attempted for this registrar. */
   canQuery(slug: string): boolean {
     return Boolean(this.adapters[slug]) && (this.directQuery || hasAuthorizedCredentials(slug));
+  }
+
+  /**
+   * True when the registrar's public company list can be watched to see when an IPO's allotment link
+   * opens. This reads only the list of issuers (no PAN), so it is on unless REGISTRAR_LINK_WATCH=false.
+   */
+  canWatchList(slug: string): boolean {
+    return Boolean(this.adapters[slug]?.resolveCompanyId) && this.linkWatch;
+  }
+
+  /**
+   * Checks whether the registrar's company list shows this IPO, which is when its allotment link opens.
+   * Returns the registrar company id when listed, null when not listed or the registrar could not be read.
+   */
+  async findOnRegistrarList(slug: string, companyName: string): Promise<string | null> {
+    const adapter = this.adapters[slug];
+    if (!adapter?.resolveCompanyId || !this.canWatchList(slug)) return null;
+    return adapter.resolveCompanyId(companyName).catch(() => null);
   }
 
   /** Resolves and stores the registrar's company id for an IPO (used by the daily prep job). */

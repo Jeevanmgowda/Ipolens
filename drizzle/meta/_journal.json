@@ -57,6 +57,13 @@
       "when": 1796208179891,
       "tag": "0007_add_users_google_sub",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796212939833,
+      "tag": "0008_allotment_link_live",
+      "breakpoints": true
     }
   ]
 }

@@ -130,6 +130,8 @@ export interface IpoRecord {
   listingPrice: number | null;
   source: string | null;
   fetchedAt: string | null;
+  /** When the registrar's allotment link was first seen open (ISO), if it has been. */
+  allotmentLinkLiveAt?: string | null;
   extra: IpoExtra;
 }
 
@@ -216,6 +218,7 @@ function toRecord(r: typeof schema.iposTable.$inferSelect): IpoRecord {
     listingPrice: num(r.listingPrice),
     source: r.source,
     fetchedAt: r.fetchedAt ? r.fetchedAt.toISOString() : null,
+    allotmentLinkLiveAt: r.allotmentLinkLiveAt ? r.allotmentLinkLiveAt.toISOString() : null,
     extra: (r.raw as IpoExtra) || {},
   };
 }

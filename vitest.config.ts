@@ -28,6 +28,8 @@ if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
   // Nor call paid/metered AI providers: tests mock Gemini, and Groq stays off unless a test sets it.
   delete process.env.GROQ_API_KEY;
 }
+// Never poll real registrar sites from tests; tests that need the link watcher inject fake adapters.
+process.env.REGISTRAR_LINK_WATCH = 'false';
 
 export default defineConfig({
   test: {

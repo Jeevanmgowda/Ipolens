@@ -11,7 +11,6 @@ import {
   Users,
   Bell,
   ShieldCheck,
-  Link2,
   ClipboardPaste,
   Loader2,
   AlertTriangle,
@@ -24,7 +23,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/components/ui/Toast';
-import { REGISTRARS, BSE_ALLOTMENT_URL, NSE_ALLOTMENT_URL } from '@/lib/registrars';
+import type { AllotmentPhase } from '@/lib/allotmentWindow';
 import { scanRegistrarText } from '@/services/allotmentScanner';
 import type { AllotmentScanResult } from '@/types/allotment';
 
@@ -44,6 +43,9 @@ interface IpoOption {
   fallbackUrl: string;
   inWindow: boolean;
   published: boolean;
+  phase: AllotmentPhase;
+  linkLiveAt: string | null;
+  canFollow: boolean;
   automaticChecks: boolean;
 }
 
@@ -96,7 +98,7 @@ interface AlertSettings {
   accountInDatabase: boolean;
 }
 
-type Tab = 'single' | 'family' | 'results' | 'alerts' | 'registrars' | 'parser';
+type Tab = 'single' | 'family' | 'results' | 'alerts' | 'parser';
 
 type NotedOutcome = 'ALLOTTED' | 'NOT_ALLOTTED' | 'PENDING';
 
@@ -137,6 +139,45 @@ const fmtDate = (d: string | null) => {
   const t = new Date(`${d}T00:00:00`);
   return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 };
+/** Short date without the year, e.g. "2 Dec". */
+const fmtShortDate = (d: string | null) => {
+  if (!d) return '';
+  const t = new Date(`${d}T00:00:00`);
+  return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+};
+/** Time of day in IST, e.g. "4:42 PM", with the date when it was not today. */
+const fmtIstTime = (iso: string, today: string | null) => {
+  const t = new Date(iso);
+  if (Number.isNaN(t.getTime())) return '';
+  const time = t.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).toUpperCase();
+  const day = t.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  return day === today ? time : `${time}, ${fmtShortDate(day)}`;
+};
+
+/** One line on where the selected IPO is in the allotment cycle. */
+function PhaseLine({ ipo, today }: { ipo: IpoOption; today: string | null }) {
+  switch (ipo.phase) {
+    case 'live':
+      return (
+        <span className="text-emerald-300">
+          Registrar link is live{ipo.linkLiveAt ? ` (seen open at ${fmtIstTime(ipo.linkLiveAt, today)} IST)` : ''}.
+        </span>
+      );
+    case 'due':
+      return ipo.allotmentDate === today ? (
+        <span className="text-amber-300">Results due today. The registrar link usually opens by evening.</span>
+      ) : (
+        <span className="text-amber-300">Results should be out. Open the registrar site to check.</span>
+      );
+    case 'upcoming':
+      return <span className="text-slate-300">Allotment on {fmtShortDate(ipo.allotmentDate)}.</span>;
+    case 'past':
+      return <span className="text-slate-400">Allotment is over. Open the registrar site to check your result.</span>;
+    default:
+      return <span className="text-slate-400">Allotment date not announced yet.</span>;
+  }
+}
+
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 function urlBase64ToUint8Array(base64: string): Uint8Array {
@@ -169,6 +210,14 @@ function RegistrarButton({ href, label = 'Open registrar site' }: { href: string
   );
 }
 
+function followToast(ipo: IpoOption | null, today: string | null): string {
+  const outside = ' Turn on push or WhatsApp in Alerts to get it outside IPOLENS.';
+  if (!ipo || ipo.phase === 'unknown') return `Alert on. We'll alert you on allotment day and when the registrar link opens.${outside}`;
+  if (ipo.phase === 'live') return 'Alert on. The registrar link is already open; you will get an alert with the link shortly.';
+  if (ipo.phase === 'due') return `Alert on. We'll alert you as soon as the registrar link opens.${outside}`;
+  return `Alert on. We'll alert you on ${ipo.allotmentDate === today ? 'today' : fmtShortDate(ipo.allotmentDate)} and again when the registrar link opens.${outside}`;
+}
+
 /* ----------------------------------------------------------------------------- component */
 
 interface AllotmentCheckerProps {
@@ -184,6 +233,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
 
   const [tab, setTab] = useState<Tab>('single');
   const [ipos, setIpos] = useState<IpoOption[]>([]);
+  const [today, setToday] = useState<string | null>(null);
   const [iposLoading, setIposLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [symbol, setSymbol] = useState<string>(initialSymbol?.toUpperCase() ?? '');
@@ -205,6 +255,8 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
   const [whatsappOptIn, setWhatsappOptIn] = useState(false);
   const [savingAlerts, setSavingAlerts] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+  /** Whether this browser has a push subscription (null until checked or when unsupported). */
+  const [pushHere, setPushHere] = useState<boolean | null>(null);
 
   // results (noted by the user) and the allotment-day alert
   const [following, setFollowing] = useState(false);
@@ -232,6 +284,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
         if (cancelled || !json?.success) return;
         const list: IpoOption[] = json.data?.ipos ?? [];
         setIpos(list);
+        setToday(json.data?.today ?? null);
         setSymbol((current) => current || list.find((i) => i.inWindow)?.symbol || list[0]?.symbol || '');
       })
       .catch(() => {})
@@ -255,9 +308,23 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
       .catch(() => {});
   }, []);
 
+  const checkPushHere = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) return setPushHere(null);
+    try {
+      const reg = await navigator.serviceWorker.getRegistration('/sw.js');
+      setPushHere(Boolean(reg && (await reg.pushManager.getSubscription())));
+    } catch {
+      setPushHere(null);
+    }
+  }, []);
+
   useEffect(() => {
-    if (isAuthenticated && tab === 'alerts') loadAlerts();
-  }, [isAuthenticated, tab, loadAlerts]);
+    if (!isAuthenticated || tab !== 'alerts') return;
+    loadAlerts();
+    // Reads the browser's push subscription; state is set after it resolves.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    checkPushHere();
+  }, [isAuthenticated, tab, loadAlerts, checkPushHere]);
 
   const loadResults = useCallback(async (forSymbol: string) => {
     setResultsLoading(true);
@@ -283,6 +350,8 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
     loadResults(symbol);
   }, [isAuthenticated, symbol, loadResults]);
 
+  const selected = useMemo(() => ipos.find((i) => i.symbol === symbol) ?? null, [ipos, symbol]);
+
   const toggleFollow = async () => {
     if (!symbol) return;
     setFollowBusy(true);
@@ -297,11 +366,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
       const json = await res.json().catch(() => null);
       if (res.ok && json?.success) {
         setFollowing(!following);
-        toast.success(
-          following
-            ? 'Allotment-day alert turned off.'
-            : 'You will get an alert with the registrar link on allotment day. Turn on push or WhatsApp in Alerts to get it outside IPOLENS.'
-        );
+        toast.success(following ? 'Allotment alert turned off.' : followToast(selected, today));
       } else {
         toast.error(json?.error || 'Could not update the alert.');
       }
@@ -387,7 +452,6 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
     setTab('results');
   };
 
-  const selected = useMemo(() => ipos.find((i) => i.symbol === symbol) ?? null, [ipos, symbol]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -396,7 +460,12 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
   }, [ipos, query]);
 
   const selectIpo = (s: string) => {
+    if (s === symbol) return;
     setSymbol(s);
+    // Clear the previous IPO's per-user state until loadResults fills it for the new one.
+    setFollowing(false);
+    setResultApps([]);
+    setNotes([]);
     setResult(null);
     setCheckError(null);
     setFamily(null);
@@ -514,6 +583,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
       if (res.ok) {
         toast.success('Push alerts are on for this browser.');
         loadAlerts();
+        setPushHere(true);
       } else {
         toast.error('Could not register this browser for alerts.');
       }
@@ -524,12 +594,34 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
     }
   };
 
+  const disablePush = async () => {
+    setPushBusy(true);
+    try {
+      const reg = await navigator.serviceWorker.getRegistration('/sw.js');
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      if (sub) {
+        await fetch('/api/push/subscribe', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ endpoint: sub.endpoint }),
+        });
+        await sub.unsubscribe();
+      }
+      toast.success('Push alerts are off for this browser.');
+      loadAlerts();
+      checkPushHere();
+    } catch {
+      toast.error('Could not turn off push alerts.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
   const tabs: Array<{ id: Tab; label: string; Icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'single', label: 'Check a PAN', Icon: Search },
     { id: 'family', label: 'Family check', Icon: Users },
     { id: 'results', label: 'My results', Icon: NotebookPen },
     { id: 'alerts', label: 'Alerts', Icon: Bell },
-    { id: 'registrars', label: 'Registrar links', Icon: Link2 },
     { id: 'parser', label: 'Paste result', Icon: ClipboardPaste },
   ];
 
@@ -626,18 +718,14 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
                 Allotment {fmtDate(selected.allotmentDate)} · Listing {fmtDate(selected.listingDate)} · Registrar: {selected.registrar}
               </p>
               <p className="mt-1 text-xs">
-                {selected.published ? (
-                  <span className="text-emerald-300">Results are due or published.</span>
-                ) : (
-                  <span className="text-amber-300">Results are not published yet.</span>
-                )}{' '}
-                <span className="text-slate-500">
-                  {selected.automaticChecks ? 'Automatic registrar checks are on.' : 'Checks open the registrar site (automatic lookups are off).'}
-                </span>
+                <PhaseLine ipo={selected} today={today} />
+                {isAuthenticated && following && selected.phase !== 'live' && selected.phase !== 'past' && (
+                  <span className="text-slate-400"> You&rsquo;ll be alerted when the registrar link opens.</span>
+                )}
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
-              {isAuthenticated && (
+              {isAuthenticated && (selected.canFollow || following) && (
                 <button
                   type="button"
                   onClick={toggleFollow}
@@ -650,7 +738,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
                   }`}
                 >
                   {following ? <BellRing className="h-3.5 w-3.5" aria-hidden="true" /> : <Bell className="h-3.5 w-3.5" aria-hidden="true" />}
-                  {following ? 'Alert on for allotment day' : 'Notify me on allotment day'}
+                  {following ? 'Alert on: link opening' : 'Alert me when link opens'}
                 </button>
               )}
               <RegistrarButton href={selected.fallbackUrl} />
@@ -1061,9 +1149,10 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
       {tab === 'alerts' && (
         <section className="space-y-4">
           <p className="text-sm text-slate-400">
-            On allotment day you get one alert with the registrar link for every IPO you applied to or chose
-            &ldquo;Notify me on allotment day&rdquo; for, plus one per recorded application once its result is known.
-            Alerts appear in the bell menu while IPOLENS is open; turn on push or WhatsApp to get them anywhere.
+            For every IPO you applied to or chose &ldquo;Alert me when link opens&rdquo; for, you get an alert on the
+            morning of allotment day, and another with the registrar link as soon as the registrar opens its results
+            (or by 6 PM if the opening can&rsquo;t be seen). Recorded applications also get one alert once their
+            result is known. Alerts appear in the bell menu; turn on push or WhatsApp to get them anywhere.
           </p>
           {authLoading ? null : !isAuthenticated ? (
             signInPrompt
@@ -1074,18 +1163,31 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
                   <Smartphone className="h-4 w-4 text-cyan-400" aria-hidden="true" /> Browser push
                 </h3>
                 <p className="text-xs text-slate-400">
-                  {alerts?.pushDevices ? `${alerts.pushDevices} browser(s) registered.` : 'No browser registered yet.'}
+                  {pushHere ? 'On for this browser.' : pushHere === false ? 'Off for this browser.' : ''}
+                  {alerts ? ` ${alerts.pushDevices || 'No'} browser${alerts.pushDevices === 1 ? '' : 's'} registered in total.` : ''}
                   {alerts && !alerts.pushConfigured && ' Push alerts are not set up on this server yet.'}
                 </p>
-                <button
-                  type="button"
-                  onClick={enablePush}
-                  disabled={pushBusy || (alerts !== null && !alerts.pushConfigured)}
-                  className="inline-flex items-center gap-2 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-black hover:bg-cyan-400 disabled:opacity-50"
-                >
-                  {pushBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-                  Turn on push for this browser
-                </button>
+                {pushHere ? (
+                  <button
+                    type="button"
+                    onClick={disablePush}
+                    disabled={pushBusy}
+                    className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10 disabled:opacity-50"
+                  >
+                    {pushBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+                    Turn off push for this browser
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={enablePush}
+                    disabled={pushBusy || (alerts !== null && !alerts.pushConfigured)}
+                    className="inline-flex items-center gap-2 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-black hover:bg-cyan-400 disabled:opacity-50"
+                  >
+                    {pushBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+                    Turn on push for this browser
+                  </button>
+                )}
               </div>
 
               <form onSubmit={saveWhatsApp} className="space-y-3 rounded-2xl border border-white/10 bg-slate-900/70 p-4">
@@ -1123,31 +1225,6 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
               </form>
             </div>
           )}
-        </section>
-      )}
-
-      {/* Registrars */}
-      {tab === 'registrars' && (
-        <section className="space-y-3">
-          <p className="text-sm text-slate-400">Official registrar allotment links.</p>
-          <ul className="grid gap-3 sm:grid-cols-2">
-            {Object.values(REGISTRARS)
-              .filter((r) => r.slug !== 'other')
-              .map((r) => (
-                <li key={r.slug} className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-900/60 p-3">
-                  <span className="text-sm text-slate-200">{r.name}</span>
-                  <RegistrarButton href={r.portalUrl} label="Open" />
-                </li>
-              ))}
-            <li className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-900/60 p-3">
-              <span className="text-sm text-slate-200">BSE allotment status</span>
-              <RegistrarButton href={BSE_ALLOTMENT_URL} label="Open" />
-            </li>
-            <li className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-900/60 p-3">
-              <span className="text-sm text-slate-200">NSE allotment status</span>
-              <RegistrarButton href={NSE_ALLOTMENT_URL} label="Open" />
-            </li>
-          </ul>
         </section>
       )}
 

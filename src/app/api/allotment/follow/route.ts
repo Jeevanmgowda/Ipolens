@@ -5,7 +5,8 @@ import { DatabaseUnavailableError } from '@/db';
 import { getAuthenticatedUser, unauthorizedResponse } from '@/lib/security/session';
 import { applyRateLimitHeaders, checkRateLimitDistributed } from '@/lib/security/rateLimiter';
 import { publicErrorMessage } from '@/lib/security/apiError';
-import { IpoRepository } from '@/lib/repositories/ipo.repository';
+import { IpoRepository, todayIst } from '@/lib/repositories/ipo.repository';
+import { canStillAlert } from '@/lib/allotmentWindow';
 import { followIpo, isFollowing, unfollowIpo } from '@/lib/services/allotment/engine/notes';
 
 export const dynamic = 'force-dynamic';
@@ -41,7 +42,10 @@ export async function GET(request: Request) {
   }
 }
 
-/** POST /api/allotment/follow { symbol } -> alert me on this IPO's allotment day (in-app, push, WhatsApp). */
+/**
+ * POST /api/allotment/follow { symbol } -> alert me on this IPO's allotment day and when its registrar
+ * link opens (in-app, push, WhatsApp). Refused once it is too late for an alert.
+ */
 export async function POST(request: Request) {
   const user = await getAuthenticatedUser(request);
   if (!user) return unauthorizedResponse();
@@ -56,8 +60,14 @@ export async function POST(request: Request) {
   try {
     const ipo = await IpoRepository.getBySymbol(body.data.symbol);
     if (!ipo) return NextResponse.json({ success: false, error: 'IPO not found.' }, { status: 404 });
+    if (!canStillAlert(ipo, todayIst())) {
+      return NextResponse.json(
+        { success: false, error: 'Allotment for this IPO is already over; open the registrar site to check your result.' },
+        { status: 409 }
+      );
+    }
     await followIpo(user.id, ipo.symbol);
-    return NextResponse.json({ success: true, data: { symbol: ipo.symbol, following: true, allotmentDate: ipo.allotmentDate } });
+    return NextResponse.json({ success: true, data: { symbol: ipo.symbol, following: true, allotmentDate: ipo.allotmentDate, linkLiveAt: ipo.allotmentLinkLiveAt ?? null } });
   } catch (err) {
     return fail(err, 'POST', request);
   }

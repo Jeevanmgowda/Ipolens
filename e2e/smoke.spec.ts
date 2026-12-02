@@ -32,24 +32,19 @@ test('pages carry a nonce CSP and a request id', async ({ page }) => {
   expect(headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
 });
 
-test('allotment checker shows its tools and registrar links when signed out', async ({ page }) => {
+test('allotment checker shows its tools when signed out', async ({ page }) => {
   const errors = watchPageErrors(page);
   await page.goto('/?tab=allotment');
   await expect(page.getByRole('heading', { name: 'Allotment check' })).toBeVisible();
   const tabs = page.getByRole('tablist', { name: 'Allotment tools' });
-  for (const name of ['Check a PAN', 'Family check', 'My results', 'Alerts', 'Registrar links', 'Paste result']) {
+  for (const name of ['Check a PAN', 'Family check', 'My results', 'Alerts', 'Paste result']) {
     await expect(tabs.getByRole('tab', { name })).toBeVisible();
   }
 
   await tabs.getByRole('tab', { name: 'Family check' }).click();
   await expect(page.getByRole('link', { name: 'Sign in' }).first()).toBeVisible();
 
-  await tabs.getByRole('tab', { name: 'Registrar links' }).click();
-  await expect(page.getByText('MUFG Intime India (formerly Link Intime)')).toBeVisible();
-  await expect(page.getByText('BSE allotment status')).toBeVisible();
-  const open = page.getByRole('link', { name: 'Open' }).first();
-  await expect(open).toHaveAttribute('target', '_blank');
-  await expect(open).toHaveAttribute('rel', /noopener/);
+  await expect(tabs.getByRole('tab', { name: 'Registrar links' })).toHaveCount(0);
 
   await tabs.getByRole('tab', { name: 'Paste result' }).click();
   await page.getByPlaceholder("Paste the registrar's result here").fill('Applicant ABCDE1234F  Shares Applied 150  Shares Allotted 150');

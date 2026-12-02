@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   return NextResponse.json({
     success: true,
     data: notifications,
-    unreadCount: notifications.filter((n: any) => !n.read).length,
+    unreadCount: notifications.filter((n: { read: boolean }) => !n.read).length,
   });
 }
 
@@ -30,31 +30,21 @@ export async function POST(request: Request) {
     if (!parsed.success) {
       return NextResponse.json({ success: false, error: firstIssue(parsed.error) }, { status: 400 });
     }
-    const { action, id, type, title, message, symbol, metadata } = parsed.data;
+    const { action, id } = parsed.data;
 
     if (action === 'markRead' && id) {
       await DbRepositoryService.markNotificationRead(id, userId);
       return NextResponse.json({ success: true, message: 'Notification marked as read' });
     }
 
-    if (!title || !message) {
-      return NextResponse.json({ success: false, error: 'Title and message are required' }, { status: 400 });
+    if (action === 'markAllRead') {
+      await DbRepositoryService.markAllNotificationsRead(userId);
+      return NextResponse.json({ success: true, message: 'All notifications marked as read' });
     }
 
-    const created = await DbRepositoryService.createNotification(
-      userId,
-      type || 'SYSTEM',
-      title,
-      message,
-      symbol,
-      metadata
-    );
-
-    return NextResponse.json({
-      success: true,
-      data: created,
-    });
-  } catch (err: any) {
+    // Notifications are created only by the server (allotment alerts); clients may only mark them read.
+    return NextResponse.json({ success: false, error: 'Unsupported action.' }, { status: 400 });
+  } catch (err) {
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }

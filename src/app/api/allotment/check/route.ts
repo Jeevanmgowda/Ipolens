@@ -10,7 +10,7 @@ import { getPrimaryPanHash } from '@/services/authStore';
 import { DbRepositoryService } from '@/lib/services/db-repository.service';
 import { IpoRepository, todayIst } from '@/lib/repositories/ipo.repository';
 import { effectiveRegistrarSlug, fallbackAllotmentUrl, getRegistrar } from '@/lib/registrars';
-import { isAllotmentPublished, isInAllotmentWindow } from '@/lib/allotmentWindow';
+import { allotmentPhase, canStillAlert, isAllotmentPublished, isInAllotmentWindow, type AllotmentPhase } from '@/lib/allotmentWindow';
 import { listUserApplications } from '@/lib/services/allotment/engine/family-check';
 import { AllotmentGatewayService } from '@/lib/services/allotment/engine/gateway';
 import { AllotmentNotFoundError } from '@/lib/services/allotment/engine/types';
@@ -32,8 +32,16 @@ export interface AllotmentIpoOption {
   fallbackUrl: string;
   inWindow: boolean;
   published: boolean;
+  /** Where the IPO is in the allotment cycle (see allotmentPhase). */
+  phase: AllotmentPhase;
+  /** When the registrar's allotment link was seen open (ISO), or null. */
+  linkLiveAt: string | null;
+  /** False once it is too late for an allotment alert (more than two days after the allotment date). */
+  canFollow: boolean;
   automaticChecks: boolean;
 }
+
+const DAY_MS = 24 * 3600 * 1000;
 
 /**
  * GET /api/allotment/check
@@ -44,7 +52,7 @@ export async function GET(request?: Request) {
   const today = todayIst();
   const gateway = new AllotmentGatewayService();
   try {
-    const cutoff = new Date(Date.now() - RECENT_DAYS * 24 * 3600 * 1000).toISOString().slice(0, 10);
+    const cutoff = new Date(new Date(`${today}T00:00:00Z`).getTime() - RECENT_DAYS * DAY_MS).toISOString().slice(0, 10);
     const requested = (request ? new URL(request.url).searchParams.get('symbol') : null)?.trim().toUpperCase() || null;
     const all = await IpoRepository.listAll();
     const ipos: AllotmentIpoOption[] = all
@@ -66,17 +74,21 @@ export async function GET(request?: Request) {
           fallbackUrl: fallbackAllotmentUrl(slug),
           inWindow: isInAllotmentWindow(i, today),
           published: isAllotmentPublished(i, today),
+          phase: allotmentPhase({ ...i, linkLiveAt: i.allotmentLinkLiveAt }, today),
+          linkLiveAt: i.allotmentLinkLiveAt ?? null,
+          canFollow: canStillAlert(i, today),
           automaticChecks: gateway.canQuery(slug),
         };
       })
       .sort((a, b) => Number(b.inWindow) - Number(a.inWindow) || (b.allotmentDate ?? b.closeDate ?? '').localeCompare(a.allotmentDate ?? a.closeDate ?? ''));
     return NextResponse.json(
-      { success: true, data: { ipos, today, automaticChecksEnabled: gateway.canQuery('kfintech') } },
-      { headers: { 'Cache-Control': 'public, max-age=300' } }
+      { success: true, data: { ipos, today } },
+      // Short cache so a newly opened registrar link shows up within a minute.
+      { headers: { 'Cache-Control': 'public, max-age=60' } }
     );
   } catch (err) {
     if (err instanceof DatabaseUnavailableError) {
-      return NextResponse.json({ success: true, data: { ipos: [], today, automaticChecksEnabled: false, note: 'IPO directory unavailable.' } });
+      return NextResponse.json({ success: true, data: { ipos: [], today, note: 'IPO directory unavailable.' } });
     }
     requestLogger(request ?? { headers: new Headers() }, '/api/allotment/check GET').error('Request failed', { err });
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });

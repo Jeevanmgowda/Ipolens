@@ -113,6 +113,8 @@ export const iposTable = pgTable('ipos', {
   // Live-ingestion additions
   registrarSlug: varchar('registrar_slug', { length: 32 }),
   registrarCompanyId: varchar('registrar_company_id', { length: 64 }),
+  /** When the registrar's public company list first showed this IPO (its allotment link opened). */
+  allotmentLinkLiveAt: timestamp('allotment_link_live_at'),
   exchange: varchar('exchange', { length: 16 }), // NSE | BSE | NSE,BSE
   isin: varchar('isin', { length: 16 }),
   issuePrice: numeric('issue_price', { precision: 12, scale: 2 }),
@@ -276,7 +278,9 @@ export const notificationLogTable = pgTable('notification_log', {
   applicationId: varchar('application_id', { length: 64 }).notNull(),
   channel: varchar('channel', { length: 16 }).notNull(), // IN_APP | WHATSAPP | WEB_PUSH
   outcome: varchar('outcome', { length: 40 }).notNull(), // ALLOTTED | NOT_ALLOTTED
-  status: varchar('status', { length: 16 }).notNull(), // SENT | FAILED | SKIPPED
+  status: varchar('status', { length: 16 }).notNull(), // PENDING | SENT | FAILED | SKIPPED
+  /** Send attempts; SKIPPED and FAILED slots are retried by later runs (FAILED only a few times). */
+  attempts: integer('attempts').notNull().default(1),
   error: text('error'),
   sentAt: timestamp('sent_at').notNull().defaultNow(),
 }, (t) => [uniqueIndex('notification_log_dedupe_idx').on(t.applicationId, t.channel, t.outcome)]);

@@ -39,3 +39,30 @@ export function isAllotmentPublished(ipo: AllotmentCalendar, todayIst: string): 
 export function todayInIst(now = new Date()): string {
   return new Date(now.getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 }
+
+/**
+ * Where an IPO is in the allotment cycle, for the status line and alerts:
+ *  - unknown:  no real allotment date yet
+ *  - upcoming: allotment date is in the future
+ *  - due:      allotment date has arrived, but the registrar link has not been seen open
+ *  - live:     the registrar's company list shows the IPO (its allotment link is open)
+ *  - past:     more than two days after the allotment date and never seen open (alerts no longer go out)
+ */
+export type AllotmentPhase = 'unknown' | 'upcoming' | 'due' | 'live' | 'past';
+
+/** Days after the allotment date during which allotment alerts still go out. */
+export const ALERT_GRACE_DAYS = 2;
+
+export function allotmentPhase(ipo: AllotmentCalendar & { linkLiveAt?: string | Date | null }, todayIst: string): AllotmentPhase {
+  if (ipo.linkLiveAt) return 'live';
+  const allotment = iso(ipo.allotmentDate);
+  if (!allotment) return 'unknown';
+  if (todayIst < allotment) return 'upcoming';
+  return todayIst <= addDays(allotment, ALERT_GRACE_DAYS) ? 'due' : 'past';
+}
+
+/** True while following an IPO can still lead to an alert (no date yet, or not past the grace days). */
+export function canStillAlert(ipo: AllotmentCalendar, todayIst: string): boolean {
+  const allotment = iso(ipo.allotmentDate);
+  return !allotment || todayIst <= addDays(allotment, ALERT_GRACE_DAYS);
+}

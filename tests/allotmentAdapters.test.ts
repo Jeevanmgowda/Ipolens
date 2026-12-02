@@ -23,6 +23,18 @@ const PAN = 'ABCDE1234F';
 
 describe('LinkIntime (MUFG Intime) adapter', () => {
   const a = new LinkIntimeAdapter();
+  it('finds an issuer on the company list in the real response shape (XML with entities inside { d })', async () => {
+    // Shape captured from in.mpms.mufg.com GetDetails on 2026-12-02.
+    const list = {
+      d:
+        '<NewDataSet><Table><company_id>11973</company_id>' +
+        '<companyname>Foodlink F&amp;B Holdings India Limited - IPO</companyname></Table>' +
+        '<Table><company_id>11972</company_id><companyname>Other Issuer Limited - IPO</companyname></Table></NewDataSet>',
+    };
+    mockFetch(json(list), json(list));
+    expect(await a.resolveCompanyId('Foodlink F&B Holdings (India) Ltd.')).toBe('11973');
+    expect(await a.resolveCompanyId('Airpro Technology India Ltd.')).toBeNull();
+  });
   it('maps shares > 0 to ALLOTTED (XML inside a stringified wrapper)', async () => {
     mockFetch(json(fx.linkintimeAllotted));
     const r = await a.checkStatus('1234', PAN);
