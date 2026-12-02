@@ -45,7 +45,7 @@ export function offerDocumentsFor(ipo: Pick<IpoRecord, 'extra'>): Array<{ url: s
 
 /** A failure that will not go away by retrying (wrong file type, host not allowed, scanned PDF). */
 export function isLastingFailure(error: string | null | undefined): boolean {
-  return Boolean(error) && !/quota|timeout|timed out|network|fetch failed|ECONN|ETIMEDOUT|ENOTFOUND|503|502|500|high demand|did not finish/i.test(error || '');
+  return Boolean(error) && !/quota|timeout|timed out|network|fetch failed|ECONN|ETIMEDOUT|ENOTFOUND|\b429\b|503|502|500|high demand|did not finish/i.test(error || '');
 }
 
 /** The document to use now: the first candidate that has not failed for a lasting reason. */
@@ -327,22 +327,16 @@ export async function pendingCandidates(now = new Date()): Promise<IpoRecord[]> 
   const ready = new Set(
     (await analysesFor(docRows.map((d) => d.id))).filter((a) => a.status === 'READY').map((a) => a.documentId)
   );
-  // Documents that failed for a lasting reason (e.g. scanned PDF) are not retried automatically;
-  // quota and network failures are.
-  const failed = new Set(
-    docRows
-      .filter((d) => d.status === 'FAILED' && !/quota|timeout|network|fetch failed|ECONN/i.test(d.error || ''))
-      .map((d) => `${d.symbol}|${d.sourceUrl}`)
-  );
   const done = new Set(docRows.filter((d) => ready.has(d.id)).map((d) => `${d.symbol}|${d.sourceUrl}`));
 
   return eligible
     .filter((r) => {
       const docsOfIpo = docRows.filter((d) => d.symbol === r.symbol);
+      // effectiveOfferDocument already excludes URLs that failed for a lasting reason while keeping transient errors retryable.
       const eff = effectiveOfferDocument(r, docsOfIpo);
-      if (!eff) return false; // every candidate failed for a lasting reason
+      if (!eff) return false;
       const key = `${r.symbol}|${eff.url}`;
-      return !done.has(key) && !failed.has(key);
+      return !done.has(key);
     })
     .sort((a, b) => priority(a, today) - priority(b, today) || String(a.openDate ?? '').localeCompare(String(b.openDate ?? '')));
 }

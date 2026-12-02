@@ -1,7 +1,24 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { deflateRawSync, crc32 } from 'zlib';
 import { extractLargestPdf, isZip } from '@/lib/services/drhp/zip';
 import { effectiveOfferDocument, isLastingFailure, offerDocumentsFor } from '@/lib/services/drhp/pipeline';
+import { downloadOfferDocument } from '@/lib/services/drhp/document.service';
+import { BadRequestError } from '@/lib/services/drhp/config';
+import type { SafeResponse } from '@/lib/security/safeFetch';
+
+const mockState = vi.hoisted(() => ({
+  safeGet: null as null | (() => Promise<SafeResponse>),
+}));
+
+vi.mock('@/lib/security/safeFetch', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/security/safeFetch')>();
+  return {
+    ...actual,
+    safeGet: vi.fn((...args: Parameters<typeof actual.safeGet>) =>
+      mockState.safeGet ? mockState.safeGet() : actual.safeGet(...args)
+    ),
+  };
+});
 
 /** Builds a small ZIP (stored or deflated entries) for tests. */
 function makeZip(files: Array<{ name: string; data: Buffer; deflate?: boolean }>): Buffer {
@@ -73,13 +90,50 @@ describe('RHP first, DRHP when the RHP cannot be used', () => {
     expect(offerDocumentsFor(ipo).map((c) => c.kind)).toEqual(['RHP', 'DRHP']);
   });
 
-  it('skips a document that failed for a lasting reason, but retries network failures', () => {
+  it('skips a document that failed for a lasting reason, but retries network and rate-limit failures', () => {
     expect(effectiveOfferDocument(ipo, [])?.kind).toBe('RHP');
     const lasting = [{ sourceUrl: 'https://company.example/rhp.pdf', status: 'FAILED', error: 'Only offer documents hosted on sebi.gov.in can be fetched.' }];
     expect(effectiveOfferDocument(ipo, lasting)?.kind).toBe('DRHP');
     const transient = [{ sourceUrl: 'https://company.example/rhp.pdf', status: 'FAILED', error: 'fetch failed (ECONNRESET)' }];
     expect(effectiveOfferDocument(ipo, transient)?.kind).toBe('RHP');
+    const rateLimited = [{ sourceUrl: 'https://company.example/rhp.pdf', status: 'FAILED', error: 'Could not download the document (HTTP 429).' }];
+    expect(effectiveOfferDocument(ipo, rateLimited)?.kind).toBe('RHP');
+    expect(isLastingFailure('Could not download the document (HTTP 429).')).toBe(false);
+    expect(isLastingFailure('Only offer documents hosted on sebi.gov.in can be fetched.')).toBe(true);
     expect(isLastingFailure('The downloaded file is not a PDF.')).toBe(true);
+    expect(isLastingFailure('This PDF has almost no extractable text (it may be a scanned image). Upload the text-based RHP/DRHP.')).toBe(true);
     expect(isLastingFailure('Gemini quota is exhausted. Try again later.')).toBe(false);
+  });
+});
+
+describe('downloadOfferDocument ZIP decoding error handling', () => {
+  beforeEach(() => {
+    mockState.safeGet = null;
+  });
+
+  it('converts malformed ZIP archive decoding errors to BadRequestError while keeping fetch errors retryable', async () => {
+    const corruptZip = makeZip([{ name: 'rhp.pdf', data: Buffer.from('%PDF-1.4 ' + 'A'.repeat(200)), deflate: true }]);
+    // Corrupt the deflated payload bytes at offset 30 + 'rhp.pdf'.length so inflateRawSync throws.
+    corruptZip.fill(0xff, 37, 45);
+    expect(() => extractLargestPdf(corruptZip)).toThrow();
+
+    mockState.safeGet = async () => ({
+      status: 200,
+      contentType: 'application/zip',
+      body: corruptZip,
+      finalUrl: 'https://www.nseindia.com/content/rhp.zip',
+    });
+    const zipErr = await downloadOfferDocument('https://www.nseindia.com/content/rhp.zip').catch((e: unknown) => e);
+    expect(zipErr).toBeInstanceOf(BadRequestError);
+    expect((zipErr as Error).message).toBe('The downloaded .zip has no readable PDF inside.');
+    expect(isLastingFailure((zipErr as Error).message)).toBe(true);
+
+    mockState.safeGet = async () => {
+      throw new Error('Request timed out');
+    };
+    const fetchErr = await downloadOfferDocument('https://www.nseindia.com/content/rhp.zip').catch((e: unknown) => e);
+    expect(fetchErr).toBeInstanceOf(BadRequestError);
+    expect((fetchErr as Error).message).toContain('Request timed out');
+    expect(isLastingFailure((fetchErr as Error).message)).toBe(false);
   });
 });

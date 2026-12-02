@@ -64,7 +64,12 @@ export async function downloadOfferDocument(rawUrl: string, depth = 0): Promise<
   if (buf.byteLength > MAX_PDF_BYTES) throw new BadRequestError('Document is larger than 60 MB.');
   // Exchanges often publish the RHP/DRHP as a .zip: take the PDF inside.
   if (isZip(buf)) {
-    const pdf = extractLargestPdf(buf);
+    let pdf: Uint8Array | null;
+    try {
+      pdf = extractLargestPdf(buf);
+    } catch {
+      throw new BadRequestError('The downloaded .zip has no readable PDF inside.');
+    }
     if (!pdf) throw new BadRequestError('The downloaded .zip has no readable PDF inside.');
     buf = pdf;
   }
@@ -156,7 +161,11 @@ export async function registerPdf(input: {
   } catch {
     throw new BadRequestError('The PDF could not be read. It may be scanned, encrypted or corrupted.');
   }
-  const textChars = pages.reduce((s, p) => s + p.trim().length, 0);
+  // Postgres text cannot hold NUL characters (common in PDFs extracted from .zip files), and
+  // lone surrogates break UTF-8: strip both before measuring usable text or saving pages.
+  const clean = (t: string) => t.replace(/\u0000/g, '').replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
+  const cleanedPages = pages.map(clean);
+  const textChars = cleanedPages.reduce((s, p) => s + p.trim().length, 0);
   if (textChars < 2000) {
     throw new BadRequestError('This PDF has almost no extractable text (it may be a scanned image). Upload the text-based RHP/DRHP.');
   }
@@ -172,19 +181,16 @@ export async function registerPdf(input: {
       sourceUrl: input.sourceUrl || null,
       fileName: input.fileName || null,
       sha256,
-      pageCount: pages.length,
+      pageCount: cleanedPages.length,
       status: 'QUEUED',
     })
     .returning();
 
-  // Postgres text cannot hold NUL characters (common in PDFs extracted from .zip files), and
-  // lone surrogates break UTF-8: strip both.
-  const clean = (t: string) => t.replace(/\u0000/g, '').replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
   try {
     const BATCH = 100;
-    for (let i = 0; i < pages.length; i += BATCH) {
+    for (let i = 0; i < cleanedPages.length; i += BATCH) {
       await db.insert(schema.drhpPagesTable).values(
-        pages.slice(i, i + BATCH).map((text, j) => ({ documentId: id, pageNumber: i + j + 1, text: clean(text).slice(0, 50000) }))
+        cleanedPages.slice(i, i + BATCH).map((text, j) => ({ documentId: id, pageNumber: i + j + 1, text: text.slice(0, 50000) }))
       );
     }
   } catch (err) {

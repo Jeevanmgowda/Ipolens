@@ -3,7 +3,14 @@ import { createTestDatabase } from './helpers/testDb';
 import { seedIpo } from './helpers/seed';
 
 // Gemini mocked: embeddings can be switched to "quota exhausted" to prove full-text-only retrieval.
-const state = vi.hoisted(() => ({ embedQuota: false }));
+const state = vi.hoisted(() => ({ embedQuota: false, extractedPages: null as string[] | null }));
+vi.mock('@/lib/services/drhp/document-parsing', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/services/drhp/document-parsing')>();
+  return {
+    ...actual,
+    extractPdfPages: vi.fn(async (data: Uint8Array) => state.extractedPages ?? actual.extractPdfPages(data)),
+  };
+});
 vi.mock('@/lib/services/drhp/gemini', async () => {
   const { AiQuotaError } = await import('@/lib/services/drhp/config');
   const vec = (text: string) => {
@@ -32,6 +39,7 @@ describe('DRHP pipeline', () => {
   let close: () => Promise<void>;
   beforeEach(async () => {
     state.embedQuota = false;
+    state.extractedPages = null;
     ({ close } = await createTestDatabase());
   });
   afterEach(async () => close());
@@ -118,6 +126,79 @@ describe('DRHP pipeline', () => {
     expect(hits.length).toBeGreaterThan(0);
     expect(hits[0].content).toMatch(/net proceeds/);
     expect(await retrieveMany('doc', ['zzzz qqqq'], { maxChunks: 3 })).toEqual([]);
+  });
+
+  it('rejects PDFs whose text falls below 2000 usable chars after cleaning, and stores cleaned pages when valid', async () => {
+    const { getDb, schema } = await import('@/db');
+    const { registerPdf } = await import('@/lib/services/drhp/document.service');
+    const { BadRequestError } = await import('@/lib/services/drhp/config');
+
+    // Raw text exceeds 2000 chars only because of NUL bytes and lone surrogates.
+    state.extractedPages = [`${'\u0000'.repeat(1500)}${'\uD800'.repeat(700)}short text`];
+    await expect(
+      registerPdf({ userId: 'system', bytes: Buffer.from('%PDF-1.4\nempty-after-clean') })
+    ).rejects.toThrowError(BadRequestError);
+    expect(await getDb().select().from(schema.drhpDocumentsTable)).toEqual([]);
+    expect(await getDb().select().from(schema.drhpPagesTable)).toEqual([]);
+
+    const usable = 'Offer details and risk factors '.repeat(80);
+    state.extractedPages = [`\u0000${usable}\uD800`, `Second\u0000Page`];
+    const { document, reused } = await registerPdf({
+      userId: 'system',
+      bytes: Buffer.from('%PDF-1.4\nvalid-cleaned'),
+      symbol: 'CLEANCO',
+    });
+    expect(reused).toBe(false);
+    expect(document.pageCount).toBe(2);
+    const storedPages = await getDb()
+      .select()
+      .from(schema.drhpPagesTable)
+      .orderBy(schema.drhpPagesTable.pageNumber);
+    expect(storedPages.map((p) => p.text)).toEqual([usable, 'SecondPage']);
+  });
+
+  it('keeps transient HTTP 503 failures eligible in pendingCandidates while excluding lasting failures', async () => {
+    const { getDb, schema } = await import('@/db');
+    const { pendingCandidates } = await import('@/lib/services/drhp/pipeline');
+    await seedIpo({
+      id: 'ig_503',
+      symbol: 'RETRY503',
+      openDate: '2020-01-01',
+      closeDate: '2099-01-01',
+      listingDate: '2099-01-05',
+      extra: { rhpUrl: 'https://www.bseindia.com/retry503.pdf' },
+    });
+    await seedIpo({
+      id: 'ig_perm',
+      symbol: 'PERMFAIL',
+      openDate: '2020-01-01',
+      closeDate: '2099-01-01',
+      listingDate: '2099-01-05',
+      extra: { rhpUrl: 'https://www.bseindia.com/permfail.pdf' },
+    });
+    await getDb().insert(schema.drhpDocumentsTable).values([
+      {
+        id: 'd_503',
+        userId: 'system',
+        symbol: 'RETRY503',
+        sourceUrl: 'https://www.bseindia.com/retry503.pdf',
+        sha256: '1'.repeat(64),
+        status: 'FAILED',
+        error: 'Could not download the document (HTTP 503).',
+      },
+      {
+        id: 'd_perm',
+        userId: 'system',
+        symbol: 'PERMFAIL',
+        sourceUrl: 'https://www.bseindia.com/permfail.pdf',
+        sha256: '2'.repeat(64),
+        status: 'FAILED',
+        error: 'The downloaded file is not a PDF.',
+      },
+    ]);
+
+    const queue = await pendingCandidates();
+    expect(queue.map((r) => r.symbol)).toEqual(['RETRY503']);
   });
 });
 
