@@ -929,6 +929,22 @@ export class DbRepositoryService {
     return true;
   }
 
+  static async markAllNotificationsRead(userId: string) {
+    if (this.isDatabaseActive() && db) {
+      try {
+        await db
+          .update(schema.notificationsTable)
+          .set({ read: true })
+          .where(and(eq(schema.notificationsTable.userId, userId), eq(schema.notificationsTable.read, false)));
+      } catch (err) {
+        handleDbError('marking notifications read', err);
+      }
+    }
+
+    for (const n of inMemoryNotifications.get(userId) || []) n.read = true;
+    return true;
+  }
+
   // ==========================================
   // 7. DPDP Compliance: Right to be Forgotten (Data Purge)
   // ==========================================

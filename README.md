@@ -96,12 +96,13 @@ Only the **Required** rows are needed to run the app; everything else turns a fe
 
 | Variable | Needed for | Default |
 | :--- | :--- | :--- |
+| `REGISTRAR_LINK_WATCH` | Every 30 min on allotment day (from 10:00 IST), check the public company lists of MUFG Intime, KFintech and Bigshare (issuer names only, no PAN) and alert followers when an IPO appears, meaning its allotment link is open. `false` sends only the 6 PM IST fallback alert. | `true` |
 | `REGISTRAR_DIRECT_QUERY` | `true` lets IPOLENS query Link Intime, KFintech and Bigshare directly. Leave `false` until real-response fixtures are captured. | `false` (registrar deep links) |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Browser push alerts (private key is *secret*). Generate with `npx web-push generate-vapid-keys`. | push off |
 | `VAPID_SUBJECT` | Contact for push services (`mailto:` or URL). | `mailto:alerts@ipolens.invalid` |
 | `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` | WhatsApp alerts (token is *secret*). | WhatsApp off |
 | `TWILIO_WHATSAPP_FROM` | Sending WhatsApp number. | none |
-| `TWILIO_TEMPLATE_ALLOTTED_SID`, `TWILIO_TEMPLATE_NOT_ALLOTTED_SID`, `TWILIO_TEMPLATE_ALLOTMENT_OUT_SID` | Approved templates for business-initiated messages. | free-form text (24-hour window only) |
+| `TWILIO_TEMPLATE_ALLOTTED_SID`, `TWILIO_TEMPLATE_NOT_ALLOTTED_SID`, `TWILIO_TEMPLATE_ALLOTMENT_OUT_SID`, `TWILIO_TEMPLATE_LINK_LIVE_SID` | Approved templates for business-initiated messages. | free-form text (24-hour window only) |
 
 **Market data**
 

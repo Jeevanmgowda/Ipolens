@@ -67,6 +67,17 @@ function unwrap(value: unknown): unknown {
   return value;
 }
 
+/** Decodes the XML entities registrars use in names ("Foodlink F&amp;B" -> "Foodlink F&B"). */
+function decodeXmlEntities(s: string): string {
+  return s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&amp;/g, '&');
+}
+
 /** Minimal parser for ASP.NET DataSet XML: <Table><Field>v</Field></Table> -> [{field: v}]. */
 export function parseXmlRows(xml: string): Array<Record<string, string>> {
   const rows: Array<Record<string, string>> = [];
@@ -76,7 +87,7 @@ export function parseXmlRows(xml: string): Array<Record<string, string>> {
     const row: Record<string, string> = {};
     const fieldRe = /<([A-Za-z_][\w.-]*)>([\s\S]*?)<\/\1>/g;
     let f: RegExpExecArray | null;
-    while ((f = fieldRe.exec(m[1]))) row[f[1].toLowerCase()] = f[2].trim();
+    while ((f = fieldRe.exec(m[1]))) row[f[1].toLowerCase()] = decodeXmlEntities(f[2].trim());
     rows.push(row);
   }
   return rows;

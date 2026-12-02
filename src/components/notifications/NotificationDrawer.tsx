@@ -8,13 +8,11 @@ import {
   Bell,
   X,
   TrendingUp,
-  AlertTriangle,
   Lock,
   CheckCircle2,
   Sparkles,
-  Send,
-  Sliders,
   Check,
+  CheckCheck,
   ExternalLink,
 } from 'lucide-react';
 
@@ -26,7 +24,7 @@ interface NotificationItem {
   symbol?: string;
   read: boolean;
   createdAt: string;
-  metadata?: { url?: string | null; registrarUrl?: string | null; registrarName?: string | null } | null;
+  metadata?: { url?: string | null; registrarUrl?: string | null; registrarName?: string | null; phase?: string | null } | null;
 }
 
 /** How often the bell re-checks while the tab is visible (allotment alerts arrive from the server cron). */
@@ -34,6 +32,16 @@ const POLL_MS = 60_000;
 const ALLOTMENT_TYPES = new Set(['ALLOTMENT_OUT', 'ALLOTMENT_RESULT']);
 const isHttps = (u?: string | null): u is string => Boolean(u && /^https:\/\/[^\s]+$/.test(u));
 const isLocalPath = (u?: string | null): u is string => Boolean(u && u.startsWith('/') && !u.startsWith('//'));
+
+/** "2 Dec, 4:42 PM" in IST (alerts are about Indian market times). */
+const fmtWhen = (iso: string) => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const opts = { timeZone: 'Asia/Kolkata' } as const;
+  return `${d.toLocaleDateString('en-IN', { ...opts, day: 'numeric', month: 'short' })}, ${d
+    .toLocaleTimeString('en-IN', { ...opts, hour: 'numeric', minute: '2-digit', hour12: true })
+    .toUpperCase()}`;
+};
 
 interface NotificationDrawerProps {
   isOpen: boolean;
@@ -48,17 +56,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
 }) => {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const [activeTab, setActiveTab] = useState<'feed' | 'channels'>('feed');
   const { isAuthenticated } = useAuth();
   const toast = useToast();
   /** Ids already shown, so a poll only announces alerts that are new since the last load. */
   const seenIds = useRef<Set<string> | null>(null);
-
-  // Channel toggles simulation
-  const [webPushEnabled, setWebPushEnabled] = useState<boolean>(true);
-  const [telegramEnabled, setTelegramEnabled] = useState<boolean>(false);
-  const [emailAlertsEnabled, setEmailAlertsEnabled] = useState<boolean>(true);
-  const [telegramHandle, setTelegramHandle] = useState<string>('@investor_desk');
 
   const fetchNotifications = async () => {
     try {
@@ -72,8 +73,6 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
         }
         seenIds.current = new Set(items.map((n) => n.id));
         setNotifications(items);
-        const unread = items.filter((n) => !n.read).length;
-        if (onCountChange) onCountChange(unread);
       }
     } catch (err) {
       console.error('Failed to fetch notifications:', err);
@@ -102,62 +101,27 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, isAuthenticated]);
 
-  const handleMarkAsRead = async (id: string) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    );
+  // Keep the bell badge in step with the list after every local change.
+  useEffect(() => {
+    if (!loading) onCountChange?.(notifications.filter((n) => !n.read).length);
+    // onCountChange is a parent setter; re-run only when the list changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notifications, loading]);
+
+  const markRead = async (body: { action: 'markRead'; id: string } | { action: 'markAllRead' }) => {
+    setNotifications((prev) => prev.map((n) => (body.action === 'markAllRead' || n.id === body.id ? { ...n, read: true } : n)));
     try {
       await fetch('/api/notifications', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'markRead', id }),
+        body: JSON.stringify(body),
       });
-      const unread = notifications.filter((n) => n.id !== id && !n.read).length;
-      if (onCountChange) onCountChange(unread);
     } catch (err) {
       console.error(err);
     }
   };
 
-  const handleCreateMockAlert = async (type: string) => {
-    let alertData = {
-      type: 'GMP_JUMP',
-      title: 'Grey Market Premium Alert',
-      message: 'Swiggy Limited GMP increased to ₹35 with strong grey market buyer demand.',
-      symbol: 'SWIGGY',
-    };
-
-    if (type === 'SUBSCRIPTION') {
-      alertData = {
-        type: 'SUBSCRIPTION_MILESTONE',
-        title: 'Institutional QIB Surge',
-        message: 'Bajaj Housing Finance QIB portion crossed 150x oversubscription!',
-        symbol: 'BAJAJHFL',
-      };
-    } else if (type === 'LOCKIN') {
-      alertData = {
-        type: 'LOCKIN_EXPIRY',
-        title: 'Anchor Share Release Imminent',
-        message: 'Waaree Energies 90-day anchor lock-in concludes next week.',
-        symbol: 'WAAREE',
-      };
-    }
-
-    try {
-      const res = await fetch('/api/notifications', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(alertData),
-      });
-      const json = await res.json();
-      if (json.success && json.data) {
-        setNotifications((prev) => [json.data, ...prev]);
-        if (onCountChange) onCountChange(notifications.filter((n) => !n.read).length + 1);
-      }
-    } catch (err) {
-      console.error(err);
-    }
-  };
+  const unreadCount = notifications.filter((n) => !n.read).length;
 
   if (!isOpen) return null;
 
@@ -171,70 +135,37 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
               <Bell className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-white leading-tight">IPOLENS Notification Engine</h3>
-              <p className="text-[11px] text-slate-400">Real-time alerts, GMP spikes & lock-in expiries</p>
+              <h3 className="text-sm font-bold text-white leading-tight">Notifications</h3>
+              <p className="text-[11px] text-slate-400">Allotment alerts and registrar links</p>
             </div>
           </div>
 
           <button
             onClick={onClose}
+            aria-label="Close notifications"
             className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Tab Switcher */}
-        <div className="p-2 border-b border-white/5 bg-slate-900/60 flex items-center gap-1 text-xs">
-          <button
-            onClick={() => setActiveTab('feed')}
-            className={`flex-1 py-1.5 rounded-lg font-semibold transition cursor-pointer text-center ${
-              activeTab === 'feed'
-                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            Live Alerts Feed ({notifications.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('channels')}
-            className={`flex-1 py-1.5 rounded-lg font-semibold transition cursor-pointer text-center ${
-              activeTab === 'channels'
-                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
-                : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            Channels & Delivery
-          </button>
+        <div className="px-4 py-2 border-b border-white/5 bg-slate-900/60 flex items-center justify-between text-xs">
+          <span className="text-slate-400">
+            {notifications.length} notification{notifications.length === 1 ? '' : 's'}
+            {unreadCount ? ` · ${unreadCount} unread` : ''}
+          </span>
+          {unreadCount > 0 && (
+            <button
+              onClick={() => markRead({ action: 'markAllRead' })}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 cursor-pointer"
+            >
+              <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" /> Mark all read
+            </button>
+          )}
         </div>
 
         {/* Drawer Content Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
-          {activeTab === 'feed' ? (
-            <>
-              {/* Quick simulation buttons for test demonstration */}
-              <div className="p-2.5 rounded-xl bg-slate-900/40 border border-white/5 flex items-center justify-between gap-1 text-[11px]">
-                <span className="text-slate-400">Trigger Alert:</span>
-                <button
-                  onClick={() => handleCreateMockAlert('GMP')}
-                  className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 cursor-pointer font-medium"
-                >
-                  + GMP Jump
-                </button>
-                <button
-                  onClick={() => handleCreateMockAlert('SUBSCRIPTION')}
-                  className="px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 cursor-pointer font-medium"
-                >
-                  + Sub Surge
-                </button>
-                <button
-                  onClick={() => handleCreateMockAlert('LOCKIN')}
-                  className="px-2 py-0.5 rounded bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 border border-purple-500/30 cursor-pointer font-medium"
-                >
-                  + Lock-In
-                </button>
-              </div>
-
               {loading && isAuthenticated ? (
                 <div className="space-y-2">
                   {[1, 2, 3].map((i) => (
@@ -280,7 +211,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
 
                         {!notif.read && (
                           <button
-                            onClick={() => handleMarkAsRead(notif.id)}
+                            onClick={() => markRead({ action: 'markRead', id: notif.id })}
                             title="Mark as read"
                             className="text-[10px] text-cyan-400 hover:text-cyan-300 flex items-center gap-1 cursor-pointer"
                           >
@@ -310,7 +241,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                               onClick={onClose}
                               className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/20"
                             >
-                              {notif.type === 'ALLOTMENT_OUT' ? 'Note your result' : 'Open'}
+                              {notif.type === 'ALLOTMENT_OUT' ? 'Open allotment check' : 'Open'}
                             </Link>
                           )}
                         </div>
@@ -322,77 +253,20 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                         ) : (
                           <span>General</span>
                         )}
-                        <span>{new Date(notif.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                        <span>{fmtWhen(notif.createdAt)}</span>
                       </div>
                     </div>
                   );
                 })
               )}
-            </>
-          ) : (
-            /* Notification Channels Config */
-            <div className="space-y-4 text-xs">
-              <div className="p-4 rounded-xl bg-slate-900/60 border border-white/10 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h4 className="font-semibold text-white">Browser Web Push</h4>
-                    <p className="text-[11px] text-slate-400">Instant desktop popups on subscription spikes</p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={webPushEnabled}
-                    onChange={(e) => setWebPushEnabled(e.target.checked)}
-                    className="rounded text-cyan-500 focus:ring-0 cursor-pointer"
-                  />
-                </div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-slate-900/60 border border-white/10 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h4 className="font-semibold text-white">Telegram Direct Bot</h4>
-                    <p className="text-[11px] text-slate-400">Send instant allotment & GMP notifications</p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={telegramEnabled}
-                    onChange={(e) => setTelegramEnabled(e.target.checked)}
-                    className="rounded text-cyan-500 focus:ring-0 cursor-pointer"
-                  />
-                </div>
-                {telegramEnabled && (
-                  <input
-                    type="text"
-                    value={telegramHandle}
-                    onChange={(e) => setTelegramHandle(e.target.value)}
-                    placeholder="@your_telegram_username"
-                    className="w-full px-3 py-1.5 bg-slate-950 border border-white/10 rounded-lg text-xs text-white"
-                  />
-                )}
-              </div>
-
-              <div className="p-4 rounded-xl bg-slate-900/60 border border-white/10 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h4 className="font-semibold text-white">Institutional Email Digest</h4>
-                    <p className="text-[11px] text-slate-400">Daily 5 PM issue close & allotment summary</p>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={emailAlertsEnabled}
-                    onChange={(e) => setEmailAlertsEnabled(e.target.checked)}
-                    className="rounded text-cyan-500 focus:ring-0 cursor-pointer"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
         </div>
 
         {/* Drawer Footer */}
-        <div className="p-4 border-t border-white/10 bg-slate-950/80 text-[11px] text-slate-400 flex items-center justify-between">
-          <span>Delivery status: Active</span>
-          <span className="text-cyan-400 font-mono">SEBI Disclosures Applied</span>
+        <div className="p-4 border-t border-white/10 bg-slate-950/80 text-[11px] text-slate-400 flex items-center justify-between gap-2">
+          <span>Get alerts outside IPOLENS with push or WhatsApp.</span>
+          <Link href="/?tab=allotment" onClick={onClose} className="shrink-0 font-semibold text-cyan-400 hover:text-cyan-300">
+            Alert settings
+          </Link>
         </div>
       </div>
     </div>

@@ -10,7 +10,7 @@ import { MAX_ATTEMPTS } from './config';
 
 /**
  * Scheduled allotment work, run from Vercel Cron routes (see vercel.json):
- *  - runAllotmentCycle (every 30 min): "allotment out" notices, then verification of due applications.
+ *  - runAllotmentCycle (every 30 min): registrar link watch, allotment-day alerts, then verification of due applications.
  *  - runDailyAllotmentPrep (daily): registrar company-id pre-resolution and listing-day P&L refresh.
  */
 
@@ -42,39 +42,58 @@ export async function selectDueApplications(limit = 50, now = new Date()) {
     .limit(limit);
 }
 
-/** Hour (IST) on the allotment date from which "allotment out" alerts go out. */
+/** Hour (IST) on the allotment date from which "results due today" alerts go out and registrar lists are watched. */
 export const ANNOUNCE_HOUR_IST = 10;
 
-/** Stable notification_log key for one user's IPO-level alert (fits varchar(64)). */
+/**
+ * Hour (IST) on the allotment date after which a "check now" alert goes out even when the registrar's
+ * link was not seen opening (registrar not watchable, or its list could not be read). Registrars
+ * usually publish results by the evening of the allotment date.
+ */
+export const LINK_FALLBACK_HOUR_IST = 18;
+
+const istHourOf = (now: Date) => new Date(now.getTime() + 5.5 * 3600 * 1000).getUTCHours();
+const userHash = (userId: string) => createHash('sha256').update(userId).digest('hex').slice(0, 16);
+
+/** Stable notification_log key for one user's IPO-level "results due today" alert (fits varchar(64)). */
 export function announcementKey(userId: string, symbol: string): string {
-  return `out:${symbol.toUpperCase()}:${createHash('sha256').update(userId).digest('hex').slice(0, 16)}`;
+  return `out:${symbol.toUpperCase()}:${userHash(userId)}`;
 }
 
-/**
- * Sends one "allotment out today" alert per user and IPO, with the registrar's allotment link, to
- * everyone who recorded a still-pending application or asked to be notified (allotment_follows).
- * Runs from the allotment date at ANNOUNCE_HOUR_IST until two days after; notification_log keeps it
- * to one alert per channel.
- */
-export async function announceAllotmentOut(now = new Date(), limit = 500): Promise<number> {
+/** Stable notification_log key for one user's IPO-level "allotment link is live" alert. */
+export function linkLiveKey(userId: string, symbol: string): string {
+  return `live:${symbol.toUpperCase()}:${userHash(userId)}`;
+}
+
+/** IPOs whose allotment alerts may go out now: allotment date in the last two days, today only from ANNOUNCE_HOUR_IST. */
+function alertWindow(now: Date) {
   const today = todayIst(now);
-  const istHour = new Date(now.getTime() + 5.5 * 3600 * 1000).getUTCHours();
-  const latest = istHour >= ANNOUNCE_HOUR_IST ? today : shift(today, -1);
+  const ipos = schema.iposTable;
+  const latest = istHourOf(now) >= ANNOUNCE_HOUR_IST ? today : shift(today, -1);
   const earliest = shift(today, -2);
+  return and(isNotNull(ipos.allotmentDate), lte(ipos.allotmentDate, latest), gte(ipos.allotmentDate, earliest));
+}
+
+/** Everyone to alert for IPOs in the alert window: users with a still-pending application, and followers. */
+async function alertTargets(now: Date, limit: number) {
   const ipos = schema.iposTable;
   const apps = schema.ipoApplicationsTable;
   const follows = schema.allotmentFollowsTable;
-  const dueWindow = and(isNotNull(ipos.allotmentDate), lte(ipos.allotmentDate, latest), gte(ipos.allotmentDate, earliest));
+  const dueWindow = alertWindow(now);
+  const cols = {
+    userId: apps.userId,
+    symbol: ipos.symbol,
+    companyName: ipos.companyName,
+    registrar: ipos.registrar,
+    registrarSlug: ipos.registrarSlug,
+    allotmentDate: ipos.allotmentDate,
+    linkLiveAt: ipos.allotmentLinkLiveAt,
+  };
 
   const [appRows, followRows] = await Promise.all([
+    getDb().select(cols).from(apps).innerJoin(ipos, eq(ipos.symbol, apps.ipoSymbol)).where(and(eq(apps.allotmentStatus, 'PENDING'), dueWindow)).limit(limit),
     getDb()
-      .select({ userId: apps.userId, symbol: ipos.symbol, companyName: ipos.companyName, registrar: ipos.registrar, registrarSlug: ipos.registrarSlug })
-      .from(apps)
-      .innerJoin(ipos, eq(ipos.symbol, apps.ipoSymbol))
-      .where(and(eq(apps.allotmentStatus, 'PENDING'), dueWindow))
-      .limit(limit),
-    getDb()
-      .select({ userId: follows.userId, symbol: ipos.symbol, companyName: ipos.companyName, registrar: ipos.registrar, registrarSlug: ipos.registrarSlug })
+      .select({ ...cols, userId: follows.userId })
       .from(follows)
       .innerJoin(ipos, eq(ipos.symbol, follows.symbol))
       .where(dueWindow)
@@ -92,14 +111,54 @@ export async function announceAllotmentOut(now = new Date(), limit = 500): Promi
     const k = `${r.userId}|${r.symbol}`;
     if (!targets.has(k)) targets.set(k, { ...r, applications: 0 });
   }
+  return [...targets.values()];
+}
 
+/**
+ * Watches the registrar's public company list for IPOs in the alert window that someone is waiting on.
+ * When the IPO appears there, its allotment link is open: allotment_link_live_at is set (and the
+ * registrar company id stored for later lookups). Only reads issuer lists, never PANs.
+ * Returns the number of IPOs newly seen live.
+ */
+export async function watchAllotmentLinks(now = new Date(), gateway = new AllotmentGatewayService({ now: () => now }), limit = 500): Promise<number> {
+  const ipos = schema.iposTable;
+  const pending = new Map<string, { companyName: string; registrar: string | null; registrarSlug: string | null }>();
+  for (const t of await alertTargets(now, limit)) {
+    if (!t.linkLiveAt) pending.set(t.symbol, t);
+  }
+
+  let seen = 0;
+  for (const [symbol, ipo] of pending) {
+    const slug = effectiveRegistrarSlug(ipo.registrarSlug, ipo.registrar);
+    if (!gateway.canWatchList(slug)) continue;
+    const companyId = await gateway.findOnRegistrarList(slug, ipo.companyName);
+    if (!companyId) continue;
+    await getDb()
+      .update(ipos)
+      .set({ allotmentLinkLiveAt: now, registrarCompanyId: sql`coalesce(${ipos.registrarCompanyId}, ${companyId})` })
+      .where(and(eq(ipos.symbol, symbol), isNull(ipos.allotmentLinkLiveAt)));
+    seen++;
+  }
+  return seen;
+}
+
+/**
+ * Allotment alerts, once per user and IPO for everyone who recorded a still-pending application or asked
+ * to be notified (allotment_follows), each with the registrar's allotment link:
+ *  1. "Results due today": on the allotment date from ANNOUNCE_HOUR_IST, unless the link is already open.
+ *  2. "Allotment link is live": as soon as the registrar's list shows the IPO (watchAllotmentLinks), or as a
+ *     "check now" fallback from LINK_FALLBACK_HOUR_IST on the allotment date when it was not seen opening.
+ * Runs until two days after the allotment date; notification_log keeps it to one alert per channel.
+ * Returns the number of in-app alerts created.
+ */
+export async function announceAllotmentOut(now = new Date(), limit = 500): Promise<number> {
+  const today = todayIst(now);
+  const hour = istHourOf(now);
   let sent = 0;
-  for (const t of targets.values()) {
+  for (const t of await alertTargets(now, limit)) {
     const slug = effectiveRegistrarSlug(t.registrarSlug, t.registrar);
-    const result = await notifyAllotmentOutcome({
-      applicationId: announcementKey(t.userId, t.symbol),
+    const base = {
       userId: t.userId,
-      outcome: 'ALLOTMENT_OUT',
       symbol: t.symbol,
       companyName: t.companyName,
       holderName: '',
@@ -109,7 +168,18 @@ export async function announceAllotmentOut(now = new Date(), limit = 500): Promi
       registrarName: getRegistrar(slug).name,
       registrarUrl: fallbackAllotmentUrl(slug),
       applicationCount: t.applications,
-    }).catch(() => null);
+    };
+    const fallbackDue = (t.allotmentDate ?? '') < today || hour >= LINK_FALLBACK_HOUR_IST;
+    let notice: Parameters<typeof notifyAllotmentOutcome>[0] | null = null;
+    if (t.linkLiveAt) {
+      notice = { ...base, applicationId: linkLiveKey(t.userId, t.symbol), outcome: 'ALLOTMENT_LINK_LIVE', linkLiveAt: t.linkLiveAt };
+    } else if (fallbackDue) {
+      notice = { ...base, applicationId: linkLiveKey(t.userId, t.symbol), outcome: 'ALLOTMENT_LINK_LIVE' };
+    } else if (t.allotmentDate === today) {
+      notice = { ...base, applicationId: announcementKey(t.userId, t.symbol), outcome: 'ALLOTMENT_OUT' };
+    }
+    if (!notice) continue;
+    const result = await notifyAllotmentOutcome(notice).catch(() => null);
     if (result && result.IN_APP === 'SENT') sent++;
   }
   return sent;
@@ -127,6 +197,7 @@ export async function runAllotmentCycle(
 ): Promise<CycleResult> {
   const now = opts.now ?? new Date();
   const gateway = opts.gateway ?? new AllotmentGatewayService({ now: () => now });
+  await watchAllotmentLinks(now, gateway).catch(() => 0);
   const announced = await announceAllotmentOut(now);
   const due = await selectDueApplications(opts.limit ?? 50, now);
   let finals = 0;

@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 
 /**
@@ -10,8 +10,15 @@ import { getDb, schema } from '@/db';
 
 export type Channel = 'IN_APP' | 'WEB_PUSH' | 'WHATSAPP';
 
-/** ALLOTMENT_OUT is the "results are published, checking now" notice sent before any result. */
-export type NoticeOutcome = 'ALLOTTED' | 'NOT_ALLOTTED' | 'ALLOTMENT_OUT';
+/**
+ * IPO-level notices sent before any result:
+ *  - ALLOTMENT_OUT: "results are due today" (allotment date, before the registrar link is seen open)
+ *  - ALLOTMENT_LINK_LIVE: "the registrar's allotment link is open" (seen on its list, or the evening fallback)
+ */
+export type NoticeOutcome = 'ALLOTTED' | 'NOT_ALLOTTED' | 'ALLOTMENT_OUT' | 'ALLOTMENT_LINK_LIVE';
+
+/** FAILED sends are retried by later runs until this many attempts; SKIPPED ones (channel not set up yet) always are. */
+export const MAX_SEND_ATTEMPTS = 3;
 
 export interface AllotmentNotice {
   applicationId: string;
@@ -29,7 +36,14 @@ export interface AllotmentNotice {
   registrarUrl?: string;
   /** How many of the user's recorded applications this IPO alert covers. */
   applicationCount?: number;
+  /** ALLOTMENT_LINK_LIVE only: when the registrar's list was seen showing the IPO (absent for the evening fallback). */
+  linkLiveAt?: Date | null;
 }
+
+const istTime = (d: Date) =>
+  d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).toUpperCase();
+
+const isIpoLevel = (o: NoticeOutcome) => o === 'ALLOTMENT_OUT' || o === 'ALLOTMENT_LINK_LIVE';
 
 const safeHttpsUrl = (u?: string) => (u && /^https:\/\/[^\s]+$/.test(u) ? u : undefined);
 
@@ -45,18 +59,27 @@ export function formatIndianWhatsApp(phone: string): string | null {
 }
 
 export function messageFor(n: AllotmentNotice): { title: string; body: string } {
-  if (n.outcome === 'ALLOTMENT_OUT') {
-    const where = safeHttpsUrl(n.registrarUrl)
-      ? ` Check on ${n.registrarName || 'the registrar'}: ${n.registrarUrl}`
-      : n.registrarName
-        ? ` Check on ${n.registrarName}.`
-        : '';
+  if (isIpoLevel(n.outcome)) {
+    const registrar = n.registrarName || 'the registrar';
+    const where = safeHttpsUrl(n.registrarUrl) ? ` Check on ${registrar}: ${n.registrarUrl}` : n.registrarName ? ` Check on ${n.registrarName}.` : '';
     const apps = n.applicationCount
       ? ` You recorded ${n.applicationCount} application${n.applicationCount === 1 ? '' : 's'}; note each result in IPOLENS.`
       : '';
+    if (n.outcome === 'ALLOTMENT_OUT') {
+      return {
+        title: `Allotment due today: ${n.companyName}`,
+        body: `Allotment results for ${n.companyName} are due today. The registrar link is not open yet; we will alert you again when it opens.${where}${apps}`,
+      };
+    }
+    if (n.linkLiveAt) {
+      return {
+        title: `Allotment link is live: ${n.companyName}`,
+        body: `${registrar} opened allotment results for ${n.companyName} (seen at ${istTime(n.linkLiveAt)} IST).${where}${apps}`,
+      };
+    }
     return {
-      title: `Allotment out today: ${n.companyName}`,
-      body: `Allotment results for ${n.companyName} are due today.${where}${apps}`,
+      title: `Check allotment now: ${n.companyName}`,
+      body: `Allotment results for ${n.companyName} should be live on the registrar's site by now.${where}${apps}`,
     };
   }
   if (n.outcome === 'ALLOTTED') {
@@ -73,13 +96,22 @@ export function messageFor(n: AllotmentNotice): { title: string; body: string } 
   };
 }
 
-/** Claims the (application, channel, outcome) slot. Returns false if already claimed. */
+/**
+ * Claims the (application, channel, outcome) slot. Returns false if it is already sent or in progress.
+ * A slot left SKIPPED (e.g. push was not turned on yet) or FAILED (fewer than MAX_SEND_ATTEMPTS times)
+ * is claimed again, so a later run can still deliver it.
+ */
 async function claim(n: AllotmentNotice, channel: Channel): Promise<boolean> {
+  const log = schema.notificationLogTable;
   const rows = await getDb()
-    .insert(schema.notificationLogTable)
+    .insert(log)
     .values({ applicationId: n.applicationId, channel, outcome: n.outcome, status: 'PENDING' })
-    .onConflictDoNothing()
-    .returning({ id: schema.notificationLogTable.id });
+    .onConflictDoUpdate({
+      target: [log.applicationId, log.channel, log.outcome],
+      set: { status: 'PENDING', attempts: sql`${log.attempts} + 1`, error: null },
+      setWhere: sql`${log.status} = 'SKIPPED' or (${log.status} = 'FAILED' and ${log.attempts} < ${MAX_SEND_ATTEMPTS})`,
+    })
+    .returning({ id: log.id });
   return rows.length > 0;
 }
 
@@ -132,14 +164,16 @@ export const defaultSenders: ChannelSenders = {
         ? process.env.TWILIO_TEMPLATE_ALLOTTED_SID
         : n.outcome === 'NOT_ALLOTTED'
           ? process.env.TWILIO_TEMPLATE_NOT_ALLOTTED_SID
-          : process.env.TWILIO_TEMPLATE_ALLOTMENT_OUT_SID;
+          : n.outcome === 'ALLOTMENT_LINK_LIVE'
+            ? process.env.TWILIO_TEMPLATE_LINK_LIVE_SID
+            : process.env.TWILIO_TEMPLATE_ALLOTMENT_OUT_SID;
     const form = new URLSearchParams({ From: from, To: `whatsapp:${to}` });
     if (templateSid) {
       form.set('ContentSid', templateSid);
       form.set(
         'ContentVariables',
         JSON.stringify(
-          n.outcome === 'ALLOTMENT_OUT'
+          isIpoLevel(n.outcome)
             ? { 1: n.companyName, 2: n.registrarName || 'the registrar', 3: safeHttpsUrl(n.registrarUrl) || '' }
             : { 1: n.holderName, 2: n.companyName, 3: String(n.sharesAllotted), 4: n.refundAmount.toLocaleString('en-IN') }
         )
@@ -186,7 +220,8 @@ export async function notifyAllotmentOutcome(
     }
   };
 
-  const url = n.outcome === 'ALLOTMENT_OUT' ? `/allotment/${encodeURIComponent(n.symbol)}` : '/?tab=portfolio';
+  const ipoLevel = isIpoLevel(n.outcome);
+  const url = ipoLevel ? `/allotment/${encodeURIComponent(n.symbol)}` : '/?tab=portfolio';
   const tasks: Array<[Channel, () => Promise<'SENT' | 'SKIPPED' | 'DUPLICATE'>]> = [
     [
       'IN_APP',
@@ -195,13 +230,15 @@ export async function notifyAllotmentOutcome(
           await db.insert(schema.notificationsTable).values({
             id: `notif_${crypto.randomUUID()}`,
             userId: n.userId,
-            type: n.outcome === 'ALLOTMENT_OUT' ? 'ALLOTMENT_OUT' : 'ALLOTMENT_RESULT',
+            // Both IPO-level notices use the ALLOTMENT_OUT type (the bell shows the registrar link); phase tells them apart.
+            type: ipoLevel ? 'ALLOTMENT_OUT' : 'ALLOTMENT_RESULT',
             title,
             message: body,
             symbol: n.symbol.toUpperCase(),
             metadata: {
               applicationId: n.applicationId,
               outcome: n.outcome,
+              phase: n.outcome === 'ALLOTMENT_LINK_LIVE' ? 'link_live' : n.outcome === 'ALLOTMENT_OUT' ? 'due' : 'result',
               url,
               registrarName: n.registrarName ?? null,
               registrarUrl: safeHttpsUrl(n.registrarUrl) ?? null,
