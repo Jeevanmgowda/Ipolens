@@ -57,7 +57,10 @@ const FOCUSABLE_SELECTOR =
 
 function getFocusableElements(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) => !el.hasAttribute('disabled') && el.tabIndex !== -1
+    (el) =>
+      !el.hasAttribute('disabled') &&
+      el.tabIndex !== -1 &&
+      !el.closest('[hidden], [inert], [aria-hidden="true"]')
   );
 }
 
@@ -277,6 +280,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
   }, [nonceState.status, gsiRetryTick]);
 
   const needsFreshNonce = nonceConsumed || Boolean(error);
+  const isHostHidden = isLoading || (!isGsiLoaded && Boolean(gsiError)) || needsFreshNonce;
 
   // Initialize GIS and render the official Google button
   useEffect(() => {
@@ -285,6 +289,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
       !nonceState.clientId ||
       !nonceState.nonce ||
       !isGsiLoaded ||
+      isLoading ||
       needsFreshNonce ||
       !window.google?.accounts?.id
     ) {
@@ -351,7 +356,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
     return () => {
       window.google?.accounts?.id?.cancel?.();
     };
-  }, [nonceState.status, nonceState.clientId, nonceState.nonce, isGsiLoaded, needsFreshNonce, mode]);
+  }, [nonceState.status, nonceState.clientId, nonceState.nonce, isGsiLoaded, isLoading, needsFreshNonce, mode]);
 
   const handleRetry = () => {
     setGsiError(null);
@@ -519,12 +524,13 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
               )}
 
               <div className="rounded-xl bg-[#050811] border border-white/[0.08] p-4 flex flex-col items-center justify-center min-h-[76px]">
-                {isLoading ? (
-                  <div className="flex items-center gap-2.5 text-xs text-cyan-300 py-1.5">
+                {isLoading && (
+                  <div className="flex items-center gap-2.5 text-xs text-cyan-300 py-1.5" role="status" aria-live="polite">
                     <div className="w-4 h-4 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
                     <span>Verifying Google token &amp; saving session...</span>
                   </div>
-                ) : !isGsiLoaded && gsiError ? (
+                )}
+                {!isLoading && !isGsiLoaded && gsiError ? (
                   <button
                     type="button"
                     onClick={handleRetryGsi}
@@ -533,7 +539,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Retry Google Sign-In</span>
                   </button>
-                ) : needsFreshNonce ? (
+                ) : !isLoading && needsFreshNonce ? (
                   <button
                     type="button"
                     onClick={handleRetry}
@@ -542,12 +548,18 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Restart Google Sign-In</span>
                   </button>
-                ) : (
-                  <div
-                    ref={googleBtnContainerRef}
-                    className="w-full max-w-[340px] min-h-[44px] flex items-center justify-center"
-                  />
-                )}
+                ) : null}
+                <div
+                  ref={googleBtnContainerRef}
+                  hidden={isHostHidden || undefined}
+                  aria-hidden={isHostHidden || undefined}
+                  inert={isHostHidden || undefined}
+                  className={
+                    isHostHidden
+                      ? 'hidden'
+                      : 'w-full max-w-[340px] min-h-[44px] flex items-center justify-center'
+                  }
+                />
                 {!isGsiLoaded && !gsiError && !needsFreshNonce && !isLoading && (
                   <span className="text-[11px] text-slate-400 mt-2">Loading Google Sign-In button...</span>
                 )}
