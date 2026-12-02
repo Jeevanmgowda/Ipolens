@@ -92,6 +92,7 @@ export async function createSession(
       });
     } catch (err) {
       reportDatabaseFailure('saving session to DB', err);
+      throw err;
     }
   }
 

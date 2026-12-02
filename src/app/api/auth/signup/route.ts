@@ -41,7 +41,20 @@ export async function POST(request: Request) {
       );
     }
 
-    const { token, expiresAt } = await createSession(result.user.id, false); // 1-day default; 30 days only via sign-in "remember me" (audit L4)
+    let session: { token: string; expiresAt: Date };
+    try {
+      session = await createSession(result.user.id, false); // 1-day default; 30 days only via sign-in "remember me" (audit L4)
+    } catch (sessionErr: unknown) {
+      console.error('[API] /api/auth/signup post-commit session error:', sessionErr);
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Account created, but your session could not be started. Please sign in to continue.',
+        },
+        { status: 503 }
+      );
+    }
+    const { token, expiresAt } = session;
 
     const response = NextResponse.json({
       success: true,

@@ -754,4 +754,56 @@ describe('Auth DB persistence and Google OIDC verification', () => {
       setDatabaseForTesting(dbHandle);
     }
   });
+
+  it('propagates DB session insert failures without caching or issuing a cookie, and signup tells user to sign in', async () => {
+    const { createSession } = await import('@/lib/security/session');
+    const origInsert = dbHandle.insert.bind(dbHandle);
+    const failSessionInsertDb = Object.assign(Object.create(Object.getPrototypeOf(dbHandle)), dbHandle, {
+      insert(table: unknown) {
+        const builder = origInsert(table as typeof schema.sessionsTable);
+        if (table === schema.sessionsTable) {
+          return {
+            values: async () => {
+              throw new Error('simulated user_sessions insert failure');
+            },
+          };
+        }
+        return builder;
+      },
+    });
+
+    setDatabaseForTesting(failSessionInsertDb);
+    try {
+      await expect(createSession('usr_fail_session', false)).rejects.toThrow(
+        'simulated user_sessions insert failure'
+      );
+
+      const signupRes = await signupPost(
+        new NextRequest('http://localhost:3000/api/auth/signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.80' },
+          body: JSON.stringify({
+            name: 'Post Commit User',
+            email: 'postcommit.user@example.com',
+            password: 'StrongPassword#2026',
+            termsAccepted: true,
+          }),
+        })
+      );
+      expect(signupRes.status).toBe(503);
+      expect(extractSessionCookie(signupRes)).toBe('');
+      const signupJson = await signupRes.json();
+      expect(signupJson.success).toBe(false);
+      expect(signupJson.error).toMatch(/sign in/i);
+
+      // Verify user row really committed to Postgres despite session insert failing
+      const committed = await dbHandle
+        .select()
+        .from(schema.usersTable)
+        .where(eq(schema.usersTable.email, 'postcommit.user@example.com'));
+      expect(committed).toHaveLength(1);
+    } finally {
+      setDatabaseForTesting(dbHandle);
+    }
+  });
 });
