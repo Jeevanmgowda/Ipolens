@@ -53,10 +53,10 @@ export const PortfolioDashboard: React.FC = () => {
     setLoadingDemo(true);
     try {
       const sampleCsv = `Instrument,ISIN,Qty.,Avg. cost,LTP,Cur. val,P&L,Net chg.
-BAJAJHFL,INE084A01016,214,70.00,131.25,28087.50,13107.50,87.50%
+BAJAJHFL,INE377Y01014,214,70.00,131.25,28087.50,13107.50,87.50%
 TATATECH,INE142M01025,30,500.00,985.40,29562.00,14562.00,97.08%
 SWIGGY,INE00H001014,38,390.00,428.50,16283.00,1463.00,9.87%
-HYUNDAI,INE00F201023,7,1960.00,1845.00,12915.00,-805.00,-5.87%
+HYUNDAI,,7,1960.00,1845.00,12915.00,-805.00,-5.87%
 INFY,INE009A01021,25,1450.00,1885.20,47130.00,10880.00,30.01%
 TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
 
@@ -75,7 +75,7 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
 
   const handleDeleteHolding = async (id: string) => {
     try {
-      const res = await fetch(`/api/portfolio/holdings?id=${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/portfolio/holdings?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
       const json = await res.json();
       if (json.success) {
         fetchPortfolio();
@@ -200,16 +200,22 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
           </div>
 
           <div className="p-4 rounded-2xl glass-card">
-            <span className="text-xs text-slate-400 block">Est. Day's Drift</span>
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className="text-xl font-bold font-mono text-emerald-400">
-                +₹{summary.dayPnl.toLocaleString('en-IN')}
-              </span>
-              <span className="text-xs font-bold font-mono text-emerald-500">
-                (+{summary.dayPnlPercent}%)
-              </span>
+            <span className="text-xs text-slate-400 block">Day's Change</span>
+            {summary.dayPnl !== null && summary.dayPnlPercent !== null ? (
+              <div className="flex items-center gap-1.5 mt-1">
+                <span className={`text-xl font-bold font-mono ${summary.dayPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {summary.dayPnl >= 0 ? '+' : '-'}₹{Math.abs(summary.dayPnl).toLocaleString('en-IN')}
+                </span>
+                <span className={`text-xs font-bold font-mono ${summary.dayPnl >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+                  ({summary.dayPnlPercent >= 0 ? '+' : ''}{summary.dayPnlPercent}%)
+                </span>
+              </div>
+            ) : (
+              <span className="text-xl font-bold font-mono text-slate-500 mt-1 block">—</span>
+            )}
+            <div className="text-[11px] text-slate-500 font-mono mt-1">
+              {summary.dayPnl !== null ? 'Since previous close' : 'Prices as of your last import'}
             </div>
-            <div className="text-[11px] text-slate-500 font-mono mt-1">Active market movement</div>
           </div>
         </div>
       )}

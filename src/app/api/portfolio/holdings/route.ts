@@ -35,8 +35,9 @@ export async function GET(request: Request) {
       totalUnrealizedPnlPercent: Math.round(totalUnrealizedPnlPercent * 100) / 100,
       totalHoldingsCount: holdings.length,
       ipoAllotmentCount,
-      dayPnl: Math.round(totalCurrentValue * 0.012 * 100) / 100,
-      dayPnlPercent: 1.2,
+      // Not computed: an imported statement has no previous close. (Was a hard-coded +1.2%.)
+      dayPnl: null,
+      dayPnlPercent: null,
     };
 
     return NextResponse.json({

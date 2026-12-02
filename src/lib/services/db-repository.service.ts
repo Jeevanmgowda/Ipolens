@@ -1,6 +1,6 @@
 import crypto from 'crypto';
-import { db, isPostgresConfigured, isDatabaseActive, reportDatabaseFailure, schema } from '@/db';
-import { eq, desc, and } from 'drizzle-orm';
+import { db, isPostgresConfigured, isDatabaseActive, reportDatabaseFailure, schema, getDb, isDatabaseConfigured, type Database } from '@/db';
+import { eq, desc, and, or, ne, inArray, isNull, count, sql } from 'drizzle-orm';
 import { FamilyPanProfile, IpoApplication } from '@/types/pan';
 import { HoldingItem } from '@/types/portfolio';
 import { getUserPansStore } from '@/app/api/pans/route';
@@ -24,6 +24,58 @@ function handleDbError(operation: string, err: any): void {
   reportDatabaseFailure(operation, err);
 }
 
+/**
+ * Database handle for the PAN and holdings methods: the live pool when it is reachable,
+ * the PGlite override in tests, otherwise null (in-memory fallback for local dev).
+ */
+function repoDb(): Database | null {
+  if (!isDatabaseConfigured()) return null;
+  try {
+    return getDb();
+  } catch {
+    return null;
+  }
+}
+
+/** A database or an open transaction. */
+type Executor = Pick<Database, 'select' | 'insert' | 'update' | 'delete' | 'execute'>;
+
+/** importedFromBroker value written by PnlService for allotted IPO shares. */
+const IPO_SYNC_SOURCE = 'IPO allotment';
+/** Rows per INSERT; 11 columns each stays far below Postgres' 65,535 bind-parameter limit. */
+const INSERT_BATCH_SIZE = 500;
+
+/** Primary keys are global, so the per-security id is scoped by user (and kept within varchar(64)). */
+function holdingStorageId(userId: string, securityKey: string): string {
+  return `hold_${crypto.createHash('sha256').update(`${userId}\u0000${securityKey}`).digest('hex').slice(0, 40)}`;
+}
+
+function rowToHolding(r: typeof schema.portfolioHoldingsTable.$inferSelect): HoldingItem {
+  const qty = Number(r.quantity);
+  const avgPrice = Number(r.averageBuyPrice);
+  const curPrice = Number(r.currentPrice);
+  const investedVal = Math.round(qty * avgPrice * 100) / 100;
+  const currentVal = Math.round(qty * curPrice * 100) / 100;
+  const pnl = Math.round((currentVal - investedVal) * 100) / 100;
+  const pnlPct = investedVal > 0 ? Math.round(((currentVal - investedVal) / investedVal) * 10000) / 100 : 0;
+  return {
+    id: r.id,
+    symbol: r.symbol,
+    isin: r.isin,
+    companyName: r.companyName,
+    quantity: qty,
+    averageBuyPrice: avgPrice,
+    currentPrice: curPrice,
+    investedValue: investedVal,
+    currentValue: currentVal,
+    unrealizedPnl: pnl,
+    unrealizedPnlPercent: pnlPct,
+    isIpoAllotment: Boolean(r.isIpoAllotment),
+    importedFromBroker: r.importedFromBroker || undefined,
+    lastUpdated: r.updatedAt ? r.updatedAt.toISOString() : new Date().toISOString(),
+  };
+}
+
 export class DbRepositoryService {
   /**
    * Status check for PostgreSQL persistence
@@ -37,9 +89,10 @@ export class DbRepositoryService {
   // ==========================================
 
   static async getPans(userId: string): Promise<FamilyPanProfile[]> {
-    if (this.isDatabaseActive() && db) {
+    const database = repoDb();
+    if (database) {
       try {
-        const rows = await db
+        const rows = await database
           .select()
           .from(schema.familyPansTable)
           .where(eq(schema.familyPansTable.userId, userId))
@@ -68,42 +121,79 @@ export class DbRepositoryService {
 
   /**
    * True when `rawPan` is one of this user's saved family PANs, compared by keyed
-   * hash (family_pans.pan_hash). Rows saved before the hash column existed are
-   * checked by decrypting pan_encrypted and get their hash backfilled on a match.
+   * hash (family_pans.pan_hash, indexed with user_id). Rows saved before the hash
+   * column existed are checked by decrypting pan_encrypted and get their hash
+   * backfilled on a match; only those legacy rows are ever loaded.
    */
-  static async userOwnsFamilyPan(userId: string, rawPan: string): Promise<boolean> {
+  static async userOwnsFamilyPan(userId: string, rawPan: string, executor?: Executor): Promise<boolean> {
     const clean = rawPan.trim().toUpperCase();
     const wanted = hashPanForLookup(clean);
-    if (this.isDatabaseActive() && db) {
+    const database = executor ?? repoDb();
+    if (database) {
       try {
-        const rows = await db
-          .select({
-            id: schema.familyPansTable.id,
-            panHash: schema.familyPansTable.panHash,
-            panEncrypted: schema.familyPansTable.panEncrypted,
-          })
-          .from(schema.familyPansTable)
-          .where(eq(schema.familyPansTable.userId, userId));
-        if (rows.some((r) => r.panHash === wanted)) return true;
-        const legacy = rows.find((r) => !r.panHash && r.panEncrypted && decryptPan(r.panEncrypted) === clean);
+        const T = schema.familyPansTable;
+        const hit = await database
+          .select({ id: T.id })
+          .from(T)
+          .where(and(eq(T.userId, userId), eq(T.panHash, wanted)))
+          .limit(1);
+        if (hit.length > 0) return true;
+
+        const legacyRows = await database
+          .select({ id: T.id, panEncrypted: T.panEncrypted })
+          .from(T)
+          .where(and(eq(T.userId, userId), isNull(T.panHash)));
+        const legacy = legacyRows.find((r) => r.panEncrypted && decryptPan(r.panEncrypted) === clean);
         if (legacy) {
-          await db
-            .update(schema.familyPansTable)
+          await database
+            .update(T)
             .set({ panHash: wanted })
-            .where(and(eq(schema.familyPansTable.id, legacy.id), eq(schema.familyPansTable.userId, userId)));
+            .where(and(eq(T.id, legacy.id), eq(T.userId, userId)));
           return true;
         }
+        return false;
       } catch (err) {
         handleDbError('checking family_pans ownership', err);
+        if (executor) throw err;
       }
     }
     return getUserPansStore().some((p) => p.userId === userId && p.panHash === wanted);
   }
 
+  /**
+   * Saves a PAN profile unless this user already has the same PAN. The check and the
+   * insert run in one transaction under a per-user advisory lock, so two concurrent
+   * requests for the same PAN cannot both pass the duplicate check.
+   * Returns null for a duplicate. Throws when the database write fails.
+   */
+  static async createPanIfAbsent(
+    profile: FamilyPanProfile,
+    userId: string,
+    rawPan: string
+  ): Promise<FamilyPanProfile | null> {
+    const database = repoDb();
+    if (database) {
+      try {
+        return await database.transaction(async (tx) => {
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`family_pans:${userId}`}))`);
+          if (await this.userOwnsFamilyPan(userId, rawPan, tx)) return null;
+          return this.savePan(profile, userId, rawPan, tx);
+        });
+      } catch (err) {
+        handleDbError('creating family_pan', err);
+        throw err;
+      }
+    }
+    // In-memory path: no await between the check and the push, so it is atomic.
+    if (await this.userOwnsFamilyPan(userId, rawPan)) return null;
+    return this.savePan(profile, userId, rawPan);
+  }
+
   static async savePan(
     profile: FamilyPanProfile,
     userId: string,
-    rawPan?: string
+    rawPan?: string,
+    executor?: Executor
   ): Promise<FamilyPanProfile> {
     const rawToEncrypt = rawPan || profile.pan;
     const encrypted = rawToEncrypt && rawToEncrypt.length === 10 ? encryptPan(rawToEncrypt) : null;
@@ -115,9 +205,10 @@ export class DbRepositoryService {
     };
     const panHash = rawToEncrypt && isRawPan(rawToEncrypt) ? hashPanForLookup(rawToEncrypt) : undefined;
 
-    if (this.isDatabaseActive() && db) {
+    const database = executor ?? repoDb();
+    if (database) {
       try {
-        await db.insert(schema.familyPansTable).values({
+        await database.insert(schema.familyPansTable).values({
           id: secureProfile.id,
           userId,
           name: secureProfile.name,
@@ -131,11 +222,13 @@ export class DbRepositoryService {
           createdAt: new Date(secureProfile.createdAt || Date.now()),
         });
       } catch (err) {
+        // Surface the failure: reporting success here made the PAN vanish on the next read.
         handleDbError('inserting family_pan', err);
+        throw err;
       }
+      return secureProfile;
     }
 
-    // Always keep memory store synchronized
     const memoryStore = getUserPansStore();
     const ownedProfile = { ...secureProfile, userId, panHash };
     const existingIdx = memoryStore.findIndex((p) => p.id === secureProfile.id);
@@ -148,23 +241,24 @@ export class DbRepositoryService {
     return secureProfile;
   }
 
-  static async deletePan(id: string, userId?: string): Promise<boolean> {
-    if (this.isDatabaseActive() && db) {
+  /** Deletes one of the user's PAN profiles; false when no such profile exists. */
+  static async deletePan(id: string, userId: string): Promise<boolean> {
+    const database = repoDb();
+    if (database) {
       try {
-        if (userId) {
-          await db
-            .delete(schema.familyPansTable)
-            .where(and(eq(schema.familyPansTable.id, id), eq(schema.familyPansTable.userId, userId)));
-        } else {
-          await db.delete(schema.familyPansTable).where(eq(schema.familyPansTable.id, id));
-        }
+        const removed = await database
+          .delete(schema.familyPansTable)
+          .where(and(eq(schema.familyPansTable.id, id), eq(schema.familyPansTable.userId, userId)))
+          .returning({ id: schema.familyPansTable.id });
+        return removed.length > 0;
       } catch (err) {
         handleDbError('deleting family_pan', err);
+        throw err;
       }
     }
 
     const memoryStore = getUserPansStore();
-    const idx = memoryStore.findIndex((p) => p.id === id && (!userId || p.userId === userId));
+    const idx = memoryStore.findIndex((p) => p.id === id && p.userId === userId);
     if (idx !== -1) {
       memoryStore.splice(idx, 1);
       return true;
@@ -293,108 +387,125 @@ export class DbRepositoryService {
   // ==========================================
 
   static async getHoldings(userId: string): Promise<HoldingItem[]> {
-    if (this.isDatabaseActive() && db) {
+    const database = repoDb();
+    if (database) {
       try {
-        const rows = await db
+        const rows = await database
           .select()
           .from(schema.portfolioHoldingsTable)
           .where(eq(schema.portfolioHoldingsTable.userId, userId))
           .orderBy(desc(schema.portfolioHoldingsTable.updatedAt));
-
-        if (rows.length > 0) {
-          return rows.map((r) => {
-            const qty = r.quantity;
-            const avgPrice = Number(r.averageBuyPrice);
-            const curPrice = Number(r.currentPrice);
-            const investedVal = Math.round(qty * avgPrice * 100) / 100;
-            const currentVal = Math.round(qty * curPrice * 100) / 100;
-            const pnl = Math.round((currentVal - investedVal) * 100) / 100;
-            const pnlPct = investedVal > 0 ? Math.round(((currentVal - investedVal) / investedVal) * 10000) / 100 : 0;
-
-            return {
-              id: r.id,
-              symbol: r.symbol,
-              isin: r.isin,
-              companyName: r.companyName,
-              quantity: qty,
-              averageBuyPrice: avgPrice,
-              currentPrice: curPrice,
-              investedValue: investedVal,
-              currentValue: currentVal,
-              unrealizedPnl: pnl,
-              unrealizedPnlPercent: pnlPct,
-              isIpoAllotment: Boolean(r.isIpoAllotment),
-              importedFromBroker: r.importedFromBroker || undefined,
-              lastUpdated: r.updatedAt ? r.updatedAt.toISOString() : new Date().toISOString(),
-            };
-          });
-        }
+        return rows.map(rowToHolding);
       } catch (err) {
         handleDbError('querying portfolio_holdings', err);
+        throw err;
       }
     }
 
     return inMemoryHoldings.get(userId) || [];
   }
 
-  static async saveHoldings(holdings: HoldingItem[], userId: string): Promise<HoldingItem[]> {
-    if (this.isDatabaseActive() && db && holdings.length > 0) {
+  static async countHoldings(userId: string): Promise<number> {
+    const database = repoDb();
+    if (database) {
+      const [row] = await database
+        .select({ n: count() })
+        .from(schema.portfolioHoldingsTable)
+        .where(eq(schema.portfolioHoldingsTable.userId, userId));
+      return Number(row?.n ?? 0);
+    }
+    return (inMemoryHoldings.get(userId) || []).length;
+  }
+
+  /**
+   * Stores imported holdings, one row per security per user.
+   *
+   * - merge (default): each imported security replaces the user's existing row for the same
+   *   ISIN or symbol, including rows from older imports, so re-uploading a statement updates
+   *   holdings instead of duplicating them. Other securities are kept.
+   * - replace: the statement is a full snapshot, so every earlier imported row is removed.
+   *
+   * Rows created by the IPO allotment P&L sync are left alone in both modes. Runs in one
+   * transaction with batched inserts; throws if the database write fails.
+   */
+  static async saveHoldings(
+    holdings: HoldingItem[],
+    userId: string,
+    options: { replace?: boolean } = {}
+  ): Promise<void> {
+    const securityKey = (h: Pick<HoldingItem, 'isin' | 'symbol'>) => h.isin || `SYM:${h.symbol.toUpperCase()}`;
+    const database = repoDb();
+    if (database) {
+      const T = schema.portfolioHoldingsTable;
+      const now = new Date();
+      const rows = holdings.map((h) => ({
+        id: holdingStorageId(userId, securityKey(h)),
+        userId,
+        symbol: h.symbol.toUpperCase().slice(0, 32),
+        isin: h.isin,
+        companyName: h.companyName.slice(0, 256),
+        quantity: h.quantity.toFixed(4),
+        averageBuyPrice: h.averageBuyPrice.toFixed(2),
+        currentPrice: h.currentPrice.toFixed(2),
+        isIpoAllotment: h.isIpoAllotment,
+        importedFromBroker: (h.importedFromBroker || 'generic').slice(0, 64),
+        updatedAt: now,
+      }));
+      const notIpoSync = or(isNull(T.importedFromBroker), ne(T.importedFromBroker, IPO_SYNC_SOURCE));
+
       try {
-        for (const h of holdings) {
-          await db
-            .insert(schema.portfolioHoldingsTable)
-            .values({
-              id: h.id,
-              userId,
-              symbol: h.symbol.toUpperCase(),
-              isin: h.isin,
-              companyName: h.companyName,
-              quantity: h.quantity,
-              averageBuyPrice: h.averageBuyPrice.toFixed(2),
-              currentPrice: h.currentPrice.toFixed(2),
-              isIpoAllotment: h.isIpoAllotment,
-              importedFromBroker: h.importedFromBroker || 'generic',
-              updatedAt: new Date(),
-            })
-            .onConflictDoUpdate({
-              target: schema.portfolioHoldingsTable.id,
-              set: {
-                quantity: h.quantity,
-                averageBuyPrice: h.averageBuyPrice.toFixed(2),
-                currentPrice: h.currentPrice.toFixed(2),
-                updatedAt: new Date(),
-              },
-            });
-        }
+        await database.transaction(async (tx) => {
+          if (options.replace) {
+            await tx.delete(T).where(and(eq(T.userId, userId), notIpoSync));
+          } else if (rows.length > 0) {
+            const isins = [...new Set(rows.map((r) => r.isin).filter(Boolean))];
+            const symbols = [...new Set(rows.map((r) => r.symbol))];
+            const sameSecurity = isins.length ? or(inArray(T.isin, isins), inArray(T.symbol, symbols)) : inArray(T.symbol, symbols);
+            await tx.delete(T).where(and(eq(T.userId, userId), notIpoSync, sameSecurity));
+          }
+          for (let i = 0; i < rows.length; i += INSERT_BATCH_SIZE) {
+            await tx
+              .insert(T)
+              .values(rows.slice(i, i + INSERT_BATCH_SIZE))
+              .onConflictDoUpdate({
+                target: T.id,
+                set: {
+                  quantity: sql`excluded.quantity`,
+                  averageBuyPrice: sql`excluded.average_buy_price`,
+                  currentPrice: sql`excluded.current_price`,
+                  isIpoAllotment: sql`excluded.is_ipo_allotment`,
+                  importedFromBroker: sql`excluded.imported_from_broker`,
+                  updatedAt: sql`excluded.updated_at`,
+                },
+              });
+          }
+        });
       } catch (err) {
         handleDbError('saving holdings to DB', err);
+        throw err;
       }
+      return;
     }
 
-    // Keep memory store synchronized
-    const existing = inMemoryHoldings.get(userId) || [];
-    const map = new Map<string, HoldingItem>(existing.map((e) => [e.symbol, e]));
-    for (const h of holdings) {
-      map.set(h.symbol, h);
-    }
-    const updated = Array.from(map.values());
-    inMemoryHoldings.set(userId, updated);
-    return updated;
+    const existing = options.replace ? [] : inMemoryHoldings.get(userId) || [];
+    const incoming = new Set(holdings.flatMap((h) => [securityKey(h), `SYM:${h.symbol.toUpperCase()}`]));
+    const kept = existing.filter((e) => !incoming.has(securityKey(e)) && !incoming.has(`SYM:${e.symbol.toUpperCase()}`));
+    const stored = holdings.map((h) => ({ ...h, id: holdingStorageId(userId, securityKey(h)) }));
+    inMemoryHoldings.set(userId, [...stored, ...kept]);
   }
 
   static async deleteHolding(id: string, userId: string): Promise<boolean> {
-    if (this.isDatabaseActive() && db) {
+    const database = repoDb();
+    if (database) {
       try {
-        await db
+        const removed = await database
           .delete(schema.portfolioHoldingsTable)
-          .where(
-            and(
-              eq(schema.portfolioHoldingsTable.id, id),
-              eq(schema.portfolioHoldingsTable.userId, userId)
-            )
-          );
+          .where(and(eq(schema.portfolioHoldingsTable.id, id), eq(schema.portfolioHoldingsTable.userId, userId)))
+          .returning({ id: schema.portfolioHoldingsTable.id });
+        return removed.length > 0;
       } catch (err) {
         handleDbError('deleting holding from DB', err);
+        throw err;
       }
     }
 
@@ -409,13 +520,15 @@ export class DbRepositoryService {
   }
 
   static async clearHoldings(userId: string): Promise<boolean> {
-    if (this.isDatabaseActive() && db) {
+    const database = repoDb();
+    if (database) {
       try {
-        await db
+        await database
           .delete(schema.portfolioHoldingsTable)
           .where(eq(schema.portfolioHoldingsTable.userId, userId));
       } catch (err) {
         handleDbError('clearing holdings from DB', err);
+        throw err;
       }
     }
 
