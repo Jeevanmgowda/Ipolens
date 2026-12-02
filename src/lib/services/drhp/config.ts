@@ -11,16 +11,6 @@ export interface DrhpConfig {
   DRHP_AUTO_DAILY_LIMIT: number;
   /** Analyses users may start from the DRHP Analyst per IST day (all IPOs together). */
   DRHP_ONDEMAND_DAILY_LIMIT: number;
-  /** Which LLM provider answers: 'auto' = OpenAI when a key is set (Gemini as fallback). */
-  DRHP_LLM_PROVIDER: 'auto' | 'openai' | 'gemini';
-  OPENAI_API_KEY: string | undefined;
-  OPENAI_BASE_URL: string;
-  /** Strong model for the 4-checkpoint extraction. */
-  OPENAI_ANALYSIS_MODEL: string;
-  /** Efficient model for the summary, Q&A and the trading review. */
-  OPENAI_FAST_MODEL: string;
-  /** Reasoning effort for the analysis tier ('low' | 'medium' | 'high'); the fast tier uses 'low'. */
-  OPENAI_REASONING_EFFORT: string;
 }
 
 export function env(): DrhpConfig {
@@ -35,12 +25,6 @@ export function env(): DrhpConfig {
       const n = Number(process.env.DRHP_ONDEMAND_DAILY_LIMIT);
       return Number.isInteger(n) && n >= 0 ? Math.min(n, 500) : 20;
     })(),
-    DRHP_LLM_PROVIDER: (['openai', 'gemini'] as const).find((p) => p === process.env.DRHP_LLM_PROVIDER) ?? 'auto',
-    OPENAI_API_KEY: process.env.OPENAI_API_KEY?.trim() || undefined,
-    OPENAI_BASE_URL: (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, ''),
-    OPENAI_ANALYSIS_MODEL: process.env.OPENAI_ANALYSIS_MODEL || 'gpt-6.2-astra',
-    OPENAI_FAST_MODEL: process.env.OPENAI_FAST_MODEL || 'gpt-6-luna',
-    OPENAI_REASONING_EFFORT: process.env.OPENAI_REASONING_EFFORT || 'medium',
   };
 }
 
