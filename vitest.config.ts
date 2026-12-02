@@ -25,6 +25,8 @@ if (process.env.ALLOW_LIVE_DB_TESTS !== 'true') {
   for (const key of ['DATABASE_URL', 'POSTGRES_URL', 'UPSTASH_REDIS_URL', 'REDIS_URL']) {
     delete process.env[key];
   }
+  // Nor call paid/metered AI providers: tests mock Gemini, and Groq stays off unless a test sets it.
+  delete process.env.GROQ_API_KEY;
 }
 
 export default defineConfig({
