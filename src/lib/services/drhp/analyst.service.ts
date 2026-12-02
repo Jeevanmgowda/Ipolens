@@ -106,7 +106,7 @@ export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisR
       'Extract restated financial figures for the last three full financial years (and the latest stub period if given): revenue from operations, EBITDA, profit after tax, net cash from operating activities, total borrowings, net worth, RoNW and basic EPS.',
       [
         'restated summary statement of profit and loss revenue from operations profit after tax',
-        'net cash generated from operating activities cash flow',
+        'restated statement of cash flows net cash generated from operating activities',
         'total borrowings net worth return on net worth',
         'key performance indicators EBITDA margin',
       ],

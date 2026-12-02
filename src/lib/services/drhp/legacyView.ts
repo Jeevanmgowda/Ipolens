@@ -7,6 +7,7 @@ import type {
 } from '@/types/ai';
 import type { DrhpAnalysisResult } from './analyst.service';
 import type { IpoDrhpStatus } from './pipeline';
+import { chronologicalFullYears } from './scoring';
 
 /**
  * Maps the real DRHP analyst output (page-cited extraction + deterministic 4-factor score) to the
@@ -28,7 +29,7 @@ const VERDICT: Record<string, UiAnalysis['verdict']> = {
 
 export function toUiAnalysis(status: IpoDrhpStatus, companyName?: string): UiAnalysis {
   const r = status.result as DrhpAnalysisResult;
-  const full = r.financials.periods.filter((p) => p.isFullYear);
+  const full = chronologicalFullYears(r.financials.periods);
   const first = full[0];
   const last = full[full.length - 1];
   const years = Math.max(1, full.length - 1);

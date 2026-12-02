@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { tagSections, chunkPages, detectSectionStart } from '@/lib/services/drhp/document-parsing';
-import { scoreOffer, scoreFinancials, scoreValuation, scoreOverview, buildScorecard, median } from '@/lib/services/drhp/scoring';
+import { scoreOffer, scoreFinancials, scoreValuation, scoreOverview, buildScorecard, median, chronologicalFullYears } from '@/lib/services/drhp/scoring';
 import type { Financials, OfferStructure, Overview, Valuation } from '@/lib/services/drhp/schemas';
 import { createTestDatabase } from './helpers/testDb';
 import { seedIpo, seedUser } from './helpers/seed';
@@ -86,6 +86,28 @@ describe('Deterministic 4-factor scoring', () => {
     const s = scoreFinancials(f);
     expect(s.score).toBeLessThan(1.5);
     expect(s.reasons.join(' ')).toMatch(/not yet profitable/);
+  });
+
+  it('orders years oldest-first even when the model lists them newest-first', () => {
+    const p = (label: string, revenueCr: number, patCr: number, isFullYear = true) => ({ label, isFullYear, revenueCr, ebitdaCr: null, patCr, cfoCr: null, totalDebtCr: null, netWorthCr: null, ronwPct: null, epsBasic: null });
+    const f: Financials = { unit: 'INR crore', notes: '', citations: [], periods: [
+      p('FY2026', 223, 7.9), p('FY2025', 193, 5.1), p('FY2024', 210, 3.8), p('30 Jun 2026 (Stub)', 79, 3.5, false),
+    ] };
+    expect(chronologicalFullYears(f.periods).map((x) => x.label)).toEqual(['FY2024', 'FY2025', 'FY2026']);
+    const s = scoreFinancials(f);
+    expect(s.metrics.latestPatCr).toBe(7.9);
+    expect(s.reasons.join(' ')).toMatch(/Profitable in FY2026/);
+    expect(s.reasons.join(' ')).toMatch(/PAT improved/);
+    expect(Number(s.metrics.revenueCagrPct)).toBeGreaterThan(0);
+    // Missing cash flow is reported as not found, not as weak cash conversion.
+    expect(s.reasons.join(' ')).toMatch(/not found/);
+    expect(s.reasons.join(' ')).not.toMatch(/Cash conversion is weak/);
+
+    const labels = (ls: string[]) => chronologicalFullYears(ls.map((l) => p(l, 1, 1))).map((x) => x.label);
+    expect(labels(['FY 2025-26', 'FY 2023-24', 'FY 2024-25'])).toEqual(['FY 2023-24', 'FY 2024-25', 'FY 2025-26']);
+    expect(labels(['March 31, 2025', 'March 31, 2024'])).toEqual(['March 31, 2024', 'March 31, 2025']);
+    expect(labels(["FY'25", "FY'24"])).toEqual(["FY'24", "FY'25"]);
+    expect(labels(['Year A', 'FY2024'])).toEqual(['Year A', 'FY2024']); // unknown label: keep the given order
   });
 
   it('scores valuation against the peer median', () => {

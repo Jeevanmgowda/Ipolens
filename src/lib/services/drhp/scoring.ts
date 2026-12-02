@@ -57,8 +57,32 @@ export function scoreOffer(o: OfferStructure, fallback?: { freshIssueCr: number 
   };
 }
 
+/** Sort key for a period label such as "FY2025", "FY 2024-25", "Fiscal 2023", "March 31, 2025". */
+function periodSortKey(label: string): number | null {
+  const range = label.match(/(20\d{2})\s*[-/–]\s*(\d{2,4})\b/);
+  if (range) {
+    const end = range[2].length === 2 ? Number(range[1].slice(0, 2) + range[2]) : Number(range[2]);
+    if (end > Number(range[1]) && end - Number(range[1]) <= 1) return end;
+  }
+  const years = [...label.matchAll(/(?:19|20)\d{2}/g)].map((m) => Number(m[0]));
+  if (years.length) return Math.max(...years);
+  const short = label.match(/\bFY\s*'?(\d{2})\b/i);
+  return short ? 2000 + Number(short[1]) : null;
+}
+
+/**
+ * Full financial years, oldest first. The model may list periods newest-first (as prospectus
+ * tables do), so they are ordered by the year in the label; unknown labels keep their order.
+ */
+export function chronologicalFullYears<T extends { label: string; isFullYear: boolean }>(periods: T[]): T[] {
+  const full = periods.filter((p) => p.isFullYear);
+  const keyed = full.map((p, i) => ({ p, i, k: periodSortKey(p.label) }));
+  if (keyed.some((x) => x.k === null)) return full;
+  return keyed.sort((a, b) => a.k! - b.k! || a.i - b.i).map((x) => x.p);
+}
+
 export function scoreFinancials(f: Financials): FactorScore {
-  const years = f.periods.filter((p) => p.isFullYear).slice(-3);
+  const years = chronologicalFullYears(f.periods).slice(-3);
   const reasons: string[] = [];
   if (years.length < 2) {
     return { key: 'financials', label: 'Cash flow and P&L', score: 0.75, max: 2.5, reasons: ['Fewer than two full years of restated financials were found.'], metrics: {} };
@@ -93,7 +117,9 @@ export function scoreFinancials(f: Financials): FactorScore {
 
   const sumPat = years.reduce((s, y) => s + (y.patCr ?? 0), 0);
   const sumCfo = years.reduce((s, y) => s + (y.cfoCr ?? 0), 0);
-  if (sumPat > 0 && sumCfo >= 0.7 * sumPat) {
+  if (years.every((y) => y.cfoCr === null)) {
+    reasons.push('Operating cash flow was not found in the document excerpts, so cash conversion could not be checked.');
+  } else if (sumPat > 0 && sumCfo >= 0.7 * sumPat) {
     score += 0.25;
     reasons.push('Profits are backed by cash (cumulative CFO at least 70% of PAT).');
   } else if (sumPat > 0) reasons.push('Cash conversion is weak: operating cash flow lags reported profit.');
