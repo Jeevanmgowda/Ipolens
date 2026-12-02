@@ -7,6 +7,7 @@
  *   node scripts/ingest.mjs import-json   one-time import of data/ipos.json
  *   node scripts/ingest.mjs all           live, then backfill, then import-json (first load)
  *   node scripts/ingest.mjs drhp          analyse the next pending RHP/DRHP (DRHP analyst)
+ *   node scripts/ingest.mjs drhp-reanalyse SYM1,SYM2   re-run the analysis for these IPOs (e.g. after adding GROQ_API_KEY)
  *   node scripts/ingest.mjs watch         live sync every 15 min in market hours (IST), hourly otherwise
  *
  * IPOLENS_URL overrides the server address (default http://localhost:3000).
@@ -122,9 +123,19 @@ async function drhp() {
   );
 }
 
-const run = { live, backfill, 'import-json': importJson, drhp, watch, all: async () => { await live(); await backfill(); await importJson(); } }[mode];
+async function drhpReanalyse() {
+  const symbols = (process.argv[3] || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (!symbols.length) throw new Error('Usage: node scripts/ingest.mjs drhp-reanalyse SYM1,SYM2');
+  const { report } = await sync({ mode: 'drhp', reanalyse: symbols });
+  console.log(
+    `[${stamp()}] drhp-reanalyse: ${report.reanalysing.length ? `re-analysing ${report.reanalysing.join(', ')} in the background` : 'nothing started'}` +
+      (report.skipped.length ? `, skipped ${report.skipped.join(', ')} (daily limit ${report.dailyLimit})` : '')
+  );
+}
+
+const run = { live, backfill, 'import-json': importJson, drhp, 'drhp-reanalyse': drhpReanalyse, watch, all: async () => { await live(); await backfill(); await importJson(); } }[mode];
 if (!run) {
-  console.error('Usage: node scripts/ingest.mjs <live|backfill|import-json|drhp|all|watch>');
+  console.error('Usage: node scripts/ingest.mjs <live|backfill|import-json|drhp|drhp-reanalyse|all|watch>');
   process.exit(1);
 }
 run().catch((err) => {

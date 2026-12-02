@@ -276,7 +276,8 @@ The Python scripts in `scripts/scraper/` are kept for reference only; the app no
 
 Each IPO's real offer document (the RHP when filed, else the DRHP, from the links stored in
 `ipos.raw`) is downloaded from SEBI/BSE/NSE, split into page-numbered, section-aware chunks and
-stored in Supabase (`drhp_documents`, `drhp_pages`, `drhp_chunks`). Gemini extracts the facts for
+stored in Supabase (`drhp_documents`, `drhp_pages`, `drhp_chunks`). An LLM (Groq's GPT-OSS when
+`GROQ_API_KEY` is set, otherwise Gemini; Gemini is always the fallback) extracts the facts for
 the 4-factor checklist from retrieved excerpts with page citations; the rating out of 10 is
 computed by fixed rules (`src/lib/services/drhp/scoring.ts`):
 
@@ -296,6 +297,14 @@ computed by fixed rules (`src/lib/services/drhp/scoring.ts`):
 | `GEMINI_FALLBACK_MODELS` | `gemini-3.5-flash,gemini-flash-lite-latest` | tried when a model is overloaded or out of quota |
 | `GEMINI_EMBED_MODEL` | `gemini-embedding-001` | 768-dim embeddings |
 | `DRHP_AUTO_DAILY_LIMIT` | `5` | new analyses per IST day |
+| `GROQ_API_KEY` | — | optional, free at console.groq.com; enables Groq as the primary model |
+| `DRHP_LLM_PROVIDER` | `auto` | `auto` (Groq if keyed, then Gemini), `groq` or `gemini` |
+| `GROQ_ANALYSIS_MODEL` / `GROQ_FAST_MODEL` | `openai/gpt-oss-120b` / `openai/gpt-oss-20b` | checklist extraction / summary, Q&A, trading review |
+| `GROQ_REASONING_EFFORT` | `medium` | reasoning depth for the analysis model |
+| `GROQ_MAX_INPUT_TOKENS` | `5000` | per-request input budget (free tier ≈ 8K tokens/min, so calls are paced) |
+
+Re-run existing analyses with the new model: `node scripts/ingest.mjs drhp-reanalyse AJPACK,AIRPRO`
+(counts toward `DRHP_ONDEMAND_DAILY_LIMIT`).
 
 ### 12. Troubleshooting
 
