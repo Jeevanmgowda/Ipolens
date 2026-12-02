@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   sanitizeString,
   sanitizeObject,
@@ -87,6 +87,48 @@ describe('Security Hardening Suite', () => {
       expect(blocked.allowed).toBe(false);
       expect(blocked.remaining).toBe(0);
       expect(blocked.resetSeconds).toBeGreaterThan(0);
+    });
+
+    it('retains timestamps across periodic garbage collection for longer login (15m) and AI (1h) windows', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+      vi.resetModules();
+      try {
+        const { checkRateLimit: isolatedCheck } = await import('@/lib/security/rateLimiter');
+
+        for (let i = 0; i < 10; i++) {
+          expect(isolatedCheck('gc-login-key', 'login').allowed).toBe(true);
+        }
+        expect(isolatedCheck('gc-login-key', 'login').allowed).toBe(false);
+
+        for (let i = 0; i < 30; i++) {
+          expect(isolatedCheck('gc-ai-key', 'ai').allowed).toBe(true);
+        }
+        expect(isolatedCheck('gc-ai-key', 'ai').allowed).toBe(false);
+
+        // Advance 11 minutes (past the old 10-minute GC retention) and trigger GC
+        vi.advanceTimersByTime(11 * 60 * 1000);
+        isolatedCheck('gc-trigger-key', 'api');
+
+        expect(isolatedCheck('gc-login-key', 'login').allowed).toBe(false);
+        expect(isolatedCheck('gc-ai-key', 'ai').allowed).toBe(false);
+
+        // Advance past 15 minutes total: login expires, 1h AI remains blocked
+        vi.advanceTimersByTime(5 * 60 * 1000);
+        isolatedCheck('gc-trigger-key', 'api');
+
+        expect(isolatedCheck('gc-login-key', 'login').allowed).toBe(true);
+        expect(isolatedCheck('gc-ai-key', 'ai').allowed).toBe(false);
+
+        // Advance past 60 minutes total: 1h AI window expires cleanly
+        vi.advanceTimersByTime(45 * 60 * 1000);
+        isolatedCheck('gc-trigger-key', 'api');
+
+        expect(isolatedCheck('gc-ai-key', 'ai').allowed).toBe(true);
+      } finally {
+        vi.useRealTimers();
+        vi.resetModules();
+      }
     });
   });
 

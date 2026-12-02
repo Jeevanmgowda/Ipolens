@@ -31,6 +31,8 @@ const TIER_CONFIG: Record<RateLimitTier, { limit: number; windowMs: number }> = 
   login: { limit: 10, windowMs: 15 * 60 * 1000 }, // 10 sign-in attempts per account per 15 min (keyed by email hash, not IP)
 };
 
+const MAX_WINDOW_MS = Math.max(...Object.values(TIER_CONFIG).map((cfg) => cfg.windowMs));
+
 // In-memory sliding window cache: key -> record
 const memoryStore = new Map<string, RateLimitRecord>();
 
@@ -42,8 +44,8 @@ function runGarbageCollection() {
   lastCleanup = now;
 
   for (const [key, record] of memoryStore.entries()) {
-    // Keep only timestamps from within the last 10 minutes
-    const valid = record.timestamps.filter((ts) => now - ts < 10 * 60 * 1000);
+    // Retain timestamps for at least the longest configured rate-limit window (e.g. 1h AI, 15m login)
+    const valid = record.timestamps.filter((ts) => now - ts < MAX_WINDOW_MS);
     if (valid.length === 0) {
       memoryStore.delete(key);
     } else {
@@ -144,6 +146,10 @@ export function applyRateLimitHeaders(
  * in-memory sliding window above when Redis is absent, connecting or failing.
  */
 export async function checkRateLimitDistributed(key: string, tier: RateLimitTier = 'api'): Promise<RateLimitResult> {
+  // In local dev, skip remote Redis round-trips on every request unless explicitly opted in.
+  if (process.env.NODE_ENV === 'development' && process.env.REDIS_RATELIMIT_IN_DEV !== 'true') {
+    return checkRateLimit(key, tier);
+  }
   const client = getRedisClient();
   if (!client || typeof client.multi !== 'function') {
     return checkRateLimit(key, tier);
