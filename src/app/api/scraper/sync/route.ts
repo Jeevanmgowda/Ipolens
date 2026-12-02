@@ -13,7 +13,7 @@ import { importSnapshot, type SnapshotFile } from '@/lib/ingestion/json-import';
 import { recordSyncRun, readSyncHealth } from '@/lib/ingestion/sync-health';
 import { refreshListedQuotes } from '@/lib/ingestion/quotes';
 import { clearSupabaseIpoCache } from '@/services/supabaseIpoProvider';
-import { analysesStartedToday, pendingCandidates, runAutoAnalyses } from '@/lib/services/drhp/pipeline';
+import { analyseIpo, analysesStartedToday, pendingCandidates, runAutoAnalyses } from '@/lib/services/drhp/pipeline';
 import { env as drhpEnv } from '@/lib/services/drhp/config';
 
 /**
@@ -141,6 +141,32 @@ export async function POST(req: Request) {
       const max = intIn(body.max, 1, 5) ?? 1;
       const [queue, analysedToday] = await Promise.all([pendingCandidates(), analysesStartedToday()]);
       const dailyLimit = drhpEnv().DRHP_AUTO_DAILY_LIMIT;
+
+      // Re-analyse named IPOs (e.g. after switching to a stronger model): one after another in the
+      // background, within the on-demand daily allowance.
+      if (Array.isArray(body.reanalyse)) {
+        const symbols = [...new Set(body.reanalyse.filter((x): x is string => typeof x === 'string' && /^[A-Za-z0-9&._-]{1,32}$/.test(x)).map((x) => x.toUpperCase()))].slice(0, 10);
+        const allowance = Math.max(0, drhpEnv().DRHP_ONDEMAND_DAILY_LIMIT - analysedToday);
+        const started = symbols.slice(0, allowance);
+        afterResponse(async () => {
+          const results: Array<{ symbol: string; state: string; error?: string }> = [];
+          for (const sym of started) {
+            try {
+              const st = await analyseIpo(sym, { force: true });
+              results.push({ symbol: sym, state: st.state });
+            } catch (err) {
+              results.push({ symbol: sym, state: 'FAILED', error: (err as Error).message.slice(0, 200) });
+            }
+          }
+          await recordSyncRun({ mode: 'drhp-reanalyse', startedAt, ok: !results.some((r) => r.state === 'FAILED'), summary: { results } }).catch(() => {});
+          clearSupabaseIpoCache();
+        });
+        return NextResponse.json({
+          success: true,
+          mode,
+          report: { reanalysing: started, skipped: symbols.slice(started.length), analysedToday, dailyLimit: drhpEnv().DRHP_ONDEMAND_DAILY_LIMIT },
+        });
+      }
       const willRun = analysedToday < dailyLimit ? queue.slice(0, Math.min(max, dailyLimit - analysedToday)).map((r) => r.symbol) : [];
       afterResponse(async () => {
         const report = await runAutoAnalyses({ max }).catch((err) => ({ error: (err as Error).message }));
