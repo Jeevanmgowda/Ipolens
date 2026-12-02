@@ -255,11 +255,18 @@ export async function getAuthenticatedUser(request: Request): Promise<User | nul
         const { primaryPan } = r.primaryPanHash
           ? { primaryPan: r.primaryPan || undefined }
           : await secureLegacyPrimaryPan(r.id, r.primaryPan);
-        const panRows = await activeDb
-          .select({ total: count() })
-          .from(schema.familyPansTable)
-          .where(eq(schema.familyPansTable.userId, r.id));
-        const panCount = Number(panRows[0]?.total ?? 0);
+        let resolvedPanCount: number | undefined;
+        try {
+          const panRows = await activeDb
+            .select({ total: count() })
+            .from(schema.familyPansTable)
+            .where(eq(schema.familyPansTable.userId, r.id));
+          const panCount = Number(panRows[0]?.total ?? 0);
+          resolvedPanCount = panCount > 0 ? panCount : primaryPan ? 1 : 0;
+        } catch (err) {
+          reportDatabaseFailure('querying user PAN count from DB', err);
+          resolvedPanCount = undefined;
+        }
         return toPublicUser({
           id: r.id,
           name: r.name,
@@ -267,7 +274,7 @@ export async function getAuthenticatedUser(request: Request): Promise<User | nul
           role: r.role as User['role'],
           investorCategory: r.investorCategory as User['investorCategory'],
           primaryPan,
-          panCount: panCount > 0 ? panCount : primaryPan ? 1 : 0,
+          panCount: resolvedPanCount,
           avatarUrl: r.avatarUrl || undefined,
           createdAt: r.createdAt.toISOString(),
         });

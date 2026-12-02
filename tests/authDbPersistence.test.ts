@@ -11,7 +11,7 @@ import { GET as googleNonceGet } from '@/app/api/auth/google/nonce/route';
 import { POST as googlePost } from '@/app/api/auth/google/route';
 import { registeredUsersStore } from '@/services/authStore';
 import { decryptPan, hashPanForLookup } from '@/lib/security/panEncryption';
-import { schema } from '@/db';
+import { schema, setDatabaseForTesting } from '@/db';
 
 function toBase64Url(input: Buffer | string): string {
   const buf = typeof input === 'string' ? Buffer.from(input, 'utf8') : input;
@@ -274,6 +274,43 @@ describe('Auth DB persistence and Google OIDC verification', () => {
     const meJson = await meRes.json();
     expect(meJson.user.email).toBe(email);
     expect(meJson.user.panCount).toBe(1);
+
+    // If family_pans count query fails, /api/auth/me must still return the authenticated user with panCount unavailable
+    const origSelect = dbHandle.select.bind(dbHandle);
+    const panFailDb = Object.assign(Object.create(Object.getPrototypeOf(dbHandle)), dbHandle, {
+      select(...args: Parameters<typeof dbHandle.select>) {
+        const qb = origSelect(...args);
+        const origFrom = qb.from.bind(qb);
+        return {
+          ...qb,
+          from(table: unknown) {
+            if (table === schema.familyPansTable) {
+              return {
+                where: async () => {
+                  throw new Error('simulated family_pans query failure');
+                },
+              };
+            }
+            return origFrom(table as never);
+          },
+        };
+      },
+    });
+    setDatabaseForTesting(panFailDb);
+    try {
+      const mePanErrRes = await meGet(
+        new NextRequest('http://localhost:3000/api/auth/me', {
+          method: 'GET',
+          headers: { Cookie: sessionCookie },
+        })
+      );
+      expect(mePanErrRes.status).toBe(200);
+      const mePanErrJson = await mePanErrRes.json();
+      expect(mePanErrJson.user.email).toBe(email);
+      expect(mePanErrJson.user.panCount).toBeUndefined();
+    } finally {
+      setDatabaseForTesting(dbHandle);
+    }
 
     const signoutRes = await signoutPost(
       new NextRequest('http://localhost:3000/api/auth/signout', {
