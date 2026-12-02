@@ -123,24 +123,22 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
 
   const handleLoadSamplePans = async () => {
     setLoadingSample(true);
+    // Obvious placeholders: sample data must never look like a real person's PAN or UPI.
     const demoFamily = [
-      { name: 'Jeevan Gowda', relationship: 'Self' as PanRelationship, pan: 'ABCDE1234F', broker: 'Zerodha', bankUpi: 'jeevan@oksbi' },
-      { name: 'Rekha Gowda', relationship: 'Spouse' as PanRelationship, pan: 'BCDEF2345G', broker: 'Groww', bankUpi: 'rekha@okhdfcbank' },
-      { name: 'M. Gowda', relationship: 'Parent' as PanRelationship, pan: 'CDEFG3456H', broker: 'AngelOne', bankUpi: 'mgowda@okicici' },
-      { name: 'Sunita Gowda', relationship: 'Parent' as PanRelationship, pan: 'DEFGH4567I', broker: 'Upstox', bankUpi: 'sunita@paytm' },
+      { name: 'Sample Self', relationship: 'Self' as PanRelationship, pan: 'AAAPA1111A', broker: 'Zerodha', bankUpi: 'sample.self@upi' },
+      { name: 'Sample Spouse', relationship: 'Spouse' as PanRelationship, pan: 'BBBPB2222B', broker: 'Groww', bankUpi: 'sample.spouse@upi' },
+      { name: 'Sample Parent', relationship: 'Parent' as PanRelationship, pan: 'CCCPC3333C', broker: 'AngelOne', bankUpi: 'sample.parent@upi' },
     ];
 
-    for (const p of demoFamily) {
-      try {
-        await fetch('/api/pans', {
+    await Promise.allSettled(
+      demoFamily.map((p) =>
+        fetch('/api/pans', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(p),
-        });
-      } catch (e) {
-        console.error(e);
-      }
-    }
+        })
+      )
+    );
     await fetchProfiles();
     setLoadingSample(false);
   };

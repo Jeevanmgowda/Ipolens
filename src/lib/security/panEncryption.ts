@@ -20,6 +20,14 @@ function getEncryptionKey(): Buffer {
     }
     return crypto.createHash('sha256').update(DEV_ONLY_KEY).digest();
   }
+  if (!process.env.PAN_ENCRYPTION_KEY && process.env.NODE_ENV === 'production') {
+    // Not removed: PANs already stored may be encrypted under this key. But rotating the auth
+    // secret would make every stored PAN unreadable and break duplicate / ownership checks.
+    console.warn(
+      '[PAN Security] PAN_ENCRYPTION_KEY is not set; PANs are encrypted with NEXTAUTH_SECRET. ' +
+        'Set PAN_ENCRYPTION_KEY to the current NEXTAUTH_SECRET value before ever rotating it.'
+    );
+  }
   // Derive 32-byte key using sha256
   cachedKey = crypto.createHash('sha256').update(rawKey).digest();
   return cachedKey;
