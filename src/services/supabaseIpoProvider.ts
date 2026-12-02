@@ -39,6 +39,31 @@ export function clearSupabaseIpoCache(opts: { hard?: boolean } = {}): void {
   shared.__ipolensIpoCache = { at: Math.min(cached.at, Date.now() - CACHE_TTL_MS), items: cached.items };
 }
 
+/** Updates quote fields on already-cached listed IPOs in memory without forcing a full DB rebuild. */
+export function patchCachedQuotes(
+  quotes: Record<
+    string,
+    { ltp: number; previousClose: number; change: number; changePercent: number; volume: number; timestamp: string }
+  >
+): void {
+  const cached = shared.__ipolensIpoCache;
+  if (!cached) return;
+  for (let i = 0; i < cached.items.length; i++) {
+    const item = cached.items[i];
+    const q = quotes[item.symbol];
+    if (!q) continue;
+    cached.items[i] = {
+      ...item,
+      currentPrice: q.ltp,
+      previousClose: q.previousClose,
+      dayChange: q.change,
+      dayChangePercent: q.changePercent,
+      volume: q.volume,
+      quoteUpdatedAt: q.timestamp,
+    };
+  }
+}
+
 const dateOr = (d: string | null | undefined, fallback = 'TBD') => d || fallback;
 
 function istToday(now = new Date()): string {

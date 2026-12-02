@@ -9,7 +9,7 @@ import {
 } from '@/types/liveMarket';
 import {
   getCanonicalSymbol,
-  isSameIpo,
+  IpoDedupeIndex,
   isFalseOrDemoSymbol,
 } from '@/lib/utils/ipoDeduplication';
 import { predictGmpForIpo } from '@/services/mlListingGainModel';
@@ -205,12 +205,11 @@ export function getEffectiveIpoStatus(ipo: LiveMarketIpoItem): 'open' | 'upcomin
 
 export function deduplicateAndEnrichIpos(ipos: LiveMarketIpoItem[]): LiveMarketIpoItem[] {
   const result: LiveMarketIpoItem[] = [];
+  const index = new IpoDedupeIndex();
   for (const rawIpo of ipos) {
     if (isFalseOrDemoSymbol(rawIpo.symbol)) continue;
     const canonical = getCanonicalSymbol(rawIpo.symbol);
-    const isDupIdx = result.findIndex((existing) =>
-      isSameIpo(existing.symbol, existing.companyName, canonical, rawIpo.companyName)
-    );
+    const isDupIdx = index.findMatch(canonical, rawIpo.companyName);
 
     const rawPrices = String(rawIpo.priceBand || '').replace(/,/g, '').match(/\d+(?:\.\d+)?/g);
     const parsedMax = rawPrices && rawPrices.length > 0 ? parseFloat(rawPrices[rawPrices.length - 1]) : 100;
@@ -234,7 +233,9 @@ export function deduplicateAndEnrichIpos(ipos: LiveMarketIpoItem[]): LiveMarketI
     };
 
     if (isDupIdx === -1) {
+      const idx = result.length;
       result.push(sanitized);
+      index.add(idx, sanitized.symbol, sanitized.companyName);
     } else {
       const existing = result[isDupIdx];
       const isMergedListed = getEffectiveIpoStatus(existing) === 'listed' || getEffectiveIpoStatus(sanitized) === 'listed';
@@ -256,6 +257,7 @@ export function deduplicateAndEnrichIpos(ipos: LiveMarketIpoItem[]): LiveMarketI
         gmpPercent: (sanitized.gmpPercent && sanitized.gmpPercent > 0) ? sanitized.gmpPercent : existing.gmpPercent,
         isAiPredictedGmp: sanitized.isAiPredictedGmp ?? existing.isAiPredictedGmp,
       };
+      index.add(isDupIdx, result[isDupIdx].symbol, result[isDupIdx].companyName);
     }
   }
 

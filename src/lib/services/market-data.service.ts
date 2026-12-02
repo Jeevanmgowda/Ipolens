@@ -38,6 +38,7 @@ const INSTRUMENTS_CACHE_KEY = 'upstox:nse:instruments:v1';
 const INSTRUMENTS_TTL_SEC = 24 * 3600;
 
 let memoryInstrumentMap: { map: Map<string, string>; expiresAt: number } | null = null;
+let memoryInstrumentMapPromise: Promise<Map<string, string>> | null = null;
 const memoryCache = new Map<string, { value: string; expiresAt: number }>();
 
 async function cacheGet(key: string): Promise<string | null> {
@@ -73,38 +74,47 @@ async function loadNseInstrumentMap(): Promise<Map<string, string>> {
   if (memoryInstrumentMap && Date.now() < memoryInstrumentMap.expiresAt) {
     return memoryInstrumentMap.map;
   }
-
-  const cachedJson = await cacheGet(INSTRUMENTS_CACHE_KEY);
-  if (cachedJson) {
-    try {
-      const entries = JSON.parse(cachedJson) as Array<[string, string]>;
-      const map = new Map(entries);
-      memoryInstrumentMap = { map, expiresAt: Date.now() + INSTRUMENTS_TTL_SEC * 1000 };
-      return map;
-    } catch {
-      // Re-fetch
-    }
+  if (memoryInstrumentMapPromise) {
+    return memoryInstrumentMapPromise;
   }
 
-  const res = await fetch(INSTRUMENTS_URL, { signal: AbortSignal.timeout(12000), cache: 'no-store' });
-  if (!res.ok) throw new Error(`Upstox instruments HTTP ${res.status}`);
-  const gzBuffer = Buffer.from(await res.arrayBuffer());
-  const raw = JSON.parse(gunzipSync(gzBuffer).toString('utf-8')) as Array<{
-    trading_symbol?: string;
-    instrument_key?: string;
-    segment?: string;
-  }>;
-
-  const map = new Map<string, string>();
-  for (const item of raw) {
-    if (item.segment === 'NSE_EQ' && item.trading_symbol && item.instrument_key) {
-      map.set(item.trading_symbol.toUpperCase(), item.instrument_key);
+  memoryInstrumentMapPromise = (async () => {
+    const cachedJson = await cacheGet(INSTRUMENTS_CACHE_KEY);
+    if (cachedJson) {
+      try {
+        const entries = JSON.parse(cachedJson) as Array<[string, string]>;
+        const map = new Map(entries);
+        memoryInstrumentMap = { map, expiresAt: Date.now() + INSTRUMENTS_TTL_SEC * 1000 };
+        return map;
+      } catch {
+        // Re-fetch
+      }
     }
-  }
 
-  memoryInstrumentMap = { map, expiresAt: Date.now() + INSTRUMENTS_TTL_SEC * 1000 };
-  await cacheSet(INSTRUMENTS_CACHE_KEY, JSON.stringify([...map.entries()]), INSTRUMENTS_TTL_SEC);
-  return map;
+    const res = await fetch(INSTRUMENTS_URL, { signal: AbortSignal.timeout(12000), cache: 'no-store' });
+    if (!res.ok) throw new Error(`Upstox instruments HTTP ${res.status}`);
+    const gzBuffer = Buffer.from(await res.arrayBuffer());
+    const raw = JSON.parse(gunzipSync(gzBuffer).toString('utf-8')) as Array<{
+      trading_symbol?: string;
+      instrument_key?: string;
+      segment?: string;
+    }>;
+
+    const map = new Map<string, string>();
+    for (const item of raw) {
+      if (item.segment === 'NSE_EQ' && item.trading_symbol && item.instrument_key) {
+        map.set(item.trading_symbol.toUpperCase(), item.instrument_key);
+      }
+    }
+
+    memoryInstrumentMap = { map, expiresAt: Date.now() + INSTRUMENTS_TTL_SEC * 1000 };
+    await cacheSet(INSTRUMENTS_CACHE_KEY, JSON.stringify([...map.entries()]), INSTRUMENTS_TTL_SEC);
+    return map;
+  })().finally(() => {
+    memoryInstrumentMapPromise = null;
+  });
+
+  return memoryInstrumentMapPromise;
 }
 
 async function resolveInstrumentKey(symbol: string): Promise<string | null> {
@@ -261,8 +271,10 @@ export class MarketDataService {
     let primaryProvider: MarketProviderName = 'yahoo';
 
     const uncached: string[] = [];
-    for (const sym of unique) {
-      const hit = await cacheGet(`quote:${sym}`);
+    const cachedHits = await Promise.all(unique.map((sym) => cacheGet(`quote:${sym}`)));
+    for (let i = 0; i < unique.length; i++) {
+      const sym = unique[i];
+      const hit = cachedHits[i];
       if (hit) {
         try {
           const parsed = JSON.parse(hit) as LiveQuoteResult;
@@ -280,13 +292,15 @@ export class MarketDataService {
       return { quotes, provider: primaryProvider };
     }
 
-    const token = await getUpstoxToken();
+    const token = await getUpstoxToken().catch(() => '');
     const missingForYahoo: string[] = [];
 
     if (token && uncached.length > 0) {
+      const instrumentMap = await loadNseInstrumentMap().catch(() => null);
       const keyEntries: Array<{ symbol: string; key: string }> = [];
       for (const sym of uncached) {
-        const key = await resolveInstrumentKey(sym);
+        const clean = cleanSymbol(sym);
+        const key = instrumentMap ? instrumentMap.get(clean) || instrumentMap.get(`${clean}-SM`) || null : null;
         if (key) keyEntries.push({ symbol: sym, key });
         else missingForYahoo.push(sym);
       }

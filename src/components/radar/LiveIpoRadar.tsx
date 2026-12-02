@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useStableCallback } from '@/hooks/useStableCallback';
 import { useLiveIpoQuotes } from '@/hooks/useLiveIpoQuotes';
 import { LiveIpoSummary } from '@/types/ipo';
-import { isFalseOrDemoSymbol, isSameIpo } from '@/lib/utils/ipoDeduplication';
+import { IpoDedupeIndex, isFalseOrDemoSymbol, isSameIpo } from '@/lib/utils/ipoDeduplication';
 import { ipoDataNotice, type IpoCategoryResponseMeta } from '@/lib/utils/ipoDataNotice';
 import {
   LiveMarketIpoItem,
@@ -39,6 +39,10 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
   onAnalyzeAi,
   onIposLoaded,
 }) => {
+  const notifyIposLoaded = useStableCallback((count: number) => {
+    onIposLoaded?.(count);
+  });
+
   // Live Market State
   const [overviewData, setOverviewData] = useState<LiveMarketOverviewResponse | null>(null);
   const [ipos, setIpos] = useState<LiveMarketIpoItem[]>([]);
@@ -63,6 +67,9 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
     setIsRefreshing(true);
     setErrorNotice(null);
 
+    let fallbackOpenCount: number | null = null;
+    let notifiedCount = false;
+
     try {
       // Fetch overview, watchlist, and all category feeds concurrently instead of waiting sequentially.
       const [overviewRes, watchlistRes, upcomingRes, openRes, closedRes, listedRes] = await Promise.allSettled([
@@ -73,8 +80,6 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
         fetch('/api/ipos/closed'),
         fetch('/api/ipos/listed'),
       ]);
-
-      let hasOverviewCount = false;
       if (overviewRes.status === 'fulfilled') {
         const json: LiveMarketOverviewResponse = await overviewRes.value.json();
         if (json.success) {
@@ -83,9 +88,8 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
           if (json.alerts) {
             setAlerts(json.alerts);
           }
-          if (onIposLoaded && json.overview) {
-            hasOverviewCount = true;
-            onIposLoaded(json.overview.openCount || 0);
+          if (json.overview) {
+            fallbackOpenCount = json.overview.openCount || 0;
           }
         }
       } else {
@@ -105,8 +109,8 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
         categoryJsons.push(oJson);
         if (oJson.success && Array.isArray(oJson.data)) {
           allItems.push(...oJson.data);
-          if (onIposLoaded && !hasOverviewCount) {
-            onIposLoaded(oJson.data.length);
+          if (fallbackOpenCount === null) {
+            fallbackOpenCount = oJson.data.length;
           }
         }
       }
@@ -129,15 +133,16 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
 
       // Multi-key deduplication and false-symbol purge across all market streams
       const deduplicated: LiveMarketIpoItem[] = [];
+      const dedupeIndex = new IpoDedupeIndex();
       allItems.forEach((item) => {
         if (!item || !item.symbol || isFalseOrDemoSymbol(item.symbol)) return;
 
-        const existingIndex = deduplicated.findIndex((existing) =>
-          isSameIpo(existing.symbol, existing.companyName, item.symbol, item.companyName)
-        );
+        const existingIndex = dedupeIndex.findMatch(item.symbol, item.companyName);
 
         if (existingIndex === -1) {
+          const idx = deduplicated.length;
           deduplicated.push(item);
+          dedupeIndex.add(idx, item.symbol, item.companyName);
         } else {
           const existing = deduplicated[existingIndex];
           const isIncomingListed = item.status === 'Listed' || item.isListed || (typeof item.currentPrice === 'number' && item.currentPrice > 0);
@@ -170,9 +175,17 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
           } else {
             deduplicated[existingIndex] = { ...existing, ...item };
           }
+          dedupeIndex.add(existingIndex, deduplicated[existingIndex].symbol, deduplicated[existingIndex].companyName);
         }
       });
       setIpos(deduplicated);
+      if (deduplicated.length > 0) {
+        notifyIposLoaded(computeLiveMarketOverview(deduplicated).openCount);
+        notifiedCount = true;
+      } else if (fallbackOpenCount !== null) {
+        notifyIposLoaded(fallbackOpenCount);
+        notifiedCount = true;
+      }
 
       // Load watchlist
       if (watchlistRes.status === 'fulfilled') {
@@ -182,13 +195,16 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
         }
       }
     } catch (err: any) {
+      if (!notifiedCount && fallbackOpenCount !== null) {
+        notifyIposLoaded(fallbackOpenCount);
+      }
       console.error('Error fetching live market telemetry:', err);
       setErrorNotice('Live market connection interrupted. Displaying most recent available cache.');
     } finally {
       setLoading(false);
       setIsRefreshing(false);
     }
-  }, [onIposLoaded]);
+  }, [notifyIposLoaded]);
 
   // Initial load & periodic background refresh (every 60s when visible; live ticks arrive over SSE)
   useEffect(() => {
@@ -211,39 +227,53 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
         try {
           const parsed = JSON.parse(event.data);
           if (parsed.type === 'TICK' && parsed.symbol && parsed.ltp) {
-            setIpos((prev) =>
-              prev.map((item) => {
-                if (item.symbol.toUpperCase() === parsed.symbol.toUpperCase()) {
-                  const prevClose = parsed.previousClose ?? item.previousClose;
-                  const calculatedChange = parsed.change ?? (prevClose ? Number((parsed.ltp - prevClose).toFixed(2)) : item.dayChange);
-                  const calculatedPercent = parsed.changePercent ?? (prevClose && prevClose > 0 ? Number(((calculatedChange / prevClose) * 100).toFixed(2)) : item.dayChangePercent);
-                  return {
-                    ...item,
-                    currentPrice: parsed.ltp,
-                    previousClose: prevClose,
-                    dayChange: calculatedChange,
-                    dayChangePercent: calculatedPercent,
-                    volume: parsed.volume || item.volume,
-                  };
+            const symUpper = parsed.symbol.toUpperCase();
+            setIpos((prev) => {
+              let changed = false;
+              const next = prev.map((item) => {
+                if (item.symbol.toUpperCase() !== symUpper) return item;
+                const prevClose = parsed.previousClose ?? item.previousClose;
+                const calculatedChange = parsed.change ?? (prevClose ? Number((parsed.ltp - prevClose).toFixed(2)) : item.dayChange);
+                const calculatedPercent = parsed.changePercent ?? (prevClose && prevClose > 0 ? Number(((calculatedChange / prevClose) * 100).toFixed(2)) : item.dayChangePercent);
+                const nextVol = parsed.volume || item.volume;
+                if (
+                  item.currentPrice === parsed.ltp &&
+                  item.previousClose === prevClose &&
+                  item.dayChange === calculatedChange &&
+                  item.dayChangePercent === calculatedPercent &&
+                  item.volume === nextVol
+                ) {
+                  return item;
                 }
-                return item;
-              })
-            );
+                changed = true;
+                return {
+                  ...item,
+                  currentPrice: parsed.ltp,
+                  previousClose: prevClose,
+                  dayChange: calculatedChange,
+                  dayChangePercent: calculatedPercent,
+                  volume: nextVol,
+                };
+              });
+              return changed ? next : prev;
+            });
           } else if (parsed.type === 'SUBSCRIPTION_UPDATE' && parsed.symbol) {
-            setIpos((prev) =>
-              prev.map((item) => {
-                if (item.symbol.toUpperCase() === parsed.symbol.toUpperCase()) {
-                  return {
-                    ...item,
-                    currentSubscription: parsed.currentSubscription,
-                    qibSubscription: parsed.qib,
-                    niiSubscription: parsed.nii,
-                    retailSubscription: parsed.retail,
-                  };
-                }
-                return item;
-              })
-            );
+            const symUpper = parsed.symbol.toUpperCase();
+            setIpos((prev) => {
+              let changed = false;
+              const next = prev.map((item) => {
+                if (item.symbol.toUpperCase() !== symUpper) return item;
+                changed = true;
+                return {
+                  ...item,
+                  currentSubscription: parsed.currentSubscription,
+                  qibSubscription: parsed.qib,
+                  niiSubscription: parsed.nii,
+                  retailSubscription: parsed.retail,
+                };
+              });
+              return changed ? next : prev;
+            });
           }
         } catch {
           // ignore keepalive pings
@@ -326,10 +356,10 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
   }, [ipos, lastUpdated]);
 
   useEffect(() => {
-    if (onIposLoaded && ipos.length > 0) {
-      onIposLoaded(liveOverview.openCount);
+    if (ipos.length > 0) {
+      notifyIposLoaded(liveOverview.openCount);
     }
-  }, [ipos.length, liveOverview.openCount, onIposLoaded]);
+  }, [ipos.length, liveOverview.openCount, notifyIposLoaded]);
 
   return (
     <div className="space-y-6">

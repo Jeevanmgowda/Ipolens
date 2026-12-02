@@ -108,7 +108,7 @@ export default function Home() {
               key={refreshKey}
               onApplyWithPans={handleApplyWithPans}
               onAnalyzeAi={handleAnalyzeAi}
-              onIposLoaded={(count) => setActiveIpoCount(count)}
+              onIposLoaded={setActiveIpoCount}
             />
           </div>
         )}

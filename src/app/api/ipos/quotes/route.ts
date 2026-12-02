@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
+import { sql } from 'drizzle-orm';
 import { getDb, isDatabaseConfigured, schema } from '@/db';
 import { IpoService } from '@/services/ipoService';
-import { clearSupabaseIpoCache } from '@/services/supabaseIpoProvider';
+import { patchCachedQuotes } from '@/services/supabaseIpoProvider';
 import { cleanSymbol } from '@/lib/market/ipoMarketData';
 import { MarketDataService } from '@/lib/services/market-data.service';
 
@@ -41,29 +42,37 @@ export async function GET(request: Request) {
       }
     }
     if (db && entries.length > 0) {
-      const store = db;
-      await Promise.all(
-        entries.map((q) => {
-          const values = {
-            symbol: q.symbol,
-            ltp: q.ltp.toFixed(2),
-            open: q.open.toFixed(2),
-            high: q.high.toFixed(2),
-            low: q.low.toFixed(2),
-            previousClose: q.previousClose.toFixed(2),
-            volume: Math.min(2_147_483_647, Math.max(0, Math.round(q.volume))),
-            change: q.change.toFixed(2),
-            changePercent: q.changePercent.toFixed(2),
-            timestamp: new Date(q.timestamp),
-          };
-          return store
-            .insert(schema.marketQuotesTable)
-            .values(values)
-            .onConflictDoUpdate({ target: schema.marketQuotesTable.symbol, set: values })
-            .catch(() => null);
+      const rows = entries.map((q) => ({
+        symbol: q.symbol,
+        ltp: q.ltp.toFixed(2),
+        open: q.open.toFixed(2),
+        high: q.high.toFixed(2),
+        low: q.low.toFixed(2),
+        previousClose: q.previousClose.toFixed(2),
+        volume: Math.min(2_147_483_647, Math.max(0, Math.round(q.volume))),
+        change: q.change.toFixed(2),
+        changePercent: q.changePercent.toFixed(2),
+        timestamp: new Date(q.timestamp),
+      }));
+      await db
+        .insert(schema.marketQuotesTable)
+        .values(rows)
+        .onConflictDoUpdate({
+          target: schema.marketQuotesTable.symbol,
+          set: {
+            ltp: sql`excluded.ltp`,
+            open: sql`excluded.open`,
+            high: sql`excluded.high`,
+            low: sql`excluded.low`,
+            previousClose: sql`excluded.previous_close`,
+            volume: sql`excluded.volume`,
+            change: sql`excluded.change`,
+            changePercent: sql`excluded.change_percent`,
+            timestamp: sql`excluded.timestamp`,
+          },
         })
-      );
-      clearSupabaseIpoCache();
+        .catch(() => null);
+      patchCachedQuotes(quotes);
     }
 
     return NextResponse.json({

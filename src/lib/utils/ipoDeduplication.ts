@@ -117,3 +117,62 @@ export function isSameIpo(
 
   return false;
 }
+
+/**
+ * Incremental O(1)-indexed matcher equivalent to `isSameIpo` without recomputing regexes per pair.
+ */
+export class IpoDedupeIndex {
+  private bySymbol = new Map<string, number>();
+  private byNormName = new Map<string, number>();
+  private longNames: Array<{ idx: number; norm: string }> = [];
+
+  findMatch(symbol?: string | null, companyName?: string | null): number {
+    const cleanSym = (symbol || '').toUpperCase().trim();
+    if (cleanSym) {
+      const hit = this.bySymbol.get(cleanSym);
+      if (hit !== undefined) return hit;
+      const aliases = KNOWN_SYMBOL_ALIASES[cleanSym];
+      if (aliases) {
+        for (const alias of aliases) {
+          const aliasHit = this.bySymbol.get(alias);
+          if (aliasHit !== undefined) return aliasHit;
+        }
+      }
+    }
+
+    const norm = normalizeCompanyName(companyName);
+    if (norm.length >= 4) {
+      const exactHit = this.byNormName.get(norm);
+      if (exactHit !== undefined) return exactHit;
+      if (norm.length >= 6) {
+        for (let i = 0; i < this.longNames.length; i++) {
+          const entry = this.longNames[i];
+          if (entry.norm.includes(norm) || norm.includes(entry.norm)) {
+            return entry.idx;
+          }
+        }
+      }
+    }
+    return -1;
+  }
+
+  add(idx: number, symbol?: string | null, companyName?: string | null): void {
+    const cleanSym = (symbol || '').toUpperCase().trim();
+    if (cleanSym) {
+      if (!this.bySymbol.has(cleanSym)) this.bySymbol.set(cleanSym, idx);
+      const aliases = KNOWN_SYMBOL_ALIASES[cleanSym];
+      if (aliases) {
+        for (const alias of aliases) {
+          if (!this.bySymbol.has(alias)) this.bySymbol.set(alias, idx);
+        }
+      }
+    }
+    const norm = normalizeCompanyName(companyName);
+    if (norm.length >= 4 && !this.byNormName.has(norm)) {
+      this.byNormName.set(norm, idx);
+      if (norm.length >= 6) {
+        this.longNames.push({ idx, norm });
+      }
+    }
+  }
+}
