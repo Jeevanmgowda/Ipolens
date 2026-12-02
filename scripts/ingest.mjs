@@ -7,7 +7,6 @@
  *   node scripts/ingest.mjs import-json   one-time import of data/ipos.json
  *   node scripts/ingest.mjs all           live, then backfill, then import-json (first load)
  *   node scripts/ingest.mjs drhp          analyse the next pending RHP/DRHP (DRHP analyst)
- *   node scripts/ingest.mjs drhp-reanalyse AIRPRO,MATANGI   re-run analyses (e.g. after switching models)
  *   node scripts/ingest.mjs watch         live sync every 15 min in market hours (IST), hourly otherwise
  *
  * IPOLENS_URL overrides the server address (default http://localhost:3000).
@@ -123,22 +122,9 @@ async function drhp() {
   );
 }
 
-async function drhpReanalyse() {
-  const symbols = (process.argv[3] || '').split(',').map((x) => x.trim()).filter(Boolean);
-  if (!symbols.length) {
-    console.error('Usage: node scripts/ingest.mjs drhp-reanalyse AIRPRO,MATANGI');
-    process.exit(1);
-  }
-  const { report } = await sync({ mode: 'drhp', reanalyse: symbols });
-  console.log(
-    `[${stamp()}] drhp-reanalyse: re-analysing ${report.reanalysing.join(', ') || 'none'} in the background` +
-      (report.skipped.length ? `; skipped ${report.skipped.join(', ')} (daily limit ${report.dailyLimit})` : '')
-  );
-}
-
-const run = { live, backfill, 'import-json': importJson, drhp, 'drhp-reanalyse': drhpReanalyse, watch, all: async () => { await live(); await backfill(); await importJson(); } }[mode];
+const run = { live, backfill, 'import-json': importJson, drhp, watch, all: async () => { await live(); await backfill(); await importJson(); } }[mode];
 if (!run) {
-  console.error('Usage: node scripts/ingest.mjs <live|backfill|import-json|drhp|drhp-reanalyse SYMBOLS|all|watch>');
+  console.error('Usage: node scripts/ingest.mjs <live|backfill|import-json|drhp|all|watch>');
   process.exit(1);
 }
 run().catch((err) => {

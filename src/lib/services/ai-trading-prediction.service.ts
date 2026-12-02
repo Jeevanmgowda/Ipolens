@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { generateJson } from '@/lib/services/drhp/llm';
+import { generateJson } from '@/lib/services/drhp/gemini';
 import { env as aiEnv } from '@/lib/services/drhp/config';
 import {
   AiStockPrediction,
@@ -443,10 +443,7 @@ export class AiTradingPredictionService {
     const safeName = String(companyName).slice(0, 150).replace(/[<>`]/g, '');
     try {
       // Interactive: a short budget (fast model, one try each, two models), then the rule-based result.
-      const usedModels: string[] = [];
       const ai = await generateJson({
-        tier: 'fast',
-        onModelUsed: (m) => usedModels.push(m),
         model: process.env.GEMINI_TRADING_MODEL || 'gemini-flash-lite-latest',
         timeoutMs: 25_000,
         attemptsPerModel: 1,
@@ -507,7 +504,7 @@ export class AiTradingPredictionService {
             riskFactors: ai.riskFactors.length ? ai.riskFactors : base.institutionalAnalysis.riskFactors,
             institutionalVerdict: ai.verdict,
           },
-          engineModel: `${usedModels[0] ?? 'AI'} review of rule-based indicators`,
+          engineModel: `Gemini (${process.env.GEMINI_TRADING_MODEL || 'gemini-flash-lite-latest'}) review of rule-based indicators`,
         },
       };
     } catch (err) {

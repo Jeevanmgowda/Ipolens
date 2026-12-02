@@ -75,7 +75,7 @@ describe('AI technical analysis service', () => {
     const good = await AiTradingPredictionService.analyzeStock({ symbol: 'ABC', candles }, { useAi: true });
     expect(good.aiNarrative).toBe('included');
     expect(good.prediction.tradeSetup.target1).toBe(150);
-    expect(good.prediction.engineModel).toMatch(/review of rule-based indicators/);
+    expect(good.prediction.engineModel).toMatch(/Gemini/);
   });
 });
 

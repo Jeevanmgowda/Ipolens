@@ -235,15 +235,6 @@ computed by fixed rules (`src/lib/services/drhp/scoring.ts`):
 | `GEMINI_FALLBACK_MODELS` | `gemini-3.5-flash,gemini-flash-lite-latest` | tried when a model is overloaded or out of quota |
 | `GEMINI_EMBED_MODEL` | `gemini-embedding-001` | 768-dim embeddings |
 | `DRHP_AUTO_DAILY_LIMIT` | `5` | new analyses per IST day |
-| `DRHP_ONDEMAND_DAILY_LIMIT` | `20` | analyses users can start from the DRHP Analyst per day |
-| `OPENAI_API_KEY` | — | optional **paid** key; when set, OpenAI answers first and Gemini is the fallback |
-| `DRHP_LLM_PROVIDER` | `auto` | `auto`, `openai` or `gemini` |
-| `OPENAI_ANALYSIS_MODEL` | `gpt-6.2-astra` | strong model for the 4-checkpoint extraction |
-| `OPENAI_FAST_MODEL` | `gpt-6-luna` | summary, Q&A and the trading review |
-| `OPENAI_REASONING_EFFORT` | `medium` | analysis tier (`low` / `medium` / `high`) |
-
-After adding an OpenAI key, upgrade existing analyses with
-`node scripts/ingest.mjs drhp-reanalyse AIRPRO,MATANGI` (counts toward the on-demand daily limit).
 
 ### 12. Troubleshooting
 

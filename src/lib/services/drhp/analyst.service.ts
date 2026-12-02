@@ -3,7 +3,7 @@ import { getDb, schema } from '@/db';
 import { env } from './config';
 import { IpoRepository } from '@/lib/repositories/ipo.repository';
 import { NotFoundError, BadRequestError } from './config';
-import { generateJson } from './llm';
+import { generateJson } from './gemini';
 import { retrieveMany, formatContext } from './retriever';
 import { getDocument } from './document.service';
 import type { DrhpSection } from './document-parsing';
@@ -72,7 +72,6 @@ async function extract<T extends import('zod').ZodTypeAny>(
   }
   return generateJson({
     schema: schemaDef,
-    tier: 'analysis',
     onModelUsed,
     system: EXTRACTION_SYSTEM,
     prompt: `${task}\n\nEXCERPTS:\n\n${formatContext(chunks)}`,
@@ -147,7 +146,6 @@ export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisR
   // The summary only rephrases computed facts: the fast model is enough.
   const narrative = await generateJson({
     schema: NarrativeSchema,
-    tier: 'fast',
     model: env().GEMINI_FAST_MODEL,
     onModelUsed: used,
     system:
@@ -227,7 +225,6 @@ export async function askDocument(documentId: string, question: string) {
   const chunks = await retrieveMany(documentId, [question], { kPerQuery: 8, maxChunks: 8 });
   const answer = await generateJson({
     schema: AnswerSchema,
-    tier: 'fast',
     model: env().GEMINI_FAST_MODEL,
     system:
       'Answer questions about an Indian IPO offer document using ONLY the excerpts. Cite the page numbers from the excerpt headers. ' +
