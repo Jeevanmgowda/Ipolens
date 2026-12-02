@@ -36,7 +36,7 @@ export default async function IpoAllotmentPage({ params }: { params: Promise<{ s
   const resolvedSymbol = ipo === 'unavailable' ? decodeURIComponent(symbol).toUpperCase() : ipo.symbol;
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#060913] text-slate-100">
+    <div className="flex min-h-screen flex-col bg-canvas text-slate-100">
       <Navbar activeTab="allotment" />
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
         <nav aria-label="Breadcrumb" className="mb-4 text-xs text-slate-500">

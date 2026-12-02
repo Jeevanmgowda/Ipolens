@@ -117,7 +117,7 @@ export const LiveGmpTrendChart: React.FC<LiveGmpTrendChartProps> = ({
               onClick={() => setTimeframe(tf.value as any)}
               className={`px-3 py-1 rounded-lg font-semibold transition cursor-pointer ${
                 timeframe === tf.value
-                  ? 'bg-purple-500 text-white shadow-md shadow-purple-500/25'
+                  ? 'bg-purple-500 text-white'
                   : 'text-slate-400 hover:text-white hover:bg-white/5'
               }`}
             >
@@ -170,7 +170,7 @@ export const LiveGmpTrendChart: React.FC<LiveGmpTrendChartProps> = ({
       </div>
 
       {/* Chart Canvas */}
-      <div className="h-64 w-full p-2 rounded-2xl bg-[#060a14] border border-white/10">
+      <div className="h-64 w-full p-2 rounded-2xl bg-canvas border border-white/10">
         {loading ? (
           <div className="h-full flex flex-col items-center justify-center gap-2">
             <RefreshCw className="w-5 h-5 text-purple-400 animate-spin" />

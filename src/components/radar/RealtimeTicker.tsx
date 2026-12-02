@@ -142,7 +142,7 @@ export const RealtimeTicker: React.FC<RealtimeTickerProps> = ({
             setCountdown(intervalSec);
           }}
           disabled={isRefreshing}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-black font-semibold cursor-pointer transition disabled:opacity-50 text-xs shadow-md shadow-cyan-500/20"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-black font-semibold cursor-pointer transition disabled:opacity-50 text-xs"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
           <span>Refresh Now</span>

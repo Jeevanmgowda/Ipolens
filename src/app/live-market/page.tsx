@@ -316,7 +316,7 @@ export default function LiveMarketPage() {
   const stableOpenGmp = useStableCallback((ipo: LiveMarketIpoItem) => setSelectedIpoForGmp(ipo));
   const stableOpenChart = useStableCallback((ipo: LiveMarketIpoItem) => setSelectedIpoForStockChart(ipo));
   return (
-    <div className="min-h-screen flex flex-col bg-[#060913] text-slate-100 selection:bg-emerald-500/30 selection:text-white">
+    <div className="min-h-screen flex flex-col bg-canvas text-slate-100 selection:bg-emerald-500/30 selection:text-white">
       {/* Global Navigation Bar */}
       <Navbar
         activeTab="radar"
@@ -395,7 +395,7 @@ export default function LiveMarketPage() {
       {/* DEDICATED GMP LIVE TREND MODAL */}
       {selectedIpoForGmp && (
         <div className="fixed inset-0 z-50 flex items-start justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md overflow-y-auto">
-          <div className="relative w-full max-w-3xl max-h-[92vh] flex flex-col rounded-2xl bg-[#0b101d] border border-white/10 shadow-2xl overflow-hidden my-auto sm:my-4">
+          <div className="relative w-full max-w-3xl max-h-[92vh] flex flex-col rounded-2xl bg-surface border border-white/10 shadow-2xl overflow-hidden my-auto sm:my-4">
             <div className="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between bg-slate-950/70">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400">
@@ -431,7 +431,7 @@ export default function LiveMarketPage() {
       {/* DEDICATED LIVE STOCK PRICE CHART MODAL */}
       {selectedIpoForStockChart && (
         <div className="fixed inset-0 z-50 flex items-start justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md overflow-y-auto">
-          <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl bg-[#0b101d] border border-white/10 shadow-2xl overflow-hidden my-auto sm:my-4">
+          <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl bg-surface border border-white/10 shadow-2xl overflow-hidden my-auto sm:my-4">
             <div className="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between bg-slate-950/70">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-purple-500/20 border border-purple-500/30 flex items-center justify-center text-purple-400">

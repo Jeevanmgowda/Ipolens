@@ -93,7 +93,7 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
-      <div className="relative w-full max-w-2xl rounded-2xl bg-[#0d1322] border border-white/10 p-6 shadow-2xl my-8">
+      <div className="relative w-full max-w-2xl rounded-2xl bg-surface border border-white/10 p-6 shadow-2xl my-8">
         {/* Header */}
         <div className="flex items-start justify-between pb-4 border-b border-white/10">
           <div>

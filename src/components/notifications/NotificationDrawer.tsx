@@ -127,7 +127,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-md h-full bg-[#080d1a] border-l border-white/10 shadow-2xl flex flex-col justify-between overflow-hidden">
+      <div className="relative w-full max-w-md h-full bg-surface border-l border-white/10 shadow-2xl flex flex-col justify-between overflow-hidden">
         {/* Drawer Header */}
         <div className="p-4 sm:p-5 border-b border-white/10 bg-slate-950/80 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -184,7 +184,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
                       className={`p-3.5 rounded-xl border transition ${
                         notif.read
                           ? 'bg-slate-900/40 border-white/5 text-slate-400'
-                          : 'bg-slate-900/90 border-cyan-500/30 text-white shadow-md shadow-cyan-500/10'
+                          : 'bg-slate-900/90 border-cyan-500/30 text-white'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">

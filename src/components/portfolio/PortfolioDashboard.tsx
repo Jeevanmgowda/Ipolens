@@ -113,10 +113,10 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
         <div>
           <h3 className="text-base font-bold text-white flex items-center gap-2">
             <PieChart className="w-5 h-5 text-cyan-400" />
-            Safe Demat Portfolio & P&L Intelligence
+            Demat portfolio
           </h3>
           <p className="text-xs text-slate-400 mt-1">
-            Demat holdings, ISIN matching &amp; IPO origin tracking.
+            Import holdings from a broker CSV to see profit and loss, with IPO allotments marked.
           </p>
         </div>
 
@@ -130,7 +130,7 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
             }`}
           >
             <Calculator className="w-4 h-4 text-emerald-400" />
-            <span>{showTaxWidget ? 'Tax Widget Active' : 'Tax Impact Calculator'}</span>
+            <span>{showTaxWidget ? 'Hide tax estimate' : 'Estimate tax'}</span>
           </button>
 
           {holdings.length > 0 && (
@@ -144,7 +144,7 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
 
           <button
             onClick={() => setIsUploadOpen(true)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs cursor-pointer transition shadow-md shadow-cyan-500/20"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs cursor-pointer transition"
           >
             <UploadCloud className="w-4 h-4" />
             <span>Import Broker CSV</span>
@@ -274,7 +274,7 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
           <div className="flex flex-wrap items-center justify-center gap-3 mt-4">
             <button
               onClick={() => setIsUploadOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs cursor-pointer transition shadow-md shadow-cyan-500/20"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs cursor-pointer transition"
             >
               <UploadCloud className="w-4 h-4" />
               <span>Import Your Broker CSV</span>

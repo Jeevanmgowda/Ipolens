@@ -237,7 +237,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
   return (
     <div className="space-y-3 w-full">
       {/* Header telemetry & controls */}
-      <div className="p-3 sm:p-3.5 rounded-2xl bg-[#080d1a] border border-white/10 space-y-2.5">
+      <div className="p-3 sm:p-3.5 rounded-2xl bg-surface border border-white/10 space-y-2.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 mb-1">
@@ -271,7 +271,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
               onClick={() => setChartMode('candle')}
               className={`px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer flex items-center gap-1 ${
                 chartMode === 'candle'
-                  ? 'bg-emerald-500 text-black shadow-md shadow-emerald-500/20'
+                  ? 'bg-emerald-500 text-black'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -282,7 +282,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
               onClick={() => setChartMode('line')}
               className={`px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer flex items-center gap-1 ${
                 chartMode === 'line'
-                  ? 'bg-cyan-500 text-black shadow-md shadow-cyan-500/20'
+                  ? 'bg-cyan-500 text-black'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -293,7 +293,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
               onClick={() => setChartMode('tradingview')}
               className={`px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer flex items-center gap-1 ${
                 chartMode === 'tradingview'
-                  ? 'bg-purple-500 text-white shadow-md shadow-purple-500/25'
+                  ? 'bg-purple-500 text-white'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -304,7 +304,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
               onClick={() => setShowAiPrediction(!showAiPrediction)}
               className={`px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer flex items-center gap-1.5 ${
                 showAiPrediction
-                  ? 'bg-gradient-to-r from-purple-600 via-indigo-600 to-cyan-500 text-white shadow-md shadow-purple-500/25 border border-purple-400/30'
+                  ? 'bg-purple-600 text-white border border-purple-400/30'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -349,7 +349,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
       {/* Chart Canvas */}
       <div
         ref={containerRef}
-        className="relative rounded-2xl overflow-hidden bg-[#060a14] border border-white/10 p-3 sm:p-4 shadow-xl min-h-[360px] flex items-center justify-center"
+        className="relative rounded-2xl overflow-hidden bg-canvas border border-white/10 p-3 sm:p-4 shadow-xl min-h-[360px] flex items-center justify-center"
       >
         {chartMode === 'tradingview' ? (
           <div className="w-full h-full min-h-[420px]">

@@ -442,7 +442,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                 onClick={() => setActiveTab(tab.id as any)}
                 className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-2 ${
                   activeTab === tab.id
-                    ? 'bg-cyan-500 text-slate-950 font-extrabold shadow-md shadow-cyan-500/25'
+                    ? 'bg-cyan-500 text-slate-950 font-extrabold'
                     : 'text-slate-400 hover:text-white hover:bg-white/5'
                 }`}
               >
@@ -470,7 +470,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
               onClick={() => setWatchlistOnly(!watchlistOnly)}
               className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${
                 watchlistOnly
-                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 shadow-sm shadow-amber-500/10'
+                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                   : 'bg-slate-900 border-white/10 text-slate-400 hover:text-white'
               }`}
             >
@@ -919,7 +919,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                       onClick={() => onOpenStockChart(ipo)}
                       onMouseEnter={() => prefetchForCard(ipo, 'chart', prefetchSurface)}
                       onFocus={() => prefetchForCard(ipo, 'chart', prefetchSurface)}
-                      className="col-span-2 py-1.5 px-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 hover:text-cyan-100 text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1 shadow-md shadow-cyan-500/10"
+                      className="col-span-2 py-1.5 px-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 hover:text-cyan-100 text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1"
                     >
                       <TrendingUp className="w-3 h-3 text-cyan-400 animate-pulse" />
                       <span>Live Chart</span>

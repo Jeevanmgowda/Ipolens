@@ -171,7 +171,7 @@ export const LightweightIpoChart: React.FC<LightweightIpoChartProps> = ({
 
   if (isPreListing) {
     return (
-      <div className="rounded-2xl bg-[#060a14] border border-white/10 p-6 space-y-4">
+      <div className="rounded-2xl bg-canvas border border-white/10 p-6 space-y-4">
         <div className="flex items-center gap-2 text-cyan-300 text-sm font-semibold">
           <Activity className="w-4 h-4" />
           <span>Pre-Listing Summary — {companyName || symbol}</span>
@@ -206,7 +206,7 @@ export const LightweightIpoChart: React.FC<LightweightIpoChartProps> = ({
   }
 
   return (
-    <div className="rounded-2xl bg-[#060a14] border border-white/10 p-4 space-y-3">
+    <div className="rounded-2xl bg-canvas border border-white/10 p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           {ltp !== null && (

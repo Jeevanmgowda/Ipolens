@@ -136,10 +136,10 @@ export const WatchlistView: React.FC = () => {
         <div>
           <h3 className="text-base font-bold text-white flex items-center gap-2">
             <Star className="w-5 h-5 text-amber-400 fill-amber-400/20" />
-            Institutional IPO & Stock Watchlist
+            Watchlist
           </h3>
           <p className="text-xs text-slate-400 mt-1">
-            Tracked IPOs &amp; stocks with alert triggers.
+            IPOs and stocks you follow, with optional price alerts.
           </p>
         </div>
 

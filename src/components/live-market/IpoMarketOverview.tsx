@@ -7,10 +7,8 @@ import {
   Clock,
   TrendingUp,
   Layers,
-  ArrowUpRight,
   BarChart2,
   Award,
-  Sparkles,
 } from 'lucide-react';
 import { LiveMarketIpoItem, LiveMarketOverviewResponse } from '@/types/liveMarket';
 import { IpoLogo } from '@/components/ui/IpoLogo';
@@ -28,7 +26,7 @@ interface IpoMarketOverviewProps {
   topGainer?: LiveMarketIpoItem;
   topSubscribed?: LiveMarketIpoItem;
   topGmp?: LiveMarketIpoItem;
-  onSelectIpo?: (ipo: any) => void;
+  onSelectIpo?: (ipo: LiveMarketIpoItem) => void;
 }
 
 export const IpoMarketOverview: React.FC<IpoMarketOverviewProps> = ({
@@ -53,99 +51,43 @@ export const IpoMarketOverview: React.FC<IpoMarketOverviewProps> = ({
   const activeTopGmp = topGmp || data?.topGmp;
   return (
     <div className="space-y-4">
-      {/* 5 Core Summary KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-        {/* Card 1: Currently Open IPOs */}
-        <div className="glass-card p-4 rounded-2xl border border-emerald-500/20 bg-emerald-950/10 flex flex-col justify-between hover:border-emerald-500/40 transition">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-400 font-medium">Currently Open</span>
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 live-pulse" />
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {[
+          { label: 'Open now', value: activeOverview.openCount, note: 'Accepting bids', Icon: Flame, tone: 'text-emerald-400' },
+          { label: 'Upcoming', value: activeOverview.upcomingCount, note: 'Dates announced', Icon: Calendar, tone: 'text-slate-400' },
+          { label: 'Closing soon', value: activeOverview.closingSoonCount, note: 'Within 24 hours', Icon: Clock, tone: 'text-rose-400' },
+          { label: 'Recently listed', value: activeOverview.recentlyListedCount, note: 'Quotes may be delayed', Icon: TrendingUp, tone: 'text-slate-400' },
+          { label: 'Tracked', value: activeOverview.totalTrackedCount, note: 'Mainboard and SME', Icon: Layers, tone: 'text-slate-400' },
+        ].map(({ label, value, note, Icon, tone }, i) => (
+          <div
+            key={label}
+            className={`rounded-xl border border-white/10 bg-surface p-4 ${i === 4 ? 'col-span-2 sm:col-span-1' : ''}`}
+          >
+            <dt className="flex items-center justify-between text-xs font-medium text-slate-400">
+              {label}
+              <Icon className={`h-4 w-4 ${tone}`} aria-hidden="true" />
+            </dt>
+            <dd className="mt-2 font-mono text-2xl font-semibold text-white sm:text-3xl">{loading ? '–' : value}</dd>
+            <dd className="mt-1 text-[11px] text-slate-500">{note}</dd>
           </div>
-          <div className="mt-3">
-            <span className="text-2xl sm:text-3xl font-mono font-extrabold text-white">
-              {activeOverview.openCount}
-            </span>
-            <span className="text-xs text-emerald-400 block font-medium mt-0.5">Bidding Active</span>
-          </div>
-          <p className="text-[10px] text-slate-500 mt-2">SEBI ASBA/UPI enabled</p>
-        </div>
+        ))}
+      </dl>
 
-        {/* Card 2: Upcoming IPOs */}
-        <div className="glass-card p-4 rounded-2xl border border-blue-500/20 bg-blue-950/10 flex flex-col justify-between hover:border-blue-500/40 transition">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-400 font-medium">Upcoming IPOs</span>
-            <Calendar className="w-4 h-4 text-blue-400" />
-          </div>
-          <div className="mt-3">
-            <span className="text-2xl sm:text-3xl font-mono font-extrabold text-white">
-              {activeOverview.upcomingCount}
-            </span>
-            <span className="text-xs text-blue-400 block font-medium mt-0.5">In Pipeline</span>
-          </div>
-          <p className="text-[10px] text-slate-500 mt-2">SEBI cleared & scheduled</p>
-        </div>
-
-        {/* Card 3: Closing Soon */}
-        <div className="glass-card p-4 rounded-2xl border border-rose-500/20 bg-rose-950/10 flex flex-col justify-between hover:border-rose-500/40 transition">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-400 font-medium">Closing Soon</span>
-            <Clock className="w-4 h-4 text-rose-400" />
-          </div>
-          <div className="mt-3">
-            <span className="text-2xl sm:text-3xl font-mono font-extrabold text-white">
-              {activeOverview.closingSoonCount}
-            </span>
-            <span className="text-xs text-rose-400 block font-medium mt-0.5">Final 24 Hours</span>
-          </div>
-          <p className="text-[10px] text-slate-500 mt-2">Mandate cutoff approaching</p>
-        </div>
-
-        {/* Card 4: Recently Listed */}
-        <div className="glass-card p-4 rounded-2xl border border-purple-500/20 bg-purple-950/10 flex flex-col justify-between hover:border-purple-500/40 transition">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-400 font-medium">Recently Listed</span>
-            <TrendingUp className="w-4 h-4 text-purple-400" />
-          </div>
-          <div className="mt-3">
-            <span className="text-2xl sm:text-3xl font-mono font-extrabold text-white">
-              {activeOverview.recentlyListedCount}
-            </span>
-            <span className="text-xs text-purple-400 block font-medium mt-0.5">Secondary Trading</span>
-          </div>
-          <p className="text-[10px] text-slate-500 mt-2">Exchange quotes (may be delayed)</p>
-        </div>
-
-        {/* Card 5: Total IPOs Tracked */}
-        <div className="glass-card p-4 rounded-2xl border border-cyan-500/20 bg-cyan-950/10 flex flex-col justify-between hover:border-cyan-500/40 transition col-span-2 sm:col-span-1">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-400 font-medium">Total Tracked</span>
-            <Layers className="w-4 h-4 text-cyan-400" />
-          </div>
-          <div className="mt-3">
-            <span className="text-2xl sm:text-3xl font-mono font-extrabold text-white">
-              {activeOverview.totalTrackedCount}
-            </span>
-            <span className="text-xs text-cyan-400 block font-medium mt-0.5">Primary Issues</span>
-          </div>
-          <p className="text-[10px] text-slate-500 mt-2">Mainboard & SME Emerge</p>
-        </div>
-      </div>
-
-      {/* Top Standout Highlights: Top Gainer, Peak Subscription, Top GMP */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {activeTopGainer && (
-          <div
-            onClick={() => onSelectIpo && onSelectIpo(activeTopGainer)}
-            className="p-3.5 rounded-xl glass-panel border border-emerald-500/25 bg-emerald-950/20 flex items-center justify-between gap-3 cursor-pointer hover:border-emerald-500/50 transition"
+          <button
+            type="button"
+            onClick={() => onSelectIpo?.(activeTopGainer)}
+            className="w-full text-left p-3.5 rounded-xl border border-white/10 bg-surface flex items-center justify-between gap-3 cursor-pointer hover:border-white/20 transition"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <IpoLogo symbol={activeTopGainer.symbol} companyName={activeTopGainer.companyName} size="sm" />
               <div className="space-y-0.5 min-w-0">
                 <span className="text-[11px] text-slate-400 font-medium flex items-center gap-1">
                   <Award className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  Top Secondary Market Performer
+                  Top gainer today
                 </span>
-                <p className="font-bold text-white text-sm truncate max-w-[210px]">
+                <p className="font-semibold text-white text-sm truncate">
                   {activeTopGainer.companyName || activeTopGainer.symbol}
                 </p>
                 <span className={`font-mono font-bold text-xs block ${(activeTopGainer.dayChangePercent || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
@@ -166,26 +108,27 @@ export const IpoMarketOverview: React.FC<IpoMarketOverviewProps> = ({
                 </span>
               )}
             </div>
-          </div>
+          </button>
         )}
 
         {activeTopSubscribed && (
-          <div
-            onClick={() => onSelectIpo && onSelectIpo(activeTopSubscribed)}
-            className="p-3.5 rounded-xl glass-panel border border-cyan-500/25 bg-cyan-950/20 flex items-center justify-between gap-3 cursor-pointer hover:border-cyan-500/50 transition"
+          <button
+            type="button"
+            onClick={() => onSelectIpo?.(activeTopSubscribed)}
+            className="w-full text-left p-3.5 rounded-xl border border-white/10 bg-surface flex items-center justify-between gap-3 cursor-pointer hover:border-white/20 transition"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <IpoLogo symbol={activeTopSubscribed.symbol} companyName={activeTopSubscribed.companyName} size="sm" />
               <div className="space-y-0.5 min-w-0">
                 <span className="text-[11px] text-slate-400 font-medium flex items-center gap-1">
                   <BarChart2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                  Peak Subscription Multiple
+                  Most subscribed
                 </span>
-                <p className="font-bold text-white text-sm truncate max-w-[210px]">
+                <p className="font-semibold text-white text-sm truncate">
                   {activeTopSubscribed.companyName || activeTopSubscribed.symbol}
                 </p>
                 <span className="font-mono font-bold text-xs text-cyan-300 block">
-                  {activeTopSubscribed.currentSubscription}x Subscribed
+                  {activeTopSubscribed.currentSubscription}x subscribed
                 </span>
               </div>
             </div>
@@ -195,44 +138,45 @@ export const IpoMarketOverview: React.FC<IpoMarketOverviewProps> = ({
                   ? `QIB: ${activeTopSubscribed.qibSubscription}x`
                   : activeTopSubscribed.retailSubscription > 0
                   ? `Retail: ${activeTopSubscribed.retailSubscription}x`
-                  : `${activeTopSubscribed.currentSubscription}x Subscribed`}
+                  : `${activeTopSubscribed.currentSubscription}x subscribed`}
               </span>
             </div>
-          </div>
+          </button>
         )}
 
         {activeTopGmp && (
-          <div
-            onClick={() => onSelectIpo && onSelectIpo(activeTopGmp)}
-            className="p-3.5 rounded-xl glass-panel border border-purple-500/25 bg-purple-950/20 flex items-center justify-between gap-3 cursor-pointer hover:border-purple-500/50 transition"
+          <button
+            type="button"
+            onClick={() => onSelectIpo?.(activeTopGmp)}
+            className="w-full text-left p-3.5 rounded-xl border border-white/10 bg-surface flex items-center justify-between gap-3 cursor-pointer hover:border-white/20 transition"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <IpoLogo symbol={activeTopGmp.symbol} companyName={activeTopGmp.companyName} size="sm" />
               <div className="space-y-0.5 min-w-0">
                 <span className="text-[11px] text-slate-400 font-medium flex items-center gap-1">
                   <Flame className="w-3.5 h-3.5 text-purple-400 shrink-0" />
-                  <span>Highest Estimated GMP</span>
+                  <span>Highest GMP</span>
                   {activeTopGmp.isAiPredictedGmp && (
                     <span className="px-1 py-0.2 rounded text-[8px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                      AI ML
+                      Estimated
                     </span>
                   )}
                 </span>
-                <p className="font-bold text-white text-sm truncate max-w-[210px]">
+                <p className="font-semibold text-white text-sm truncate">
                   {activeTopGmp.companyName || activeTopGmp.symbol}
                 </p>
                 <span className="font-mono font-bold text-xs text-purple-300 block">
-                  +{activeTopGmp.gmpPercent}% Premium
+                  +{activeTopGmp.gmpPercent}% premium
                 </span>
               </div>
             </div>
             <div className="text-right shrink-0">
               <span className="font-mono text-xs font-bold text-purple-300 block">+₹{activeTopGmp.gmp}</span>
               <span className="text-[10px] text-slate-400 font-mono">
-                {activeTopGmp.isAiPredictedGmp ? 'AI Predicted' : 'Unofficial GMP'}
+                {activeTopGmp.isAiPredictedGmp ? 'Model estimate' : 'Unofficial GMP'}
               </span>
             </div>
-          </div>
+          </button>
         )}
       </div>
     </div>

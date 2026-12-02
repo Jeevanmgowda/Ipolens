@@ -101,20 +101,13 @@ export const AnchorLockInTracker: React.FC = () => {
   const upcomingCount = records.filter((r) => r.supplyRiskLevel !== 'RELEASED').length;
 
   return (
-    <div className="p-6 rounded-2xl bg-gradient-to-br from-slate-900/90 via-slate-950 to-slate-900/90 border border-white/10 shadow-2xl space-y-6">
+    <div className="p-4 sm:p-6 rounded-2xl bg-surface border border-white/10 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-4">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-purple-500/20 text-purple-300 border border-purple-500/30 flex items-center gap-1">
-              <Lock className="w-3 h-3 text-purple-400" />
-              SEBI Statutory Regulatory Rule
-            </span>
-            <span className="text-[11px] text-slate-400">30-Day & 90-Day Anchor Release Window</span>
-          </div>
-          <h3 className="text-base font-bold text-white tracking-wide">Anchor Investor Lock-In Expiry Tracker</h3>
-          <p className="text-xs text-slate-400 mt-1 max-w-2xl">50% unlocks after 30 days; remaining 50% after 90 days.</p>
+          <h3 className="text-base font-bold text-white">Anchor lock-in expiry</h3>
+          <p className="text-xs text-slate-400 mt-1 max-w-2xl">Anchor investors can sell half their shares 30 days after allotment and the rest after 90 days. Large unlocks can add selling pressure.</p>
           <p className="text-[10px] text-slate-500 mt-1 flex items-center gap-1.5">
-            <span className={`inline-block w-1.5 h-1.5 rounded-full ${error ? 'bg-rose-400' : 'bg-emerald-400 animate-pulse'}`} />
+            <span className={`inline-block w-1.5 h-1.5 rounded-full ${error ? 'bg-rose-400' : 'bg-emerald-400'}`} />
             {asOf ? `Updated ${new Date(asOf).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : 'Loading…'}
             {' · '}
             {nseOpenNow() ? 'refreshes every minute' : 'refreshes every 5 minutes'}
@@ -122,7 +115,7 @@ export const AnchorLockInTracker: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
           <select
             aria-label="Which lock-ins to show"
             value={view}
@@ -140,7 +133,7 @@ export const AnchorLockInTracker: React.FC = () => {
             aria-label="Filter by IPO"
             value={selectedSymbol}
             onChange={(e) => setSelectedSymbol(e.target.value)}
-            className="px-3 py-1.5 rounded-xl bg-slate-900 border border-white/15 text-xs text-white focus:outline-none focus:border-cyan-500 cursor-pointer max-w-[12rem]"
+            className="px-3 py-1.5 rounded-xl bg-slate-900 border border-white/15 text-xs text-white focus:outline-none focus:border-cyan-500 cursor-pointer min-w-0 flex-1 sm:flex-none max-w-[12rem]"
           >
             <option value="ALL">All IPOs ({inView.length})</option>
             {inView.map((r) => (

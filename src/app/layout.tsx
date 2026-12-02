@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from 'next';
 import { connection } from 'next/server';
+import { cookies } from 'next/headers';
 import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
 import { ToastProvider } from '@/components/ui/Toast';
 import { Footer } from '@/components/Footer';
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, SITE_URL } from '@/lib/site';
+import { ACCENT_COOKIE, MODE_COOKIE, MODE_THEME_COLOR, parseAccent, parseMode } from '@/lib/theme';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -31,12 +33,23 @@ export const metadata: Metadata = {
   // Icons come from the file conventions: app/favicon.ico, app/icon.png, app/apple-icon.png.
 };
 
-export const viewport: Viewport = {
-  themeColor: '#060913',
-  colorScheme: 'dark',
-  width: 'device-width',
-  initialScale: 1,
-};
+async function readTheme() {
+  const store = await cookies();
+  return {
+    mode: parseMode(store.get(MODE_COOKIE)?.value),
+    accent: parseAccent(store.get(ACCENT_COOKIE)?.value),
+  };
+}
+
+export async function generateViewport(): Promise<Viewport> {
+  const { mode } = await readTheme();
+  return {
+    themeColor: MODE_THEME_COLOR[mode],
+    colorScheme: mode,
+    width: 'device-width',
+    initialScale: 1,
+  };
+}
 
 export default async function RootLayout({
   children,
@@ -46,9 +59,11 @@ export default async function RootLayout({
   // Render per request so Next.js can apply the CSP nonce from src/proxy.ts
   // (static pages cannot carry a per-request nonce).
   await connection();
+  // Theme comes from a cookie so the first paint already uses the saved choice.
+  const { mode, accent } = await readTheme();
   return (
-    <html lang="en-IN" className="dark h-full antialiased">
-      <body className="min-h-full flex flex-col bg-[#060913] text-slate-100 font-sans overflow-x-hidden">
+    <html lang="en-IN" data-mode={mode} data-accent={accent} className="h-full antialiased" style={{ colorScheme: mode }}>
+      <body className="min-h-full flex flex-col bg-canvas text-slate-100 font-sans overflow-x-hidden">
         <AuthProvider>
           <ToastProvider>
             <div className="flex flex-1 flex-col">{children}</div>

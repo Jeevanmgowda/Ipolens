@@ -147,7 +147,7 @@ export const MultiPanBiddingModal: React.FC<MultiPanBiddingModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
-      <div className="relative w-full max-w-2xl rounded-2xl bg-[#0d1322] border border-white/10 p-6 shadow-2xl my-8">
+      <div className="relative w-full max-w-2xl rounded-2xl bg-surface border border-white/10 p-6 shadow-2xl my-8">
         {/* Header */}
         <div className="flex items-start justify-between pb-4 border-b border-white/10">
           <div>
@@ -320,7 +320,7 @@ export const MultiPanBiddingModal: React.FC<MultiPanBiddingModalProps> = ({
           <button
             onClick={handleBatchSubmit}
             disabled={loading || selectedPanIds.length === 0}
-            className="px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs cursor-pointer transition disabled:opacity-50 flex items-center gap-1.5 shadow-md shadow-cyan-500/20"
+            className="px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs cursor-pointer transition disabled:opacity-50 flex items-center gap-1.5"
           >
             <ShieldCheck className="w-4 h-4" />
             <span>{loading ? 'Submitting & Auditing...' : 'Log Coordinated Bids'}</span>

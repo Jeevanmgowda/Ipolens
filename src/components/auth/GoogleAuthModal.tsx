@@ -371,7 +371,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
     <div
       ref={dialogRef}
       tabIndex={-1}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#02040a]/85 backdrop-blur-md animate-in fade-in duration-150 focus:outline-none"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-canvas/85 backdrop-blur-md animate-in fade-in duration-150 focus:outline-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="google-auth-modal-title"
@@ -379,10 +379,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
         if (e.target === e.currentTarget && !isLoading) onClose();
       }}
     >
-      <div className="relative w-full max-w-md rounded-2xl bg-[#0a101f] border border-white/[0.12] shadow-[0_28px_90px_-15px_rgba(0,0,0,0.9)] overflow-hidden text-slate-100">
-        {/* Top Accent Line */}
-        <div className="h-1 w-full bg-gradient-to-r from-cyan-400 via-teal-400 to-emerald-400" />
-
+      <div className="relative w-full max-w-md rounded-2xl bg-surface border border-white/[0.12] shadow-2xl overflow-hidden text-slate-100">
         <div className="p-6 space-y-5">
           {/* Header */}
           <div className="flex items-start justify-between gap-3">
@@ -422,7 +419,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
           )}
 
           {nonceState.status === 'loading' && (
-            <div className="py-10 rounded-xl bg-[#050811] border border-white/[0.07] flex flex-col items-center justify-center gap-3 text-xs text-slate-400">
+            <div className="py-10 rounded-xl bg-canvas border border-white/[0.07] flex flex-col items-center justify-center gap-3 text-xs text-slate-400">
               <div className="w-5 h-5 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />
               <span>Preparing nonce-bound Google session...</span>
             </div>
@@ -443,7 +440,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
           )}
 
           {nonceState.status === 'error' && (
-            <div className="flex justify-center py-4 rounded-xl bg-[#050811] border border-white/[0.07]">
+            <div className="flex justify-center py-4 rounded-xl bg-canvas border border-white/[0.07]">
               <button
                 type="button"
                 onClick={handleRetry}
@@ -458,7 +455,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
           {nonceState.status === 'ready' && (
             <div className="space-y-4">
               {mode === 'signup' && (
-                <div className="p-4 rounded-xl bg-[#050811] border border-white/[0.08] space-y-3">
+                <div className="p-4 rounded-xl bg-canvas border border-white/[0.08] space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                       Investor Profile Setup
@@ -476,7 +473,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
                         value={investorCategory}
                         onChange={(e) => setInvestorCategory(e.target.value as InvestorCategory)}
                         disabled={isLoading}
-                        className="w-full px-3 py-2 bg-[#0a101f] border border-white/10 rounded-lg text-xs text-white focus:outline-none focus:border-cyan-400 cursor-pointer"
+                        className="w-full px-3 py-2 bg-surface border border-white/10 rounded-lg text-xs text-white focus:outline-none focus:border-cyan-400 cursor-pointer"
                       >
                         <option value="Retail">Retail (≤ ₹2L)</option>
                         <option value="sNII">sNII (₹2L – 10L)</option>
@@ -506,7 +503,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
                             setPrimaryPan(val);
                             if (!val.trim() || PAN_PATTERN.test(val.trim())) setPanError(null);
                           }}
-                          className="w-full pl-8 pr-2.5 py-2 bg-[#0a101f] border border-white/10 rounded-lg text-xs text-white font-mono uppercase placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+                          className="w-full pl-8 pr-2.5 py-2 bg-surface border border-white/10 rounded-lg text-xs text-white font-mono uppercase placeholder-slate-500 focus:outline-none focus:border-cyan-400"
                         />
                       </div>
                     </div>
@@ -514,7 +511,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
                 </div>
               )}
 
-              <div className="rounded-xl bg-[#050811] border border-white/[0.08] p-4 flex flex-col items-center justify-center min-h-[76px]">
+              <div className="rounded-xl bg-canvas border border-white/[0.08] p-4 flex flex-col items-center justify-center min-h-[76px]">
                 {isLoading && (
                   <div className="flex items-center gap-2.5 text-xs text-cyan-300 py-1.5" role="status" aria-live="polite">
                     <div className="w-4 h-4 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin" />

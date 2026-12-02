@@ -72,7 +72,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = memo(({
   return (
     <div
       ref={containerRef}
-      className="tradingview-widget-container w-full rounded-2xl overflow-hidden bg-[#060913] border border-white/10 shadow-2xl relative"
+      className="tradingview-widget-container w-full rounded-2xl overflow-hidden bg-canvas border border-white/10 shadow-2xl relative"
       style={{ height: numHeight, minHeight: numHeight }}
     />
   );

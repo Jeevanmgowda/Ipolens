@@ -163,10 +163,10 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
         <div>
           <h3 className="text-base font-bold text-white flex items-center gap-2">
             <Users className="w-5 h-5 text-cyan-400" />
-            Family PAN & Multi-Account Registry
+            Family PANs
           </h3>
           <p className="text-xs text-slate-400 mt-1">
-            Manage family demat accounts for IPO applications.
+            Add the PANs you apply with, then plan bids across them.
           </p>
         </div>
 
@@ -174,9 +174,9 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
           {profiles.length > 0 && (
             <button
               onClick={onOpenMultiApply}
-              className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs cursor-pointer transition shadow-md shadow-cyan-500/20"
+              className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs cursor-pointer transition"
             >
-              Multi-PAN Bidding Planner
+              Plan bids across PANs
             </button>
           )}
 
@@ -279,7 +279,7 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
       {/* Add PAN Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl bg-[#0d1322] border border-white/10 p-6 shadow-2xl">
+          <div className="w-full max-w-md rounded-2xl bg-surface border border-white/10 p-6 shadow-2xl">
             <h3 className="text-base font-bold text-white mb-1">Add Family PAN Profile</h3>
             <p className="text-xs text-slate-400 mb-4">
               Registered PAN details are validated and masked to ensure compliance and privacy.

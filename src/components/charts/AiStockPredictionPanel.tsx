@@ -47,7 +47,7 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
 
   if (loading && !prediction) {
     return (
-      <div className="w-full rounded-2xl bg-[#080d1a] border border-cyan-500/20 p-6 flex flex-col items-center justify-center gap-3.5 shadow-2xl animate-pulse">
+      <div className="w-full rounded-2xl bg-surface border border-cyan-500/20 p-6 flex flex-col items-center justify-center gap-3.5 shadow-2xl animate-pulse">
         <div className="flex items-center gap-2 text-cyan-400">
           <Sparkles className="w-5 h-5 animate-spin" />
           <span className="font-mono text-sm font-bold tracking-wide">
@@ -64,7 +64,7 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
   if (!prediction) {
     return (
       <div className="space-y-2">
-      <div className="w-full rounded-2xl bg-[#080d1a] border border-white/10 p-5 flex items-center justify-between gap-3">
+      <div className="w-full rounded-2xl bg-surface border border-white/10 p-5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-400">
             <Sparkles className="w-4 h-4" />
@@ -76,7 +76,7 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
         </div>
         <button
           onClick={onRefresh}
-          className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 text-white font-semibold text-xs transition shadow-lg shadow-purple-500/20 flex items-center gap-1.5 cursor-pointer"
+          className="px-4 py-2 rounded-xl bg-purple-600 text-white font-semibold text-xs transition flex items-center gap-1.5 cursor-pointer"
         >
           <Sparkles className="w-3.5 h-3.5" />
           <span>{error ? 'Try again' : 'Analyze with AI'}</span>
@@ -107,17 +107,17 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
 
   const signalBadgeColor =
     signal === 'STRONG BUY'
-      ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40 shadow-emerald-500/15'
+      ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
       : signal === 'BUY'
-      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 shadow-emerald-500/10'
+      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
       : signal === 'HOLD / ACCUMULATE'
-      ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30 shadow-cyan-500/10'
+      ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30'
       : signal === 'TRIM / TAKE PROFIT'
-      ? 'bg-amber-500/20 text-amber-300 border-amber-500/30 shadow-amber-500/10'
-      : 'bg-rose-500/20 text-rose-400 border-rose-500/40 shadow-rose-500/15';
+      ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+      : 'bg-rose-500/20 text-rose-400 border-rose-500/40';
 
   return (
-    <div className="w-full rounded-2xl bg-[#070b16] border border-cyan-500/30 p-4 sm:p-5 shadow-2xl space-y-4">
+    <div className="w-full rounded-2xl bg-canvas border border-cyan-500/30 p-4 sm:p-5 shadow-2xl space-y-4">
       {/* Top Bar: Engine Status & Quick Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -165,7 +165,7 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
 
       {/* Hero Signal & Conviction Banner */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
-        <div className="md:col-span-8 p-3.5 sm:p-4 rounded-xl bg-gradient-to-r from-[#0c1427] to-[#0a1020] border border-white/10 flex flex-col justify-between gap-2.5">
+        <div className="md:col-span-8 p-3.5 sm:p-4 rounded-xl bg-surface border border-white/10 flex flex-col justify-between gap-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <span
@@ -192,7 +192,7 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
               <span className="text-xs font-bold font-mono text-cyan-300">{convictionScore}%</span>
               <div className="w-12 h-1.5 rounded-full bg-slate-800 overflow-hidden">
                 <div
-                  className="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 rounded-full"
+                  className="h-full bg-cyan-400 rounded-full"
                   style={{ width: `${convictionScore}%` }}
                 />
               </div>
@@ -205,7 +205,7 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
         </div>
 
         {/* Risk-to-Reward & Invalidation Card */}
-        <div className="md:col-span-4 p-3.5 rounded-xl bg-[#0c1427] border border-white/10 flex flex-col justify-between gap-2">
+        <div className="md:col-span-4 p-3.5 rounded-xl bg-surface border border-white/10 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">Risk / Reward</span>
             <span className="px-2 py-0.5 rounded text-xs font-mono font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/25">

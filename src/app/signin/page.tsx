@@ -221,7 +221,7 @@ export default function SignInPage() {
               placeholder="you@domain.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full pl-10 pr-3.5 py-2.5 bg-[#050811] border border-white/10 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/50 transition"
+              className="w-full pl-10 pr-3.5 py-2.5 bg-canvas border border-white/10 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/50 transition"
             />
           </div>
         </div>
@@ -250,7 +250,7 @@ export default function SignInPage() {
               placeholder="Enter your password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full pl-10 pr-10 py-2.5 bg-[#050811] border border-white/10 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/50 transition"
+              className="w-full pl-10 pr-10 py-2.5 bg-canvas border border-white/10 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/50 transition"
             />
             <button
               type="button"
@@ -268,7 +268,7 @@ export default function SignInPage() {
             type="checkbox"
             checked={rememberMe}
             onChange={(e) => setRememberMe(e.target.checked)}
-            className="h-4 w-4 rounded bg-[#050811] border-white/20 text-cyan-400 focus:ring-cyan-400/40 focus:ring-offset-0 cursor-pointer"
+            className="h-4 w-4 rounded bg-canvas border-white/20 text-cyan-400 focus:ring-cyan-400/40 focus:ring-offset-0 cursor-pointer"
           />
           <span className="text-xs text-slate-400">Keep me signed in for 30 days on this device</span>
         </label>
@@ -276,7 +276,7 @@ export default function SignInPage() {
         <button
           type="submit"
           disabled={loading}
-          className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-400 to-teal-400 hover:from-cyan-300 hover:to-teal-300 text-slate-950 font-semibold text-sm transition-all shadow-lg shadow-cyan-500/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+          className="w-full py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
         >
           {loading ? (
             <>
@@ -304,7 +304,7 @@ export default function SignInPage() {
         <div
           ref={forgotDialogRef}
           tabIndex={-1}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#02040a]/85 backdrop-blur-md focus:outline-none"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-canvas/85 backdrop-blur-md focus:outline-none"
           role="dialog"
           aria-modal="true"
           aria-labelledby="forgot-title"
@@ -312,8 +312,7 @@ export default function SignInPage() {
             if (e.target === e.currentTarget) setShowForgotModal(false);
           }}
         >
-          <div className="max-w-md w-full rounded-2xl bg-[#0a101f] border border-white/[0.12] shadow-2xl overflow-hidden">
-            <div className="h-1 w-full bg-gradient-to-r from-cyan-400 to-teal-400" />
+          <div className="max-w-md w-full rounded-2xl bg-surface border border-white/[0.12] shadow-2xl overflow-hidden">
             <div className="p-6 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <h3 id="forgot-title" className="text-base font-bold text-white">

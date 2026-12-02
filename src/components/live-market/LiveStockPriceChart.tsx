@@ -631,14 +631,14 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
   return (
     <div className="space-y-4">
       {/* Top Header: Price & Exchange Status Telemetry */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 rounded-2xl bg-[#080d1a] border border-white/10 shadow-lg">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 rounded-2xl bg-surface border border-white/10 shadow-lg">
         <div>
           <div className="flex flex-wrap items-center gap-2 mb-1.5">
             <span className="font-mono font-bold text-white text-lg tracking-tight">NSE:{cleanSymbol}</span>
 
             {/* Upstox Live Badge */}
             {quote && !quote.isMock ? (
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5 shadow-sm shadow-emerald-500/10">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                 Upstox API v2 • NSE Live Feed
               </span>
@@ -689,7 +689,7 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
               onClick={() => setChartType('candle')}
               className={`px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer flex items-center gap-1.5 ${
                 chartType === 'candle'
-                  ? 'bg-emerald-500 text-black shadow-md shadow-emerald-500/20'
+                  ? 'bg-emerald-500 text-black'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -701,7 +701,7 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
               onClick={() => setChartType('line')}
               className={`px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer flex items-center gap-1.5 ${
                 chartType === 'line'
-                  ? 'bg-cyan-500 text-black shadow-md shadow-cyan-500/20'
+                  ? 'bg-cyan-500 text-black'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -713,7 +713,7 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
               onClick={() => setChartType('tradingview')}
               className={`px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer flex items-center gap-1.5 ${
                 chartType === 'tradingview'
-                  ? 'bg-purple-500 text-white shadow-md shadow-purple-500/25'
+                  ? 'bg-purple-500 text-white'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -725,7 +725,7 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
               onClick={() => setShowAiPrediction(!showAiPrediction)}
               className={`px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer flex items-center gap-1.5 ${
                 showAiPrediction
-                  ? 'bg-gradient-to-r from-purple-600 via-indigo-600 to-cyan-500 text-white shadow-md shadow-purple-500/25 border border-purple-400/30'
+                  ? 'bg-purple-600 text-white border border-purple-400/30'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -804,7 +804,7 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
       )}
 
       {/* Chart Canvas Container */}
-      <div className="rounded-2xl overflow-hidden bg-[#060a14] border border-white/10 p-3 sm:p-4 shadow-2xl relative min-h-[420px]">
+      <div className="rounded-2xl overflow-hidden bg-canvas border border-white/10 p-3 sm:p-4 shadow-2xl relative min-h-[420px]">
         {chartType === 'tradingview' ? (
           <TradingViewChart symbol={cleanSymbol} height={480} />
         ) : loading && candles.length === 0 ? (

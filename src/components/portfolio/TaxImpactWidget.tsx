@@ -71,7 +71,7 @@ export const TaxImpactWidget: React.FC<TaxImpactWidgetProps> = ({
   const tax = calculateTax();
 
   return (
-    <div className="p-6 rounded-2xl bg-gradient-to-br from-slate-900/90 via-slate-950 to-slate-900/90 border border-white/10 shadow-2xl space-y-6">
+    <div className="p-6 rounded-2xl bg-surface border border-white/10 shadow-2xl space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-4">
         <div>
@@ -98,7 +98,7 @@ export const TaxImpactWidget: React.FC<TaxImpactWidgetProps> = ({
             onClick={() => setHoldingPeriod('STCG')}
             className={`px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer ${
               holdingPeriod === 'STCG'
-                ? 'bg-gradient-to-r from-cyan-500 to-teal-400 text-black shadow-md'
+                ? 'bg-cyan-500 text-black shadow-md'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
@@ -109,7 +109,7 @@ export const TaxImpactWidget: React.FC<TaxImpactWidgetProps> = ({
             onClick={() => setHoldingPeriod('LTCG')}
             className={`px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer ${
               holdingPeriod === 'LTCG'
-                ? 'bg-gradient-to-r from-emerald-500 to-teal-400 text-black shadow-md'
+                ? 'bg-emerald-500 text-black shadow-md'
                 : 'text-slate-400 hover:text-white'
             }`}
           >

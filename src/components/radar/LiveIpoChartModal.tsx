@@ -170,9 +170,9 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/85 backdrop-blur-md p-3 sm:p-6 flex items-start justify-center">
       {/* Modal Container: Starts at the top, max-h-[92vh] to fit gracefully inside viewport */}
-      <div className="relative w-full max-w-5xl rounded-2xl bg-[#080d1a] border border-white/10 shadow-2xl overflow-hidden my-4 sm:my-6 flex flex-col max-h-[92vh]">
+      <div className="relative w-full max-w-5xl rounded-2xl bg-surface border border-white/10 shadow-2xl overflow-hidden my-4 sm:my-6 flex flex-col max-h-[92vh]">
         {/* Sticky Header: Locked at the top of the modal, never pushed off-screen */}
-        <div className="shrink-0 p-4 sm:p-5 border-b border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#080d1a] z-20">
+        <div className="shrink-0 p-4 sm:p-5 border-b border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-surface z-20">
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="px-2.5 py-0.5 rounded text-xs font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
@@ -233,7 +233,7 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
                 onClick={() => setChartMode('tradingview')}
                 className={`px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer flex items-center gap-1.5 ${
                   chartMode === 'tradingview'
-                    ? 'bg-purple-500 text-white shadow-md shadow-purple-500/25'
+                    ? 'bg-purple-500 text-white'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -244,7 +244,7 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
                 onClick={() => setChartMode('native')}
                 className={`px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer flex items-center gap-1.5 ${
                   chartMode === 'native'
-                    ? 'bg-cyan-500 text-black shadow-md shadow-cyan-500/25'
+                    ? 'bg-cyan-500 text-black'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -255,7 +255,7 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
                 onClick={() => setShowAiPrediction(!showAiPrediction)}
                 className={`px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer flex items-center gap-1.5 ${
                   showAiPrediction
-                    ? 'bg-gradient-to-r from-purple-600 via-indigo-600 to-cyan-500 text-white shadow-md shadow-purple-500/25 border border-purple-400/30'
+                    ? 'bg-purple-600 text-white border border-purple-400/30'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -327,7 +327,7 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
 
           {/* Unlisted Issue Explanatory Banner */}
           {isUnlisted && (
-            <div className="px-4 sm:px-6 py-3 bg-gradient-to-r from-cyan-950/40 to-slate-900/40 border-b border-cyan-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="px-4 sm:px-6 py-3 bg-surface border-b border-cyan-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
               <div className="flex items-start sm:items-center gap-2.5 text-cyan-300">
                 <Info className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5 sm:mt-0" />
                 <span>
@@ -350,7 +350,7 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
                     onClick={() => setRange(tf.value)}
                     className={`px-3 py-1 rounded-lg font-semibold transition cursor-pointer ${
                       range === tf.value
-                        ? 'bg-cyan-500 text-black shadow-md shadow-cyan-500/20'
+                        ? 'bg-cyan-500 text-black'
                         : 'text-slate-400 hover:text-white hover:bg-white/5'
                     }`}
                   >
@@ -377,7 +377,7 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
           )}
 
           {/* Main Chart Canvas Area */}
-          <div className="p-4 sm:p-6 bg-[#060913]">
+          <div className="p-4 sm:p-6 bg-canvas">
             {chartMode === 'tradingview' ? (
               /* Mode 1: Official TradingView Interactive Live Real-Time Chart */
               <div className="space-y-2">

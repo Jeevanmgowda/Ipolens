@@ -254,7 +254,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md overflow-y-auto">
-      <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl bg-[#0b101d] border border-white/10 shadow-2xl overflow-hidden my-auto sm:my-4">
+      <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl bg-surface border border-white/10 shadow-2xl overflow-hidden my-auto sm:my-4">
         {/* Modal Header */}
         <div className="p-5 sm:p-6 border-b border-white/10 flex items-start justify-between bg-slate-950/60 shrink-0">
           <div>
@@ -580,7 +580,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     </div>
                     <div className="w-full bg-slate-800/80 h-2 rounded-full overflow-hidden mt-3">
                       <div
-                        className="h-full bg-gradient-to-r from-cyan-500 to-teal-400 rounded-full transition-all duration-500"
+                        className="h-full bg-cyan-500 rounded-full transition-all duration-500"
                         style={{ width: `${getBarWidth(retailSub)}%` }}
                       />
                     </div>
@@ -604,7 +604,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     </div>
                     <div className="w-full bg-slate-800/80 h-2 rounded-full overflow-hidden mt-3">
                       <div
-                        className="h-full bg-gradient-to-r from-purple-500 to-indigo-400 rounded-full transition-all duration-500"
+                        className="h-full bg-purple-500 rounded-full transition-all duration-500"
                         style={{ width: `${getBarWidth(niiSub)}%` }}
                       />
                     </div>
@@ -628,7 +628,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     </div>
                     <div className="w-full bg-slate-800/80 h-2 rounded-full overflow-hidden mt-3">
                       <div
-                        className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full transition-all duration-500"
+                        className="h-full bg-emerald-500 rounded-full transition-all duration-500"
                         style={{ width: `${getBarWidth(qibSub)}%` }}
                       />
                     </div>
@@ -652,7 +652,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     </div>
                     <div className="w-full bg-slate-800/80 h-2 rounded-full overflow-hidden mt-3">
                       <div
-                        className="h-full bg-gradient-to-r from-amber-500 to-orange-400 rounded-full transition-all duration-500"
+                        className="h-full bg-amber-500 rounded-full transition-all duration-500"
                         style={{ width: `${getBarWidth(totalSub)}%` }}
                       />
                     </div>
@@ -874,7 +874,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                 </div>
 
                 {/* ML Model Prediction Box */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-emerald-950/40 to-slate-900/60 border border-emerald-500/30 flex flex-col justify-between shadow-lg shadow-emerald-500/5">
+                <div className="p-4 sm:p-5 rounded-2xl bg-surface border border-emerald-500/30 flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between">
                       <span className="text-xs text-emerald-300 font-bold flex items-center gap-1.5">
@@ -1090,7 +1090,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     const price = cutoffPrice > 0 ? cutoffPrice : (detail?.minInvestment && detail?.lotSize ? detail.minInvestment / detail.lotSize : 100);
                     onApplyWithPans(symbol, companyName, price, lotSize);
                   }}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs cursor-pointer transition shadow-md shadow-cyan-500/20"
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs cursor-pointer transition"
                 >
                   <Users className="w-3.5 h-3.5" />
                   <span>Apply via Family PANs</span>
@@ -1101,7 +1101,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                 href={detail?.registrarUrl || 'https://linkintime.co.in'}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-xs cursor-pointer transition shadow-md shadow-emerald-500/20"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-semibold text-xs cursor-pointer transition"
               >
                 <CheckCircle className="w-3.5 h-3.5" />
                 <span>Check Allotment on Registrar</span>
@@ -1109,7 +1109,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
             ) : isListed ? (
               <button
                 onClick={() => setActiveSubTab('chart')}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 text-white font-semibold text-xs cursor-pointer transition shadow-md shadow-purple-500/20"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 text-white font-semibold text-xs cursor-pointer transition"
               >
                 <TrendingUp className="w-3.5 h-3.5" />
                 <span>View Full Market Chart</span>
@@ -1122,7 +1122,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     const price = cutoffPrice > 0 ? cutoffPrice : (detail?.minInvestment && detail?.lotSize ? detail.minInvestment / detail.lotSize : 100);
                     onApplyWithPans(symbol, companyName, price, lotSize);
                   }}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-500 hover:bg-blue-400 text-black font-semibold text-xs cursor-pointer transition shadow-md shadow-blue-500/20"
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-500 hover:bg-blue-400 text-black font-semibold text-xs cursor-pointer transition"
                 >
                   <Calendar className="w-3.5 h-3.5" />
                   <span>Pre-Bidding Allocation</span>

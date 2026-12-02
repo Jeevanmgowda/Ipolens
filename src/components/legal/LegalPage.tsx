@@ -14,7 +14,7 @@ interface LegalPageProps {
 /** Shared shell for the legal and information pages. */
 export function LegalPage({ title, intro, children, draft = true }: LegalPageProps) {
   return (
-    <div className="flex min-h-screen flex-col bg-[#060913] text-slate-100">
+    <div className="flex min-h-screen flex-col bg-canvas text-slate-100">
       <Navbar />
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-10 sm:px-6">
         <nav aria-label="Breadcrumb" className="mb-4 text-xs text-slate-500">

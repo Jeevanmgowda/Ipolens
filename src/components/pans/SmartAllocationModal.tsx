@@ -258,11 +258,11 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md overflow-y-auto">
-      <div className="relative w-full max-w-4xl bg-[#0a0f1d] border border-white/10 rounded-2xl shadow-2xl overflow-hidden my-auto flex flex-col max-h-[92vh]">
+      <div className="relative w-full max-w-4xl bg-surface border border-white/10 rounded-2xl shadow-2xl overflow-hidden my-auto flex flex-col max-h-[92vh]">
         {/* Modal Header */}
         <div className="p-5 border-b border-white/10 bg-slate-900/60 flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-gradient-to-br from-cyan-500/20 to-purple-500/20 border border-cyan-500/30 text-cyan-400">
+            <div className="p-2.5 rounded-xl bg-cyan-500/20 border border-cyan-500/30 text-cyan-400">
               <Sparkles className="w-6 h-6" />
             </div>
             <div>
@@ -307,7 +307,7 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
                     onClick={() => setSelectedSymbol(ipo.symbol)}
                     className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-1.5 ${
                       isSelected
-                        ? 'bg-cyan-500/10 border-cyan-500/50 shadow-md shadow-cyan-500/10 text-white'
+                        ? 'bg-cyan-500/10 border-cyan-500/50 text-white'
                         : 'bg-slate-900/40 border-white/5 hover:border-white/20 text-slate-300'
                     }`}
                   >
@@ -475,7 +475,7 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
 
           {/* Step 3: Probability Uplift Comparison Hero Card */}
           {result && (
-            <div className="p-5 rounded-2xl bg-gradient-to-br from-cyan-950/40 via-slate-900/60 to-purple-950/40 border border-cyan-500/30 shadow-xl space-y-4">
+            <div className="p-5 rounded-2xl bg-surface border border-cyan-500/30 shadow-xl space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
                   <span className="text-[10px] font-bold tracking-wider text-cyan-400 uppercase">
@@ -527,7 +527,7 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
                   </div>
                   <div className="w-full h-3 bg-slate-800 rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-gradient-to-r from-cyan-400 via-purple-400 to-emerald-400 rounded-full transition-all duration-700 shadow-md shadow-cyan-500/50"
+                      className="h-full bg-cyan-400 rounded-full transition-all duration-700"
                       style={{
                         width: `${Math.min(
                           100,
@@ -714,7 +714,7 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
                 type="button"
                 onClick={handleExecuteBids}
                 disabled={submitting || optimizing}
-                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 via-indigo-500 to-purple-500 hover:from-cyan-400 hover:to-purple-400 text-white text-xs font-bold shadow-lg shadow-cyan-500/20 transition cursor-pointer disabled:opacity-50"
+                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black text-xs font-bold transition cursor-pointer disabled:opacity-50"
               >
                 {submitting ? (
                   <>

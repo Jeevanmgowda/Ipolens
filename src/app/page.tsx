@@ -89,7 +89,7 @@ export default function Home() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#060913] text-slate-100">
+    <div className="min-h-screen flex flex-col bg-canvas text-slate-100">
       {/* Global Navigation Header */}
       <Navbar
         activeTab={activeTab}

@@ -196,7 +196,7 @@ export default function SignUpPage() {
               placeholder="Your legal name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full pl-10 pr-3.5 py-2.5 bg-[#050811] border border-white/10 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400/50 transition"
+              className="w-full pl-10 pr-3.5 py-2.5 bg-canvas border border-white/10 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400/50 transition"
             />
           </div>
         </div>
@@ -215,7 +215,7 @@ export default function SignUpPage() {
               placeholder="you@domain.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full pl-10 pr-3.5 py-2.5 bg-[#050811] border border-white/10 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400/50 transition"
+              className="w-full pl-10 pr-3.5 py-2.5 bg-canvas border border-white/10 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400/50 transition"
             />
           </div>
         </div>
@@ -234,7 +234,7 @@ export default function SignUpPage() {
               placeholder="Minimum 10 characters"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full pl-10 pr-10 py-2.5 bg-[#050811] border border-white/10 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400/50 transition"
+              className="w-full pl-10 pr-10 py-2.5 bg-canvas border border-white/10 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400/50 transition"
             />
             <button
               type="button"
@@ -314,7 +314,7 @@ export default function SignUpPage() {
               id="signup-category"
               value={investorCategory}
               onChange={(e) => setInvestorCategory(e.target.value as InvestorCategory)}
-              className="w-full px-3 py-2.5 bg-[#050811] border border-white/10 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-400 cursor-pointer"
+              className="w-full px-3 py-2.5 bg-canvas border border-white/10 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-400 cursor-pointer"
             >
               <option value="Retail">Retail (≤ ₹2 Lakh)</option>
               <option value="sNII">sNII (₹2 – 10 Lakh)</option>
@@ -339,7 +339,7 @@ export default function SignUpPage() {
                 placeholder="ABCDE1234F"
                 value={primaryPan}
                 onChange={(e) => setPrimaryPan(e.target.value.toUpperCase())}
-                className="w-full pl-9 pr-3 py-2.5 bg-[#050811] border border-white/10 rounded-xl text-xs text-white uppercase placeholder-slate-500 focus:outline-none focus:border-emerald-400 font-mono tracking-wider transition"
+                className="w-full pl-9 pr-3 py-2.5 bg-canvas border border-white/10 rounded-xl text-xs text-white uppercase placeholder-slate-500 focus:outline-none focus:border-emerald-400 font-mono tracking-wider transition"
               />
             </div>
           </div>
@@ -350,7 +350,7 @@ export default function SignUpPage() {
             type="checkbox"
             checked={termsAccepted}
             onChange={(e) => setTermsAccepted(e.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded bg-[#050811] border-white/20 text-emerald-400 focus:ring-emerald-400/40 focus:ring-offset-0 cursor-pointer"
+            className="mt-0.5 h-4 w-4 rounded bg-canvas border-white/20 text-emerald-400 focus:ring-emerald-400/40 focus:ring-offset-0 cursor-pointer"
           />
           <span className="text-xs text-slate-400 leading-relaxed">
             I agree to the{' '}
@@ -372,7 +372,7 @@ export default function SignUpPage() {
         <button
           type="submit"
           disabled={loading}
-          className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 hover:from-emerald-300 hover:to-teal-300 text-slate-950 font-semibold text-sm transition-all shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+          className="w-full py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
         >
           {loading ? (
             <>

@@ -324,7 +324,7 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
                           </div>
                           <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden relative">
                             <div
-                              className="h-full bg-gradient-to-r from-cyan-500 to-emerald-400 rounded-full"
+                              className="h-full bg-cyan-500 rounded-full"
                               style={{ width: `${currentPos}%` }}
                             />
                           </div>
@@ -389,7 +389,7 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
               <div
                 key={item.symbol}
                 onClick={() => setSelectedChartSymbol({ symbol: item.symbol, companyName: item.companyName })}
-                className="group relative p-5 rounded-2xl bg-slate-900/60 hover:bg-slate-900/90 border border-white/10 hover:border-cyan-500/40 transition-all duration-300 cursor-pointer flex flex-col justify-between space-y-4 shadow-lg hover:shadow-cyan-500/10"
+                className="group relative p-5 rounded-2xl bg-slate-900/60 hover:bg-slate-900/90 border border-white/10 hover:border-cyan-500/40 transition-all duration-300 cursor-pointer flex flex-col justify-between space-y-4"
               >
                 {/* Header: Company & Ticker */}
                 <div className="flex items-start justify-between gap-2">
@@ -450,7 +450,7 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
                   </div>
                   <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-gradient-to-r from-cyan-500 to-emerald-400 rounded-full"
+                      className="h-full bg-cyan-500 rounded-full"
                       style={{ width: `${currentPos}%` }}
                     />
                   </div>
