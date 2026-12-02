@@ -10,30 +10,119 @@ export class UpstreamError extends Error {
   }
 }
 
+function toAbortError(reason: unknown): Error {
+  if (reason instanceof Error) return reason;
+  return new DOMException(typeof reason === 'string' && reason ? reason : 'The operation was aborted due to timeout', 'TimeoutError');
+}
+
+function cancelBodyQuietly(res: Response): void {
+  try {
+    void res.body?.cancel?.()?.catch?.(() => {});
+  } catch {
+    // Ignore errors when the body stream is already locked or closed.
+  }
+}
+
+async function readTextWithSignal(res: Response, signal: AbortSignal): Promise<string> {
+  if (signal.aborted) {
+    cancelBodyQuietly(res);
+    throw toAbortError(signal.reason);
+  }
+  return await new Promise<string>((resolve, reject) => {
+    const onAbort = () => {
+      cancelBodyQuietly(res);
+      reject(toAbortError(signal.reason));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    res.text().then(
+      (text) => {
+        signal.removeEventListener('abort', onAbort);
+        if (signal.aborted) {
+          reject(toAbortError(signal.reason));
+          return;
+        }
+        resolve(text);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
+function sleepWithSignal(ms: number, signal?: AbortSignal | null): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener('abort', finish, { once: true });
+  });
+}
+
 export async function fetchText(
   source: string,
   url: string,
   init: RequestInit & { timeoutMs?: number; retries?: number } = {}
 ): Promise<string> {
-  const { timeoutMs = 15000, retries = 2, headers, ...rest } = init;
+  const { timeoutMs = 15000, retries = 2, headers, signal: externalSignal, ...rest } = init;
   const mergedHeaders = new Headers(headers);
   if (!mergedHeaders.has('User-Agent')) mergedHeaders.set('User-Agent', BROWSER_UA);
   if (!mergedHeaders.has('Accept-Language')) mergedHeaders.set('Accept-Language', 'en-US,en;q=0.9');
   let lastErr: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
+    if (externalSignal?.aborted) {
+      throw new UpstreamError(source, toAbortError(externalSignal.reason).message);
+    }
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+    }, timeoutMs);
+    const forwardAbort = (src: AbortSignal) => () => controller.abort(src.reason);
+    const onTimeout = forwardAbort(timeoutSignal);
+    timeoutSignal.addEventListener('abort', onTimeout, { once: true });
+    const onExternal = externalSignal ? forwardAbort(externalSignal) : undefined;
+    if (externalSignal && onExternal) {
+      if (externalSignal.aborted) {
+        controller.abort(externalSignal.reason);
+      } else {
+        externalSignal.addEventListener('abort', onExternal, { once: true });
+      }
+    }
     try {
       const res = await fetch(url, {
         ...rest,
         headers: mergedHeaders,
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: controller.signal,
         cache: 'no-store',
       });
-      if (!res.ok) throw new UpstreamError(source, `HTTP ${res.status} for ${url}`, res.status);
-      return await res.text();
+      if (!res.ok) {
+        cancelBodyQuietly(res);
+        throw new UpstreamError(source, `HTTP ${res.status} for ${url}`, res.status);
+      }
+      return await readTextWithSignal(res, controller.signal);
     } catch (err) {
       lastErr = err;
+      if (externalSignal?.aborted) break;
       if (err instanceof UpstreamError && err.status && err.status < 500 && err.status !== 429) break;
-      if (attempt < retries) await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
+      if (attempt < retries) {
+        await sleepWithSignal(1000 * 2 ** attempt, externalSignal);
+        if (externalSignal?.aborted) {
+          lastErr = toAbortError(externalSignal.reason);
+          break;
+        }
+      }
+    } finally {
+      clearTimeout(timer);
+      timeoutSignal.removeEventListener('abort', onTimeout);
+      if (externalSignal && onExternal) {
+        externalSignal.removeEventListener('abort', onExternal);
+      }
     }
   }
   if (lastErr instanceof UpstreamError) throw lastErr;
