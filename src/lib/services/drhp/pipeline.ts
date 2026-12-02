@@ -416,7 +416,7 @@ export async function runAutoAnalyses(opts: { max?: number; now?: Date; analyse?
     try {
       const status = await analyse(ipo.symbol);
       report.processed.push({ symbol: ipo.symbol, state: status.state });
-      analysedToday++;
+      analysedToday = await analysesStartedToday(opts.now);
       if (status.state === 'READY') succeeded++;
     } catch (err) {
       report.processed.push({ symbol: ipo.symbol, state: 'FAILED', error: (err as Error).message.slice(0, 300) });

@@ -424,6 +424,65 @@ describe('DRHP pipeline', () => {
     expect(refreshed.updatedAt.getTime()).toBeGreaterThan(recorded.updatedAt.getTime());
     expect((await pendingCandidates()).map((r) => r.symbol)).toEqual(['DLOTHER', 'DLFAIL', 'DLOLDER']);
   });
+
+  it('does not consume daily analysis budget on document-only failures that do not persist an analysis row', async () => {
+    const { getDb, schema } = await import('@/db');
+    const { BadRequestError } = await import('@/lib/services/drhp/config');
+    const { analyseIpo, runAutoAnalyses } = await import('@/lib/services/drhp/pipeline');
+
+    await seedIpo({
+      id: 'ig_doconly_fail',
+      symbol: 'DOCFAIL',
+      openDate: '2020-01-01',
+      closeDate: '2099-01-01',
+      listingDate: '2099-01-05',
+      extra: { rhpUrl: 'https://www.bseindia.com/docfail.pdf' },
+    });
+    await seedIpo({
+      id: 'ig_doconly_next',
+      symbol: 'DOCNEXT',
+      openDate: '2099-01-02',
+      closeDate: '2099-01-03',
+      listingDate: '2099-01-08',
+      extra: { rhpUrl: 'https://www.bseindia.com/docnext.pdf' },
+    });
+
+    state.downloadError = new BadRequestError('The downloaded file is not a PDF.');
+    process.env.DRHP_AUTO_DAILY_LIMIT = '1';
+    try {
+      const seen: string[] = [];
+      const analyse = vi.fn(async (symbol: string) => {
+        seen.push(symbol);
+        if (symbol === 'DOCFAIL') {
+          // Real analyseIpo records a FAILED document row and returns FAILED status without inserting into drhp_analyses.
+          return analyseIpo(symbol);
+        }
+        await getDb().insert(schema.drhpDocumentsTable).values({
+          id: `d_${symbol}`,
+          userId: 'system',
+          symbol,
+          sha256: symbol.padEnd(64, '1'),
+          status: 'READY',
+        });
+        await getDb().insert(schema.drhpAnalysesTable).values({
+          documentId: `d_${symbol}`,
+          model: 'm',
+          status: 'READY',
+        });
+        return { state: 'READY' } as never;
+      });
+
+      const report = await runAutoAnalyses({ max: 1, analyse });
+      expect(seen).toEqual(['DOCFAIL', 'DOCNEXT']);
+      expect(report.analysedToday).toBe(1);
+      expect(report.processed.map((p) => [p.symbol, p.state])).toEqual([
+        ['DOCFAIL', 'PROCESSING'],
+        ['DOCNEXT', 'READY'],
+      ]);
+    } finally {
+      delete process.env.DRHP_AUTO_DAILY_LIMIT;
+    }
+  });
 });
 
 describe('DRHP results in the existing analyst screen', () => {
