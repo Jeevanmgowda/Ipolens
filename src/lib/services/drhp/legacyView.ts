@@ -11,6 +11,7 @@ import type { DrhpAnalysisResult } from './analyst.service';
 import type { IpoDrhpStatus } from './pipeline';
 import type { SectionOutlineEntry } from './document.service';
 import { SECTION_LABELS, type DrhpSection } from './document-parsing';
+import { chronologicalFullYears } from './scoring';
 
 /**
  * Maps the real DRHP analyst output (page-cited extraction + deterministic 4-factor score) to the
@@ -198,7 +199,7 @@ export function buildSections(r: DrhpAnalysisResult, outline: SectionOutlineEntr
 
 export function toUiAnalysis(status: IpoDrhpStatus, companyName?: string, outline: SectionOutlineEntry[] = []): UiAnalysis {
   const r = status.result as DrhpAnalysisResult;
-  const full = r.financials.periods.filter((p) => p.isFullYear);
+  const full = chronologicalFullYears(r.financials.periods);
   const first = full[0];
   const last = full[full.length - 1];
   const years = Math.max(1, full.length - 1);

@@ -119,15 +119,24 @@ export async function retrieveMany(
 ): Promise<RetrievedChunk[]> {
   // Query embeddings only help when the document has embedded chunks; otherwise skip the calls.
   const embeddings = (await hasEmbeddings(documentId)) ? await queryEmbeddings(queries) : queries.map(() => null);
-  const seen = new Map<number, RetrievedChunk>();
+  const perQuery: RetrievedChunk[][] = [];
   for (let i = 0; i < queries.length; i++) {
     const hits = await retrieve(documentId, queries[i], { k: opts.kPerQuery ?? 5, sections: opts.sections, embedding: embeddings[i] });
-    for (const h of hits) if (!seen.has(h.id) || seen.get(h.id)!.score < h.score) seen.set(h.id, h);
+    perQuery.push([...hits].sort((a, b) => b.score - a.score));
   }
-  return [...seen.values()]
-    .sort((a, b) => b.score - a.score)
-    .slice(0, opts.maxChunks ?? 14)
-    .sort((a, b) => a.pageStart - b.pageStart);
+  // Round-robin by rank, so every query keeps its best excerpts even under a small cap
+  // (a global top-N by score can leave a whole topic, e.g. the cash-flow statement, out).
+  const limit = opts.maxChunks ?? 14;
+  const picked = new Map<number, RetrievedChunk>();
+  const depth = Math.max(0, ...perQuery.map((h) => h.length));
+  for (let rank = 0; rank < depth && picked.size < limit; rank++) {
+    for (const hits of perQuery) {
+      const h = hits[rank];
+      if (h && !picked.has(h.id)) picked.set(h.id, h);
+      if (picked.size >= limit) break;
+    }
+  }
+  return [...picked.values()].sort((a, b) => a.pageStart - b.pageStart);
 }
 
 export function formatContext(chunks: RetrievedChunk[]): string {
