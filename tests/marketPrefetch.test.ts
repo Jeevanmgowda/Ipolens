@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { cachedJson } from '@/lib/client/marketPrefetch';
+import { cachedJson, prefetchForCard, prefetchJson, radarCandlesUrl, stockOhlcUrl, TTL } from '@/lib/client/marketPrefetch';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -107,5 +107,79 @@ describe('cachedJson cache ownership cleanup', () => {
     const cachedAfterReject = await cachedJson<{ success: boolean; v: number }>(urlReject, 60_000);
     expect(cachedAfterReject).toEqual({ success: true, v: 9 });
     expect(rejectCalls).toBe(2);
+  });
+
+  it('re-validates prefetched promises against skipCacheIf and reuses valid prefetched candles', async () => {
+    const emptyUrl = '/api/market/PREFETCH-EMPTY/ohlc?timeframe=1m';
+    const validUrl = '/api/market/PREFETCH-VALID/ohlc?timeframe=1m';
+    let emptyCalls = 0;
+    let validCalls = 0;
+    let radarCalls = 0;
+    let liveOhlcCalls = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === emptyUrl) {
+        emptyCalls++;
+        const payload = emptyCalls === 1 ? { success: true, data: [] } : { success: true, data: [{ close: 101 }] };
+        return new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url === validUrl) {
+        validCalls++;
+        return new Response(JSON.stringify({ success: true, data: [{ close: 202 }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url === radarCandlesUrl('RADARSYM', '1D')) {
+        radarCalls++;
+        const payload = radarCalls === 1 ? { success: true, candles: [] } : { success: true, candles: [{ c: 303 }] };
+        return new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url === stockOhlcUrl('LIVESYM', '1m')) {
+        liveOhlcCalls++;
+        const payload = liveOhlcCalls === 1 ? { success: true, data: [] } : { success: true, data: [{ close: 404 }] };
+        return new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({ success: true, data: {} }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    // Unfiltered prefetch returns empty payload -> caller with skipCacheIf retries instead of reusing empty data.
+    prefetchJson(emptyUrl, TTL.candles);
+    const recovered = await cachedJson<{ success: boolean; data: Array<{ close: number }> }>(emptyUrl, TTL.candles, {
+      skipCacheIf: (res) => !Array.isArray(res?.data) || res.data.length === 0,
+    });
+    expect(recovered.data).toEqual([{ close: 101 }]);
+    expect(emptyCalls).toBe(2);
+
+    // Valid prefetched payload IS reused without an extra fetch.
+    prefetchJson(validUrl, TTL.candles);
+    const reused = await cachedJson<{ success: boolean; data: Array<{ close: number }> }>(validUrl, TTL.candles, {
+      skipCacheIf: (res) => !Array.isArray(res?.data) || res.data.length === 0,
+    });
+    expect(reused.data).toEqual([{ close: 202 }]);
+    expect(validCalls).toBe(1);
+
+    // prefetchForCard also drops empty candle/OHLC payloads before chart open.
+    prefetchForCard({ symbol: 'RADARSYM', isListed: true }, 'chart', 'radar');
+    await new Promise((r) => setTimeout(r, 0));
+    const radarNext = await cachedJson<{ success: boolean; candles: Array<{ c: number }> }>(
+      radarCandlesUrl('RADARSYM', '1D'),
+      TTL.candles
+    );
+    expect(radarNext.candles).toEqual([{ c: 303 }]);
+    expect(radarCalls).toBe(2);
+
+    prefetchForCard({ symbol: 'LIVESYM', isListed: true }, 'chart', 'live-market');
+    await new Promise((r) => setTimeout(r, 0));
+    const liveNext = await cachedJson<{ success: boolean; data: Array<{ close: number }> }>(
+      stockOhlcUrl('LIVESYM', '1m'),
+      TTL.candles
+    );
+    expect(liveNext.data).toEqual([{ close: 404 }]);
+    expect(liveOhlcCalls).toBe(2);
   });
 });

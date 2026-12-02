@@ -189,6 +189,168 @@ describe('Live market data for stored IPOs', () => {
     expect(await fetchChart('NOMATCH', '1d', '1y')).toBeNull();
     expect(searchMissCalls).toBe(1);
   });
+
+  it('bounds sequential candidate timeouts within the enclosing fetchChart deadline', async () => {
+    await seed('SLOWCO', 'BSE, NSE', { companyName: 'Slow Company Ltd' });
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const timeoutSpies: number[] = [];
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => {
+      timeoutSpies.push(ms);
+      const controller = new AbortController();
+      setTimeout(() => {
+        controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+      }, ms);
+      return controller.signal;
+    });
+
+    const requestedUrls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) => {
+        requestedUrls.push(url);
+        return new Promise<Response>((_resolve, reject) => {
+          const sig = init?.signal;
+          if (!sig) return;
+          if (sig.aborted) {
+            reject(sig.reason);
+            return;
+          }
+          sig.addEventListener('abort', () => reject(sig.reason), { once: true });
+        });
+      })
+    );
+
+    try {
+      const t0 = Date.now();
+      let finishedAt = 0;
+      const pending = fetchChart('SLOWCO', '1d', '1y').then((r) => {
+        finishedAt = Date.now();
+        return r;
+      });
+      await vi.advanceTimersByTimeAsync(15_000);
+      const result = await pending;
+      const elapsedMs = finishedAt - t0;
+
+      expect(result).toBeNull();
+      // 2 candidates (SLOWCO.NS, SLOWCO.BO) with retries: 0 + bounded search within 7000ms total deadline.
+      expect(elapsedMs).toBeLessThanOrEqual(7000);
+      expect(requestedUrls.filter((u) => u.includes('/chart/'))).toHaveLength(2);
+      expect(timeoutSpies.every((ms) => ms <= 3000)).toBe(true);
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+
+  it('bounds stalled IpoRepository.getBySymbol lookups within the fetchChart deadline without poisoning caches', async () => {
+    await seed('HANGDB', 'NSE SME', { companyName: 'Hang DB Ltd' });
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        requested.push(url);
+        const ticker = decodeURIComponent(url.split('/chart/')[1].split('?')[0]);
+        if (ticker === 'HANGDB-SM.NS') {
+          return new Response(
+            JSON.stringify(chart(150, [140, 145, 150], ['2026-11-25', '2026-11-26', '2026-11-27'])),
+            { status: 200 }
+          );
+        }
+        return new Response('{"chart":{"result":null}}', { status: 404 });
+      })
+    );
+    const getBySymbolSpy = vi
+      .spyOn(IpoRepository, 'getBySymbol')
+      .mockImplementationOnce(
+        () =>
+          new Promise((res) => {
+            setTimeout(() => res(null), 10_000);
+          })
+      );
+
+    try {
+      const t0 = Date.now();
+      let finishedAt = 0;
+      const pending = fetchChart('HANGDB', '1d', '1y').then((r) => {
+        finishedAt = Date.now();
+        return r;
+      });
+      await vi.advanceTimersByTimeAsync(7_000);
+      const first = await pending;
+      expect(first).toBeNull();
+      expect(finishedAt - t0).toBeLessThanOrEqual(7_000);
+
+      // Drain the stalled DB timer, then verify the next call retries DB resolution and succeeds.
+      await vi.advanceTimersByTimeAsync(3_500);
+      const second = await fetchChart('HANGDB', '1d', '1y');
+      expect(second?.ticker).toBe('HANGDB-SM.NS');
+      expect(getBySymbolSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects stalled response bodies within timeoutMs for both chart requests and fallback searches', async () => {
+    await seed('BODYHANG', 'BSE, NSE', { companyName: 'Body Hang Ltd' });
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    let stallResponses = true;
+    const stalledResponse = () =>
+      ({
+        ok: true,
+        status: 200,
+        body: { cancel: vi.fn(() => Promise.resolve()) },
+        text: () => new Promise<string>(() => {}),
+      }) as unknown as Response;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        requested.push(url);
+        if (url.includes('/v1/finance/search')) {
+          if (stallResponses) return stalledResponse();
+          return new Response(
+            JSON.stringify({ quotes: [{ symbol: 'BODYHANGIND.NS', quoteType: 'EQUITY', shortname: 'Body Hang India' }] }),
+            { status: 200 }
+          );
+        }
+        const ticker = decodeURIComponent(url.split('/chart/')[1].split('?')[0]);
+        if (stallResponses && ticker === 'BODYHANG.NS') {
+          return stalledResponse();
+        }
+        if (!stallResponses && ticker === 'BODYHANGIND.NS') {
+          return new Response(
+            JSON.stringify(chart(210, [200, 205, 210], ['2026-11-25', '2026-11-26', '2026-11-27'])),
+            { status: 200 }
+          );
+        }
+        return new Response('{"chart":{"result":null}}', { status: 404 });
+      })
+    );
+
+    try {
+      const t0 = Date.now();
+      let finishedAt = 0;
+      const pending = fetchChart('BODYHANG', '1d', '1y').then((r) => {
+        finishedAt = Date.now();
+        return r;
+      });
+      await vi.advanceTimersByTimeAsync(7_000);
+      const first = await pending;
+      expect(first).toBeNull();
+      // BODYHANG.NS body stall (~3000ms) + BODYHANG.BO 404 + search body stall (~3000ms) <= 7000ms deadline.
+      expect(finishedAt - t0).toBeLessThanOrEqual(7_000);
+      expect(requested.some((u) => u.includes('/v1/finance/search'))).toBe(true);
+
+      // Because stalled bodies timed out instead of succeeding empty, the next attempt retries and recovers.
+      stallResponses = false;
+      const recovered = await fetchChart('BODYHANG', '1d', '1y');
+      expect(recovered?.ticker).toBe('BODYHANGIND.NS');
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('Logo lookups stay on public hosts (SSRF)', () => {

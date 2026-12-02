@@ -22,7 +22,18 @@ export function cachedJson<T = unknown>(
   options?: { force?: boolean; skipCacheIf?: (json: T) => boolean }
 ): Promise<T> {
   const hit = !options?.force ? cache.get(url) : undefined;
-  if (hit && Date.now() - hit.at < hit.ttl) return hit.promise as Promise<T>;
+  if (hit && Date.now() - hit.at < hit.ttl) {
+    if (!options?.skipCacheIf) return hit.promise as Promise<T>;
+    const skipCacheIf = options.skipCacheIf;
+    return hit.promise.then((json) => {
+      if (skipCacheIf(json as T)) {
+        const stillOwned = cache.get(url)?.promise === hit.promise;
+        if (stillOwned) cache.delete(url);
+        return cachedJson<T>(url, ttlMs, { ...options, force: stillOwned });
+      }
+      return json as T;
+    });
+  }
   const deleteIfOwned = () => {
     if (cache.get(url)?.promise === promise) {
       cache.delete(url);
@@ -49,8 +60,12 @@ export function cachedJson<T = unknown>(
   return promise as Promise<T>;
 }
 
-export function prefetchJson(url: string, ttlMs?: number): void {
-  void cachedJson(url, ttlMs).catch(() => {});
+export function prefetchJson<T = unknown>(
+  url: string,
+  ttlMs?: number,
+  options?: { force?: boolean; skipCacheIf?: (json: T) => boolean }
+): void {
+  void cachedJson<T>(url, ttlMs, options).catch(() => {});
 }
 
 const enc = encodeURIComponent;
@@ -105,9 +120,13 @@ export function prefetchForCard(
     return;
   }
   if (surface === 'radar') {
-    prefetchJson(radarCandlesUrl(ipo.symbol, '1D'), TTL.candles);
+    prefetchJson<{ candles?: unknown[] }>(radarCandlesUrl(ipo.symbol, '1D'), TTL.candles, {
+      skipCacheIf: (res) => !Array.isArray(res?.candles) || res.candles.length === 0,
+    });
   } else {
     prefetchJson(stockQuoteUrl(ipo.symbol), TTL.quote);
-    prefetchJson(stockOhlcUrl(ipo.symbol, '1m'), TTL.candles);
+    prefetchJson<{ data?: unknown[] }>(stockOhlcUrl(ipo.symbol, '1m'), TTL.candles, {
+      skipCacheIf: (res) => !Array.isArray(res?.data) || res.data.length === 0,
+    });
   }
 }

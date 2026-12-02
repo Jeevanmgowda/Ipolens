@@ -373,6 +373,13 @@ export class IpoRepository {
     return rows[0] ? toRecord(rows[0]) : null;
   }
 
+  static async getBySymbols(symbols: string[]): Promise<IpoRecord[]> {
+    const clean = [...new Set(symbols.map((s) => s.toUpperCase()).filter(Boolean))];
+    if (!clean.length) return [];
+    const rows = await getDb().select().from(schema.iposTable).where(inArray(schema.iposTable.symbol, clean));
+    return rows.map(toRecord);
+  }
+
   static async getById(id: string): Promise<IpoRecord | null> {
     const rows = await getDb().select().from(schema.iposTable).where(eq(schema.iposTable.id, id)).limit(1);
     return rows[0] ? toRecord(rows[0]) : null;

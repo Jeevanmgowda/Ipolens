@@ -66,22 +66,68 @@ export function cleanSymbol(symbol: string): string {
   return SYMBOL_ALIASES[cleaned] || cleaned;
 }
 
-async function resolve(symbol: string): Promise<{ tickers: string[]; record: IpoRecord | null }> {
+function buildTickerEntry(sym: string, record: IpoRecord | null) {
+  const fromRecord = record ? yahooTickers(record) : [];
+  const generic = /^[A-Z0-9&-]{1,20}$/.test(sym) ? [`${sym}.NS`, `${sym}.BO`] : [];
+  const tickers = [...new Set([...(workingTicker.has(sym) ? [workingTicker.get(sym)!] : []), ...fromRecord, ...generic])];
+  return { tickers, record, expiry: Date.now() + 30 * 60_000 };
+}
+
+async function preloadTickerCache(symbols: string[]): Promise<void> {
+  if (!isDatabaseConfigured()) return;
+  const now = Date.now();
+  const missing = [
+    ...new Set(
+      symbols
+        .map(cleanSymbol)
+        .filter((sym) => sym && !INDEX_TICKERS[sym] && !((tickerCache.get(sym)?.expiry ?? 0) > now))
+    ),
+  ];
+  if (!missing.length) return;
+  const records = await IpoRepository.getBySymbols(missing).catch(() => [] as IpoRecord[]);
+  const bySymbol = new Map(records.map((r) => [r.symbol.toUpperCase(), r]));
+  for (const sym of missing) {
+    tickerCache.set(sym, buildTickerEntry(sym, bySymbol.get(sym) ?? null));
+  }
+}
+
+async function resolve(symbol: string, timeoutMs?: number): Promise<{ tickers: string[]; record: IpoRecord | null; timedOut?: boolean }> {
   const sym = cleanSymbol(symbol);
   if (INDEX_TICKERS[sym]) return { tickers: [INDEX_TICKERS[sym]], record: null };
   const hit = tickerCache.get(sym);
   if (hit && Date.now() < hit.expiry) return hit;
 
   let record: IpoRecord | null = null;
+  let timedOut = false;
   if (isDatabaseConfigured()) {
-    record = await IpoRepository.getBySymbol(sym).catch(() => null);
+    if (timeoutMs !== undefined && timeoutMs <= 0) {
+      timedOut = true;
+    } else {
+      const lookup = IpoRepository.getBySymbol(sym).catch(() => null);
+      if (timeoutMs === undefined) {
+        record = await lookup;
+      } else {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const result = await Promise.race([
+            lookup.then((value) => ({ timedOut: false as const, value })),
+            new Promise<{ timedOut: true; value: null }>((res) => {
+              timer = setTimeout(() => res({ timedOut: true, value: null }), timeoutMs);
+            }),
+          ]);
+          record = result.value;
+          timedOut = result.timedOut;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    }
   }
-  const fromRecord = record ? yahooTickers(record) : [];
-  const generic = /^[A-Z0-9&-]{1,20}$/.test(sym) ? [`${sym}.NS`, `${sym}.BO`] : [];
-  const tickers = [...new Set([...(workingTicker.has(sym) ? [workingTicker.get(sym)!] : []), ...fromRecord, ...generic])];
-  const value = { tickers, record, expiry: Date.now() + 30 * 60_000 };
-  tickerCache.set(sym, value);
-  return value;
+  const value = buildTickerEntry(sym, record);
+  if (!timedOut) {
+    tickerCache.set(sym, value);
+  }
+  return { tickers: value.tickers, record: value.record, timedOut };
 }
 
 function cleanCompanySearchQuery(name: string): string {
@@ -92,7 +138,10 @@ function cleanCompanySearchQuery(name: string): string {
     .trim();
 }
 
-async function searchYahooIndiaTicker(companyName: string): Promise<{ tickers: string[]; failed: boolean }> {
+async function searchYahooIndiaTicker(
+  companyName: string,
+  timeoutMs = 3000
+): Promise<{ tickers: string[]; failed: boolean }> {
   const query = cleanCompanySearchQuery(companyName);
   if (!query) return { tickers: [], failed: false };
   try {
@@ -101,7 +150,7 @@ async function searchYahooIndiaTicker(companyName: string): Promise<{ tickers: s
     }>(
       SOURCE,
       `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(query)}`,
-      { timeoutMs: 5000, retries: 0 }
+      { timeoutMs, retries: 0 }
     );
     const tokens = query
       .toLowerCase()
@@ -122,6 +171,9 @@ async function searchYahooIndiaTicker(companyName: string): Promise<{ tickers: s
   }
 }
 
+const FETCH_CHART_DEADLINE_MS = 7000;
+const CHART_CANDIDATE_TIMEOUT_MS = 3000;
+
 /** Fetches a Yahoo chart for the first ticker candidate that has data. Cached per range. */
 export async function fetchChart(symbol: string, interval: string, range: string, ttlMs = 30_000): Promise<ChartFetch | null> {
   const sym = cleanSymbol(symbol);
@@ -129,17 +181,23 @@ export async function fetchChart(symbol: string, interval: string, range: string
   const cached = chartCache.get(key);
   if (cached && Date.now() < cached.expiry) return cached.data;
 
-  const { tickers, record } = await resolve(sym);
+  const deadline = Date.now() + FETCH_CHART_DEADLINE_MS;
+  const { tickers, record, timedOut: resolveTimedOut } = await resolve(sym, Math.max(0, deadline - Date.now()));
   let found: ChartFetch | null = null;
-  let hadTransportError = false;
+  let hadTransportError = Boolean(resolveTimedOut);
   const tryTickers = async (candidates: string[]) => {
     for (const ticker of candidates) {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) {
+        hadTransportError = true;
+        break;
+      }
       let json: { chart?: { result?: YahooChartResult[] } } | null = null;
       try {
         json = await fetchJson<{ chart?: { result?: YahooChartResult[] } }>(
           SOURCE,
           `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=${interval}&range=${range}`,
-          { timeoutMs: 8000, retries: 1 }
+          { timeoutMs: Math.min(CHART_CANDIDATE_TIMEOUT_MS, remainingMs), retries: 0 }
         );
       } catch (err) {
         if (!(err instanceof UpstreamError && err.status === 404)) {
@@ -158,11 +216,16 @@ export async function fetchChart(symbol: string, interval: string, range: string
   found = await tryTickers(tickers);
   let searchFailed = false;
   if (!found && record?.companyName) {
-    const search = await searchYahooIndiaTicker(record.companyName);
-    searchFailed = search.failed;
-    const searched = search.tickers.filter((t) => !tickers.includes(t));
-    if (searched.length > 0) {
-      found = await tryTickers(searched);
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      searchFailed = true;
+    } else {
+      const search = await searchYahooIndiaTicker(record.companyName, Math.min(CHART_CANDIDATE_TIMEOUT_MS, remainingMs));
+      searchFailed = search.failed;
+      const searched = search.tickers.filter((t) => !tickers.includes(t));
+      if (searched.length > 0) {
+        found = await tryTickers(searched);
+      }
     }
   }
 
@@ -265,6 +328,7 @@ async function persistQuote(q: MarketQuoteData): Promise<void> {
 /** Many quotes at once (bounded concurrency), for refreshing cards. */
 export async function getLiveQuotes(symbols: string[]): Promise<Record<string, MarketQuoteData & { ticker: string; source: string }>> {
   const unique = [...new Set(symbols.map(cleanSymbol))].slice(0, 60);
+  await preloadTickerCache(unique);
   const out: Record<string, MarketQuoteData & { ticker: string; source: string }> = {};
   let next = 0;
   await Promise.all(
