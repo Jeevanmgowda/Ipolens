@@ -33,7 +33,7 @@ export function redactText(input: string): string {
     .replace(/\b([A-Z]{5})[0-9]{4}([A-Z])\b/gi, (_m, a: string, b: string) => `${a.toUpperCase()}****${b.toUpperCase()}`)
     .replace(/\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g, '$1***@$2')
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [redacted]')
-    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)([^\s:/@]+):([^\s@/]+)@/gi, '$1$2:[redacted]@')
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)([^\s:/@]*):([^\s@/]+)@/gi, '$1$2:[redacted]@')
     .replace(/\b(sess_|sk_|pk_live_|ghp_|AIza)[A-Za-z0-9_-]{8,}/g, '$1[redacted]')
     .slice(0, MAX_STRING);
 }

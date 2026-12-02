@@ -11,14 +11,16 @@ afterEach(() => {
 describe('log redaction', () => {
   it('masks PANs, emails, bearer tokens and URL credentials in text', () => {
     const out = redactText(
-      'PAN abcde1234f for user@example.com with Bearer abc.def-123 at postgresql://postgres:s3cr3t@db.host:5432/x and sess_0123456789abcdef'
+      'PAN abcde1234f for user@example.com with Bearer abc.def-123 at postgresql://postgres:s3cr3t@db.host:5432/x rediss://:redispass123@cache.upstash.io:6379 https://api.example.com:8443/v1/ipo and sess_0123456789abcdef'
     );
     expect(out).toContain('ABCDE****F');
     expect(out).toContain('u***@example.com');
     expect(out).toContain('Bearer [redacted]');
-    expect(out).toContain('postgres:[redacted]@db.host');
+    expect(out).toContain('postgresql://postgres:[redacted]@db.host:5432/x');
+    expect(out).toContain('rediss://:[redacted]@cache.upstash.io:6379');
+    expect(out).toContain('https://api.example.com:8443/v1/ipo');
     expect(out).toContain('sess_[redacted]');
-    expect(out).not.toMatch(/s3cr3t|abc\.def-123|0123456789abcdef|abcde1234f/i);
+    expect(out).not.toMatch(/s3cr3t|redispass123|abc\.def-123|0123456789abcdef|abcde1234f/i);
   });
 
   it('redacts sensitive keys deeply and serialises errors safely', () => {
