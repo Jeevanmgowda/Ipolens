@@ -318,5 +318,161 @@ describe('Live Market Feature Test Suite', () => {
       // Test listed
       expect(getEffectiveIpoStatus({ status: 'Listed', remainingTime: 'Listed on Exchange' } as any)).toBe('listed');
     });
+
+    it('re-requests replaced items missing their recent quote instead of skipping solely by timestamp', async () => {
+      const { applyQuoteToItem, selectSymbolsToFetch } = await import('@/hooks/useLiveIpoQuotes');
+      const now = 1_000_000;
+      const q = {
+        ltp: 150,
+        previousClose: 140,
+        change: 10,
+        changePercent: 7.14,
+        volume: 5000,
+        timestamp: '2026-12-02T10:00:00.000Z',
+      };
+      const baseItem = { symbol: 'ALPHA', status: 'Listed' } as LiveMarketIpoItem;
+      const itemWithQuote = applyQuoteToItem(baseItem, q);
+      const replacedStaleItem = { symbol: 'ALPHA', status: 'Listed', currentPrice: 145 } as LiveMarketIpoItem;
+      const noQuoteItem = { symbol: 'BETA', status: 'Listed' } as LiveMarketIpoItem;
+
+      const cache = new Map([
+        ['ALPHA', { at: now - 5_000, quote: q }],
+        ['BETA', { at: now - 5_000, quote: null }],
+      ]);
+
+      // ALPHA keeps its quote -> skipped; BETA had no quote -> requested.
+      expect(
+        selectSymbolsToFetch(
+          ['ALPHA', 'BETA'],
+          new Map([
+            ['ALPHA', itemWithQuote],
+            ['BETA', noQuoteItem],
+          ]),
+          cache,
+          now
+        )
+      ).toEqual(['BETA']);
+
+      // Category refresh replaced ALPHA with stale item lacking q -> requested again despite recent timestamp.
+      expect(
+        selectSymbolsToFetch(
+          ['ALPHA', 'BETA'],
+          new Map([
+            ['ALPHA', replacedStaleItem],
+            ['BETA', noQuoteItem],
+          ]),
+          cache,
+          now
+        )
+      ).toEqual(['ALPHA', 'BETA']);
+    });
+
+    it('refreshes merged name mappings in IpoDedupeIndex while keeping explicit symbol aliases', async () => {
+      const { IpoDedupeIndex } = await import('@/lib/utils/ipoDeduplication');
+      const index = new IpoDedupeIndex();
+
+      index.add(0, 'SHREESGI', 'Alpha Legacy Ventures Ltd');
+      expect(index.findMatch('SHREESIDHI', 'Unrelated Name')).toBe(0);
+      expect(index.findMatch('OTHER', 'Alpha Legacy Ventures Corp')).toBe(0);
+
+      // Update merged record at idx 0 to its newer canonical symbol and company name.
+      index.add(0, 'SHREESIDHI', 'Beta Modern Infra Ltd');
+
+      // Obsolete normalized/long name no longer matches idx 0.
+      expect(index.findMatch('OTHER', 'Alpha Legacy Ventures Ltd')).toBe(-1);
+      expect(index.findMatch('OTHER', 'Alpha Legacy Ventures Global')).toBe(-1);
+
+      // Current name and explicit symbol aliases both still resolve to idx 0.
+      expect(index.findMatch('OTHER', 'Beta Modern Infra Ltd')).toBe(0);
+      expect(index.findMatch('OTHER', 'Beta Modern Infra Enterprises')).toBe(0);
+      expect(index.findMatch('SHREESGI', 'Different Name')).toBe(0);
+      expect(index.findMatch('SHREESIDHI', 'Different Name')).toBe(0);
+    });
+
+    it('patchCachedQuotes only applies newer timestamps or items without a timestamp', async () => {
+      const { clearSupabaseIpoCache, patchCachedQuotes } = await import('@/services/supabaseIpoProvider');
+      const g = globalThis as unknown as {
+        __ipolensIpoCache?: { at: number; items: LiveMarketIpoItem[] } | null;
+      };
+      const items: LiveMarketIpoItem[] = [
+        {
+          id: 'newer_kept',
+          symbol: 'NEWER',
+          companyName: 'Newer Ltd',
+          status: 'Listed',
+          series: 'EQ',
+          priceBand: '100',
+          priceLow: 100,
+          priceHigh: 100,
+          lotSize: 1,
+          issueSize: '10 Cr',
+          openDate: '2026-01-01',
+          closeDate: '2026-01-03',
+          allotmentDate: '2026-01-06',
+          listingDate: '2026-01-08',
+          registrar: '',
+          gmp: 0,
+          gmpPercent: 0,
+          currentSubscription: 0,
+          retailSubscription: 0,
+          niiSubscription: 0,
+          qibSubscription: 0,
+          remainingTime: 'Listed',
+          isListed: true,
+          currentPrice: 250,
+          previousClose: 240,
+          dayChange: 10,
+          dayChangePercent: 4.17,
+          volume: 1000,
+          quoteUpdatedAt: '2026-12-02T10:30:00.000Z',
+        },
+        {
+          id: 'notimestamp',
+          symbol: 'NOTS',
+          companyName: 'No Timestamp Ltd',
+          status: 'Listed',
+          series: 'EQ',
+          priceBand: '100',
+          priceLow: 100,
+          priceHigh: 100,
+          lotSize: 1,
+          issueSize: '10 Cr',
+          openDate: '2026-01-01',
+          closeDate: '2026-01-03',
+          allotmentDate: '2026-01-06',
+          listingDate: '2026-01-08',
+          registrar: '',
+          gmp: 0,
+          gmpPercent: 0,
+          currentSubscription: 0,
+          retailSubscription: 0,
+          niiSubscription: 0,
+          qibSubscription: 0,
+          remainingTime: 'Listed',
+          isListed: true,
+        },
+      ];
+      g.__ipolensIpoCache = { at: Date.now(), items };
+      try {
+        // Older or equal timestamp must not overwrite NEWER; NOTS without timestamp is updated.
+        patchCachedQuotes({
+          NEWER: { ltp: 200, previousClose: 190, change: 10, changePercent: 5, volume: 500, timestamp: '2026-12-02T10:20:00.000Z' },
+          NOTS: { ltp: 120, previousClose: 110, change: 10, changePercent: 9.09, volume: 800, timestamp: '2026-12-02T10:25:00.000Z' },
+        });
+        expect(g.__ipolensIpoCache.items[0].currentPrice).toBe(250);
+        expect(g.__ipolensIpoCache.items[0].quoteUpdatedAt).toBe('2026-12-02T10:30:00.000Z');
+        expect(g.__ipolensIpoCache.items[1].currentPrice).toBe(120);
+        expect(g.__ipolensIpoCache.items[1].quoteUpdatedAt).toBe('2026-12-02T10:25:00.000Z');
+
+        // Strictly newer timestamp updates NEWER.
+        patchCachedQuotes({
+          NEWER: { ltp: 260, previousClose: 240, change: 20, changePercent: 8.33, volume: 1200, timestamp: '2026-12-02T10:35:00.000Z' },
+        });
+        expect(g.__ipolensIpoCache.items[0].currentPrice).toBe(260);
+        expect(g.__ipolensIpoCache.items[0].quoteUpdatedAt).toBe('2026-12-02T10:35:00.000Z');
+      } finally {
+        clearSupabaseIpoCache({ hard: true });
+      }
+    });
   });
 });

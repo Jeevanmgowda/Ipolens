@@ -351,6 +351,63 @@ describe('Live market data for stored IPOs', () => {
       vi.useRealTimers();
     }
   });
+
+  it('bounds stalled getBySymbols preload and serves still-valid cached charts without DB access', async () => {
+    await seed('PREHANG', 'NSE SME', { companyName: 'Preload Hang Ltd' });
+    await seed('CACHEDQ', 'BSE, NSE', { companyName: 'Cached Quote Ltd' });
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        requested.push(url);
+        const ticker = decodeURIComponent(url.split('/chart/')[1].split('?')[0]);
+        if (ticker === 'PREHANG-SM.NS') {
+          return new Response(
+            JSON.stringify(chart(175, [170, 172, 175], ['2026-11-25', '2026-11-26', '2026-11-27'])),
+            { status: 200 }
+          );
+        }
+        if (ticker === 'CACHEDQ.NS') {
+          return new Response(
+            JSON.stringify(chart(220, [210, 215, 220], ['2026-11-25', '2026-11-26', '2026-11-27'])),
+            { status: 200 }
+          );
+        }
+        return new Response('{"chart":{"result":null}}', { status: 404 });
+      })
+    );
+
+    const getBySymbolsSpy = vi
+      .spyOn(IpoRepository, 'getBySymbols')
+      .mockImplementationOnce(
+        () =>
+          new Promise((res) => {
+            setTimeout(() => res([]), 10_000);
+          })
+      );
+
+    try {
+      const pending = getLiveQuotes(['PREHANG']);
+      await vi.advanceTimersByTimeAsync(3_000);
+      const quotes = await pending;
+      // Preload timed out at 3000ms without poisoning tickerCache, falling back to per-symbol getBySymbol.
+      expect(quotes.PREHANG?.ltp).toBe(175);
+      expect(quotes.PREHANG?.ticker).toBe('PREHANG-SM.NS');
+
+      // Drain the stalled preload timer, then warm a chart whose TTL outlasts the 30-minute tickerCache.
+      await vi.advanceTimersByTimeAsync(7_500);
+      await fetchChart('CACHEDQ', '1d', '5d', 60 * 60_000);
+      await vi.advanceTimersByTimeAsync(31 * 60_000);
+
+      getBySymbolsSpy.mockClear();
+      const cachedQuotes = await getLiveQuotes(['CACHEDQ']);
+      expect(cachedQuotes.CACHEDQ?.ltp).toBe(220);
+      expect(getBySymbolsSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('Logo lookups stay on public hosts (SSRF)', () => {

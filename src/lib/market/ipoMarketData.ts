@@ -73,6 +73,26 @@ function buildTickerEntry(sym: string, record: IpoRecord | null) {
   return { tickers, record, expiry: Date.now() + 30 * 60_000 };
 }
 
+const TICKER_PRELOAD_TIMEOUT_MS = 3000;
+
+async function raceTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number
+): Promise<{ timedOut: false; value: T } | { timedOut: true; value: null }> {
+  if (timeoutMs <= 0) return { timedOut: true, value: null };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise.then((value) => ({ timedOut: false as const, value })),
+      new Promise<{ timedOut: true; value: null }>((res) => {
+        timer = setTimeout(() => res({ timedOut: true, value: null }), timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function preloadTickerCache(symbols: string[]): Promise<void> {
   if (!isDatabaseConfigured()) return;
   const now = Date.now();
@@ -80,12 +100,20 @@ async function preloadTickerCache(symbols: string[]): Promise<void> {
     ...new Set(
       symbols
         .map(cleanSymbol)
-        .filter((sym) => sym && !INDEX_TICKERS[sym] && !((tickerCache.get(sym)?.expiry ?? 0) > now))
+        .filter(
+          (sym) =>
+            sym &&
+            !INDEX_TICKERS[sym] &&
+            !((tickerCache.get(sym)?.expiry ?? 0) > now) &&
+            !((chartCache.get(`${sym}|1d|5d`)?.expiry ?? 0) > now)
+        )
     ),
   ];
   if (!missing.length) return;
-  const records = await IpoRepository.getBySymbols(missing).catch(() => [] as IpoRecord[]);
-  const bySymbol = new Map(records.map((r) => [r.symbol.toUpperCase(), r]));
+  const lookup = IpoRepository.getBySymbols(missing).catch(() => null);
+  const outcome = await raceTimeout(lookup, TICKER_PRELOAD_TIMEOUT_MS);
+  if (outcome.timedOut || !outcome.value) return;
+  const bySymbol = new Map(outcome.value.map((r) => [r.symbol.toUpperCase(), r]));
   for (const sym of missing) {
     tickerCache.set(sym, buildTickerEntry(sym, bySymbol.get(sym) ?? null));
   }
@@ -107,19 +135,9 @@ async function resolve(symbol: string, timeoutMs?: number): Promise<{ tickers: s
       if (timeoutMs === undefined) {
         record = await lookup;
       } else {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        try {
-          const result = await Promise.race([
-            lookup.then((value) => ({ timedOut: false as const, value })),
-            new Promise<{ timedOut: true; value: null }>((res) => {
-              timer = setTimeout(() => res({ timedOut: true, value: null }), timeoutMs);
-            }),
-          ]);
-          record = result.value;
-          timedOut = result.timedOut;
-        } finally {
-          clearTimeout(timer);
-        }
+        const result = await raceTimeout(lookup, timeoutMs);
+        record = result.value;
+        timedOut = result.timedOut;
       }
     }
   }

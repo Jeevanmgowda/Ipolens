@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { LiveMarketIpoItem } from '@/types/liveMarket';
 
-interface LiveQuote {
+export interface LiveQuote {
   ltp: number;
   previousClose: number;
   change: number;
@@ -12,8 +12,51 @@ interface LiveQuote {
   timestamp: string;
 }
 
+export interface QuotedCacheEntry {
+  at: number;
+  quote: LiveQuote | null;
+}
+
 const MAX_LIVE_QUOTE_SYMBOLS = 50;
 const QUOTE_FRESH_WINDOW_MS = 25_000;
+
+export function quoteMatchesItem(item: LiveMarketIpoItem, q: LiveQuote): boolean {
+  return (
+    item.currentPrice === q.ltp &&
+    item.previousClose === q.previousClose &&
+    item.dayChange === q.change &&
+    item.dayChangePercent === q.changePercent &&
+    item.volume === q.volume &&
+    item.quoteUpdatedAt === q.timestamp
+  );
+}
+
+export function applyQuoteToItem(item: LiveMarketIpoItem, q: LiveQuote): LiveMarketIpoItem {
+  return {
+    ...item,
+    currentPrice: q.ltp,
+    previousClose: q.previousClose,
+    dayChange: q.change,
+    dayChangePercent: q.changePercent,
+    volume: q.volume,
+    quoteUpdatedAt: q.timestamp,
+  };
+}
+
+export function selectSymbolsToFetch(
+  symbols: string[],
+  currentBySymbol: ReadonlyMap<string, LiveMarketIpoItem>,
+  lastQuoted: ReadonlyMap<string, QuotedCacheEntry>,
+  now: number,
+  freshWindowMs = QUOTE_FRESH_WINDOW_MS
+): string[] {
+  return symbols.filter((s) => {
+    const cached = lastQuoted.get(s);
+    if (!cached || now - cached.at >= freshWindowMs || !cached.quote) return true;
+    const current = currentBySymbol.get(s);
+    return !current || !quoteMatchesItem(current, cached.quote);
+  });
+}
 
 function nseOpenNow(): boolean {
   const ist = new Date(Date.now() + 5.5 * 3600 * 1000);
@@ -34,7 +77,26 @@ export function useLiveIpoQuotes(
   setIpos: Dispatch<SetStateAction<LiveMarketIpoItem[]>>,
   watchlist: string[] = []
 ): void {
-  const lastQuotedAtRef = useRef<Map<string, number>>(new Map());
+  const lastQuotedRef = useRef<Map<string, QuotedCacheEntry>>(new Map());
+  const iposRef = useRef<LiveMarketIpoItem[]>(ipos);
+
+  useEffect(() => {
+    iposRef.current = ipos;
+    if (!lastQuotedRef.current.size || !ipos.length) return;
+    setIpos((prev) => {
+      let changed = false;
+      const next = prev.map((item) => {
+        const cached = lastQuotedRef.current.get(item.symbol);
+        if (!cached?.quote) return item;
+        const q = cached.quote;
+        if (item.quoteUpdatedAt && item.quoteUpdatedAt >= q.timestamp) return item;
+        if (quoteMatchesItem(item, q)) return item;
+        changed = true;
+        return applyQuoteToItem(item, q);
+      });
+      return changed ? next : prev;
+    });
+  }, [ipos, setIpos]);
 
   const key = useMemo(() => {
     const listed = ipos
@@ -58,8 +120,9 @@ export function useLiveIpoQuotes(
       if (cancelled) return;
       if (typeof document !== 'undefined' && document.hidden) return;
       const now = Date.now();
+      const currentBySymbol = new Map(iposRef.current.map((i) => [i.symbol, i]));
       const targetSymbols = onlyMissing
-        ? symbols.filter((s) => now - (lastQuotedAtRef.current.get(s) ?? 0) >= QUOTE_FRESH_WINDOW_MS)
+        ? selectSymbolsToFetch(symbols, currentBySymbol, lastQuotedRef.current, now)
         : symbols;
       if (!targetSymbols.length) return;
 
@@ -77,33 +140,17 @@ export function useLiveIpoQuotes(
           const json = await res.json();
           if (!cancelled && json.success && json.quotes) {
             const stamped = Date.now();
-            for (const s of batch) lastQuotedAtRef.current.set(s, stamped);
             const quotes = json.quotes as Record<string, LiveQuote>;
+            for (const s of batch) {
+              lastQuotedRef.current.set(s, { at: stamped, quote: quotes[s] ?? null });
+            }
             setIpos((prev) => {
               let changed = false;
               const next = prev.map((i) => {
                 const q = quotes[i.symbol];
-                if (!q) return i;
-                if (
-                  i.currentPrice === q.ltp &&
-                  i.previousClose === q.previousClose &&
-                  i.dayChange === q.change &&
-                  i.dayChangePercent === q.changePercent &&
-                  i.volume === q.volume &&
-                  i.quoteUpdatedAt === q.timestamp
-                ) {
-                  return i;
-                }
+                if (!q || quoteMatchesItem(i, q)) return i;
                 changed = true;
-                return {
-                  ...i,
-                  currentPrice: q.ltp,
-                  previousClose: q.previousClose,
-                  dayChange: q.change,
-                  dayChangePercent: q.changePercent,
-                  volume: q.volume,
-                  quoteUpdatedAt: q.timestamp,
-                };
+                return applyQuoteToItem(i, q);
               });
               return changed ? next : prev;
             });

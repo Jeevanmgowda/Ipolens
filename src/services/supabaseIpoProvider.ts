@@ -52,6 +52,13 @@ export function patchCachedQuotes(
     const item = cached.items[i];
     const q = quotes[item.symbol];
     if (!q) continue;
+    if (item.quoteUpdatedAt) {
+      const existingMs = Date.parse(item.quoteUpdatedAt);
+      const incomingMs = Date.parse(q.timestamp);
+      if (Number.isFinite(existingMs) && (!Number.isFinite(incomingMs) || incomingMs <= existingMs)) {
+        continue;
+      }
+    }
     cached.items[i] = {
       ...item,
       currentPrice: q.ltp,

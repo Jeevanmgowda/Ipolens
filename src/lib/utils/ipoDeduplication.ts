@@ -124,6 +124,7 @@ export function isSameIpo(
 export class IpoDedupeIndex {
   private bySymbol = new Map<string, number>();
   private byNormName = new Map<string, number>();
+  private normNameByIdx = new Map<number, string>();
   private longNames: Array<{ idx: number; norm: string }> = [];
 
   findMatch(symbol?: string | null, companyName?: string | null): number {
@@ -168,10 +169,24 @@ export class IpoDedupeIndex {
       }
     }
     const norm = normalizeCompanyName(companyName);
-    if (norm.length >= 4 && !this.byNormName.has(norm)) {
-      this.byNormName.set(norm, idx);
-      if (norm.length >= 6) {
-        this.longNames.push({ idx, norm });
+    const prevNorm = this.normNameByIdx.get(idx);
+    if (prevNorm !== undefined && prevNorm !== norm) {
+      if (this.byNormName.get(prevNorm) === idx) {
+        this.byNormName.delete(prevNorm);
+      }
+      if (prevNorm.length >= 6) {
+        const pos = this.longNames.findIndex((e) => e.idx === idx && e.norm === prevNorm);
+        if (pos !== -1) this.longNames.splice(pos, 1);
+      }
+      this.normNameByIdx.delete(idx);
+    }
+    if (norm.length >= 4) {
+      this.normNameByIdx.set(idx, norm);
+      if (!this.byNormName.has(norm)) {
+        this.byNormName.set(norm, idx);
+        if (norm.length >= 6) {
+          this.longNames.push({ idx, norm });
+        }
       }
     }
   }
