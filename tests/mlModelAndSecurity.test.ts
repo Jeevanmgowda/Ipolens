@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { hashPassword, verifyPassword } from '../src/lib/security/passwordHash';
 import { encryptPan, decryptPan, maskPan } from '../src/lib/security/panEncryption';
 import { predictListingGain, HISTORICAL_BENCHMARK_SET } from '../src/services/mlListingGainModel';
-import { getAnchorLockInSchedule } from '../src/services/anchorLockInService';
 
 describe('Security & Enterprise Auth Architecture', () => {
   describe('PBKDF2 Password Hashing Engine', () => {
@@ -129,20 +128,6 @@ describe('Machine Learning Listing-Gain Estimation Engine', () => {
 
     // ML MAE must be substantially lower than Naive GMP MAE
     expect(mlMae).toBeLessThan(naiveMae);
-  });
-});
-
-describe('Anchor Investor Lock-In Expiry Intelligence', () => {
-  it('should return statutory lock-in records for Indian IPOs', () => {
-    const records = getAnchorLockInSchedule();
-    expect(records.length).toBeGreaterThan(0);
-
-    const swiggy = getAnchorLockInSchedule('SWIGGY')[0];
-    expect(swiggy).toBeDefined();
-    expect(swiggy.symbol).toBe('SWIGGY');
-    expect(swiggy.anchor30Day.sharesUnlocked).toBeGreaterThan(0);
-    expect(swiggy.anchor90Day.sharesUnlocked).toBeGreaterThan(0);
-    expect(swiggy.marqueeAnchors.length).toBeGreaterThan(0);
   });
 });
 

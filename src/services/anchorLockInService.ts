@@ -1,173 +1,185 @@
 /**
- * SEBI Anchor Investor Lock-In Expiry Intelligence Service
- * Computes 30-Day (50% anchor portion) and 90-Day (remaining 50%) statutory lock-in
- * schedules, unlocked share quantities, and secondary market supply overhang risks.
+ * SEBI anchor-investor lock-in schedule (pure, client-safe).
+ *
+ * Under SEBI ICDR, 50% of the shares allotted to anchor investors are locked in for 30 days from
+ * allotment and the other 50% for 90 days. The dates and anchor share counts come from the IPO
+ * store (InvestorGain data in `ipos.raw`); prices from the exchange quotes table. Nothing here is
+ * invented: when a number is not known it is null and the UI says so.
+ *
+ * The overhang risk is a transparent rule, not a prediction: it looks at the NEXT tranche only —
+ * how soon it unlocks, how large it is versus the issue, and how far the share trades above the
+ * anchor price (anchors in profit have a reason to sell).
  */
+
+export type TrancheStatus = 'EXPIRED' | 'IMMINENT' | 'UPCOMING';
+export type OverhangRisk = 'HIGH' | 'MEDIUM' | 'LOW' | 'RELEASED';
+
+export interface AnchorTranche {
+  expiryDate: string; // YYYY-MM-DD
+  daysRemaining: number; // 0 once expired
+  status: TrancheStatus;
+  /** Shares unlocking in this tranche (50% of anchor shares); null when not disclosed yet. */
+  sharesUnlocked: number | null;
+  /** Value of those shares at the reference price, in INR crore; null when unknown. */
+  valueCr: number | null;
+}
 
 export interface AnchorLockInRecord {
   symbol: string;
   companyName: string;
-  listingDate: string; // YYYY-MM-DD
-  issuePrice: number;
-  currentPrice: number;
-  totalAnchorShares: number;
-  totalAnchorValueCr: number;
-  anchor30Day: {
-    expiryDate: string;
-    daysRemaining: number;
-    sharesUnlocked: number;
-    valueCr: number;
-    status: 'EXPIRED' | 'IMMINENT' | 'UPCOMING';
-  };
-  anchor90Day: {
-    expiryDate: string;
-    daysRemaining: number;
-    sharesUnlocked: number;
-    valueCr: number;
-    status: 'EXPIRED' | 'IMMINENT' | 'UPCOMING';
-  };
-  marqueeAnchors: string[];
-  supplyRiskLevel: 'HIGH' | 'MEDIUM' | 'LOW';
+  series: 'EQ' | 'SME';
+  status: string; // IPO status: Upcoming | Open | Closed | Listed
+  listingDate: string | null;
+  /** Anchor allotment price (the upper end of the band). */
+  issuePrice: number | null;
+  /** Last exchange price, if the share has listed and a quote is stored. */
+  currentPrice: number | null;
+  priceAsOf: string | null;
+  /** Gain of the current price over the anchor price, %. */
+  anchorGainPct: number | null;
+  totalAnchorShares: number | null;
+  /** Total anchor book at the reference price (current price if listed, else issue price), INR crore. */
+  totalAnchorValueCr: number | null;
+  /** Next tranche as a % of the total issue size. */
+  nextUnlockPctOfIssue: number | null;
+  issueSizeCr: number | null;
+  anchor30Day: AnchorTranche;
+  anchor90Day: AnchorTranche;
+  supplyRiskLevel: OverhangRisk;
   supplyRiskNotice: string;
 }
 
-export const ANCHOR_LOCK_IN_DATABASE: AnchorLockInRecord[] = [
-  {
-    symbol: 'SWIGGY',
-    companyName: 'Swiggy Limited',
-    listingDate: '2024-11-13',
-    issuePrice: 390,
-    currentPrice: 284.05,
-    totalAnchorShares: 130700000,
-    totalAnchorValueCr: 5097.3,
-    anchor30Day: {
-      expiryDate: '2024-12-13',
-      daysRemaining: 0,
-      sharesUnlocked: 65350000,
-      valueCr: 2548.65,
-      status: 'EXPIRED',
-    },
-    anchor90Day: {
-      expiryDate: '2025-02-11',
-      daysRemaining: 0,
-      sharesUnlocked: 65350000,
-      valueCr: 2548.65,
-      status: 'EXPIRED',
-    },
-    marqueeAnchors: ['Government of Singapore', 'Nomura', 'Fidelity', 'BlackRock', 'SBI Mutual Fund'],
-    supplyRiskLevel: 'LOW',
-    supplyRiskNotice: 'All anchor lock-in periods fully absorbed in secondary market.',
-  },
-  {
-    symbol: 'BAJAJHFL',
-    companyName: 'Bajaj Housing Finance Ltd',
-    listingDate: '2024-09-16',
-    issuePrice: 70,
-    currentPrice: 132.4,
-    totalAnchorShares: 250000000,
-    totalAnchorValueCr: 1750.0,
-    anchor30Day: {
-      expiryDate: '2024-10-16',
-      daysRemaining: 0,
-      sharesUnlocked: 125000000,
-      valueCr: 875.0,
-      status: 'EXPIRED',
-    },
-    anchor90Day: {
-      expiryDate: '2024-12-16',
-      daysRemaining: 0,
-      sharesUnlocked: 125000000,
-      valueCr: 875.0,
-      status: 'EXPIRED',
-    },
-    marqueeAnchors: ['Morgan Stanley', 'Goldman Sachs', 'HDFC Life', 'ICICI Prudential MF'],
-    supplyRiskLevel: 'LOW',
-    supplyRiskNotice: 'Anchor lock-in completed. Secondary price established.',
-  },
-  {
-    symbol: 'HYUNDAI',
-    companyName: 'Hyundai Motor India Ltd',
-    listingDate: '2024-10-22',
-    issuePrice: 1960,
-    currentPrice: 1820.5,
-    totalAnchorShares: 42424000,
-    totalAnchorValueCr: 8315.1,
-    anchor30Day: {
-      expiryDate: '2024-11-21',
-      daysRemaining: 0,
-      sharesUnlocked: 21212000,
-      valueCr: 4157.55,
-      status: 'EXPIRED',
-    },
-    anchor90Day: {
-      expiryDate: '2025-01-20',
-      daysRemaining: 0,
-      sharesUnlocked: 21212000,
-      valueCr: 4157.55,
-      status: 'EXPIRED',
-    },
-    marqueeAnchors: ['GIC Singapore', 'Capital Group', 'Fidelity', 'SBI MF', 'Kotak MF'],
-    supplyRiskLevel: 'LOW',
-    supplyRiskNotice: 'Full institutional anchor supply released.',
-  },
-  {
-    symbol: 'WAAREE',
-    companyName: 'Waaree Energies Limited',
-    listingDate: '2024-10-28',
-    issuePrice: 1503,
-    currentPrice: 2420.0,
-    totalAnchorShares: 8496000,
-    totalAnchorValueCr: 1276.9,
-    anchor30Day: {
-      expiryDate: '2024-11-27',
-      daysRemaining: 0,
-      sharesUnlocked: 4248000,
-      valueCr: 638.45,
-      status: 'EXPIRED',
-    },
-    anchor90Day: {
-      expiryDate: '2025-01-26',
-      daysRemaining: 0,
-      sharesUnlocked: 4248000,
-      valueCr: 638.45,
-      status: 'EXPIRED',
-    },
-    marqueeAnchors: ['Goldman Sachs', 'Abu Dhabi Investment Authority', 'Nomura', 'Tata MF'],
-    supplyRiskLevel: 'LOW',
-    supplyRiskNotice: 'Lock-in absorbed with strong premium retention.',
-  },
-  {
-    symbol: 'NSE',
-    companyName: 'National Stock Exchange of India Ltd (Upcoming)',
-    listingDate: '2025-04-15',
-    issuePrice: 1785,
-    currentPrice: 2450.0,
-    totalAnchorShares: 18000000,
-    totalAnchorValueCr: 3213.0,
-    anchor30Day: {
-      expiryDate: '2025-05-15',
-      daysRemaining: 40,
-      sharesUnlocked: 9000000,
-      valueCr: 1606.5,
-      status: 'UPCOMING',
-    },
-    anchor90Day: {
-      expiryDate: '2025-07-14',
-      daysRemaining: 100,
-      sharesUnlocked: 9000000,
-      valueCr: 1606.5,
-      status: 'UPCOMING',
-    },
-    marqueeAnchors: ['LIC of India', 'GIC Singapore', 'Temasek', 'SBI Mutual Fund'],
-    supplyRiskLevel: 'MEDIUM',
-    supplyRiskNotice: 'Expected high anchor institutional retention due to monopoly exchange franchise.',
-  },
-];
+export interface AnchorSourceRow {
+  symbol: string;
+  companyName: string;
+  series: string | null;
+  status: string;
+  listingDate: string | null;
+  issuePrice: number | null;
+  issueSizeCr: number | null;
+  anchorLockin30: string | null;
+  anchorLockin90: string | null;
+  anchorShares: number | null;
+  ltp: number | null;
+  quoteAt: string | null;
+}
 
-export function getAnchorLockInSchedule(symbol?: string): AnchorLockInRecord[] {
-  if (symbol) {
-    const sym = symbol.toUpperCase().trim();
-    return ANCHOR_LOCK_IN_DATABASE.filter((r) => r.symbol === sym);
+const DAY_MS = 86_400_000;
+const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Today's date in India (YYYY-MM-DD). */
+export function istToday(now = new Date()): string {
+  return new Date(now.getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+export function daysBetween(fromIso: string, toIso: string): number {
+  return Math.round((Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / DAY_MS);
+}
+
+const round = (n: number, d = 2) => Number(n.toFixed(d));
+const positive = (n: number | null | undefined): number | null => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null);
+
+function tranche(expiry: string, today: string, shares: number | null, price: number | null): AnchorTranche {
+  const days = daysBetween(today, expiry);
+  // A lock-in "for 30 days" ends on the expiry date: the shares can trade from the next day.
+  const status: TrancheStatus = days < 0 ? 'EXPIRED' : days <= 7 ? 'IMMINENT' : 'UPCOMING';
+  return {
+    expiryDate: expiry,
+    daysRemaining: Math.max(0, days),
+    status,
+    sharesUnlocked: shares,
+    valueCr: shares !== null && price !== null ? round((shares * price) / 1e7) : null,
+  };
+}
+
+function formatCr(n: number): string {
+  return `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })} Cr`;
+}
+
+export function assessOverhang(r: Pick<AnchorLockInRecord, 'anchor30Day' | 'anchor90Day' | 'anchorGainPct' | 'nextUnlockPctOfIssue' | 'status'>): {
+  level: OverhangRisk;
+  notice: string;
+} {
+  const next = r.anchor30Day.status !== 'EXPIRED' ? r.anchor30Day : r.anchor90Day.status !== 'EXPIRED' ? r.anchor90Day : null;
+  if (!next) return { level: 'RELEASED', notice: 'Both anchor tranches have unlocked; no anchor lock-in supply remains.' };
+  const which = next === r.anchor30Day ? '30-day' : '90-day';
+  const when = next.daysRemaining === 0 ? 'today' : `in ${next.daysRemaining} day${next.daysRemaining === 1 ? '' : 's'}`;
+  const size = next.valueCr !== null ? `${formatCr(next.valueCr)} ` : '';
+  const base = `The ${which} tranche (${size}50% of anchor shares) unlocks ${when}`;
+
+  if (r.status !== 'Listed' || r.anchorGainPct === null) {
+    return {
+      level: next.daysRemaining <= 30 && (r.nextUnlockPctOfIssue ?? 0) >= 15 ? 'MEDIUM' : 'LOW',
+      notice: `${base}. ${r.status === 'Listed' ? 'No exchange price yet' : 'Not listed yet'}, so the anchors' profit cannot be measured.`,
+    };
   }
-  return ANCHOR_LOCK_IN_DATABASE;
+
+  const gain = r.anchorGainPct;
+  const pct = r.nextUnlockPctOfIssue;
+  const near = next.daysRemaining <= 15;
+  const large = pct !== null && pct >= 15;
+  let level: OverhangRisk = 'LOW';
+  if (near && gain >= 20 && (large || gain >= 50)) level = 'HIGH';
+  // A large tranche is still supply even with a small gain; anchors under water rarely sell.
+  else if ((next.daysRemaining <= 30 && gain >= 10) || (near && large && gain >= 0)) level = 'MEDIUM';
+
+  const profit =
+    gain >= 0 ? `anchors are ${round(gain, 1)}% in profit, which gives them a reason to sell` : `anchors are ${round(-gain, 1)}% below their price, so selling would book a loss`;
+  const share = pct !== null ? ` It is ${round(pct, 1)}% of the issue size.` : '';
+  return { level, notice: `${base}; ${profit}.${share}` };
+}
+
+/** Builds one record from the stored IPO row and its latest quote. Returns null without valid dates. */
+export function buildAnchorRecord(row: AnchorSourceRow, today: string): AnchorLockInRecord | null {
+  if (!row.anchorLockin30 || !row.anchorLockin90 || !isoDate.test(row.anchorLockin30) || !isoDate.test(row.anchorLockin90)) return null;
+  const issuePrice = positive(row.issuePrice);
+  const currentPrice = row.status === 'Listed' ? positive(row.ltp) : null;
+  const refPrice = currentPrice ?? issuePrice;
+  const totalShares = positive(row.anchorShares); // 0 means "not allotted / not disclosed yet"
+  const half = totalShares !== null ? Math.floor(totalShares / 2) : null;
+  const anchor30Day = tranche(row.anchorLockin30, today, half, refPrice);
+  const anchor90Day = tranche(row.anchorLockin90, today, totalShares !== null ? totalShares - (half ?? 0) : null, refPrice);
+  const issueSizeCr = positive(row.issueSizeCr);
+  const next = anchor30Day.status !== 'EXPIRED' ? anchor30Day : anchor90Day.status !== 'EXPIRED' ? anchor90Day : null;
+  const nextAtIssue = next?.sharesUnlocked && issuePrice ? (next.sharesUnlocked * issuePrice) / 1e7 : null;
+
+  const record: AnchorLockInRecord = {
+    symbol: row.symbol,
+    companyName: row.companyName,
+    series: row.series === 'SME' ? 'SME' : 'EQ',
+    status: row.status,
+    listingDate: row.listingDate,
+    issuePrice,
+    currentPrice,
+    priceAsOf: currentPrice !== null ? row.quoteAt : null,
+    anchorGainPct: currentPrice !== null && issuePrice ? round(((currentPrice - issuePrice) / issuePrice) * 100) : null,
+    totalAnchorShares: totalShares,
+    totalAnchorValueCr: totalShares !== null && refPrice !== null ? round((totalShares * refPrice) / 1e7) : null,
+    nextUnlockPctOfIssue: nextAtIssue !== null && issueSizeCr ? round((nextAtIssue / issueSizeCr) * 100) : null,
+    issueSizeCr,
+    anchor30Day,
+    anchor90Day,
+    supplyRiskLevel: 'LOW',
+    supplyRiskNotice: '',
+  };
+  const risk = assessOverhang(record);
+  record.supplyRiskLevel = risk.level;
+  record.supplyRiskNotice = totalShares === null ? `${risk.notice} The anchor allocation has not been disclosed yet.` : risk.notice;
+  return record;
+}
+
+const RISK_ORDER: Record<OverhangRisk, number> = { HIGH: 0, MEDIUM: 1, LOW: 2, RELEASED: 3 };
+
+/** Next unlock first; fully released IPOs last (most recent first). */
+export function sortAnchorRecords(records: AnchorLockInRecord[]): AnchorLockInRecord[] {
+  const nextDate = (r: AnchorLockInRecord) =>
+    r.anchor30Day.status !== 'EXPIRED' ? r.anchor30Day.expiryDate : r.anchor90Day.status !== 'EXPIRED' ? r.anchor90Day.expiryDate : null;
+  return [...records].sort((a, b) => {
+    const na = nextDate(a);
+    const nb = nextDate(b);
+    if (na && nb) return na.localeCompare(nb) || RISK_ORDER[a.supplyRiskLevel] - RISK_ORDER[b.supplyRiskLevel];
+    if (na) return -1;
+    if (nb) return 1;
+    return b.anchor90Day.expiryDate.localeCompare(a.anchor90Day.expiryDate);
+  });
 }
