@@ -4,8 +4,8 @@
  * Theme
  * -----
  * Surfaces come from three tokens (bg-canvas, bg-surface, bg-raised). The accent
- * is Tailwind's cyan/teal scale, remapped to the palette picked in Settings, and
- * light mode inverts the slate scale. The <html> element carries data-mode and
+ * is a single low-chroma palette picked in Settings, and light mode inverts the
+ * warm-grey neutral scale. The <html> element carries data-mode and
  * data-accent from a cookie (see src/lib/theme.ts), so the server renders the
  * right theme and there is no flash on load.
  */
@@ -17,84 +17,92 @@
 
 :root {
   color-scheme: dark;
-  --canvas: #060913;
-  --surface: #0b101d;
-  --raised: #111a2e;
+  --canvas: oklch(17.5% 0.006 75);
+  --surface: oklch(20.5% 0.007 75);
+  --raised: oklch(24% 0.008 75);
   --border-subtle: rgba(255, 255, 255, 0.08);
-  --scrollbar-track: #080d1a;
-  --scrollbar-thumb: #1e293b;
-  --scrollbar-thumb-hover: #334155;
+  --scrollbar-track: oklch(17.5% 0.006 75);
+  --scrollbar-thumb: oklch(32% 0.008 75);
+  --scrollbar-thumb-hover: oklch(40% 0.008 75);
+  --font-sans-stack: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif-stack: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  /* Figures use the body face with tabular digits instead of a code font. */
+  --font-mono: var(--font-sans-stack);
 }
 
 :root[data-mode='light'] {
   color-scheme: light;
-  --canvas: #f4f6f9;
-  --surface: #ffffff;
-  --raised: #eef1f5;
-  --border-subtle: rgba(15, 23, 42, 0.1);
-  --scrollbar-track: #eef1f5;
-  --scrollbar-thumb: #cbd5e1;
-  --scrollbar-thumb-hover: #94a3b8;
+  --canvas: oklch(97% 0.006 85);
+  --surface: oklch(99.3% 0.003 85);
+  --raised: oklch(94.5% 0.007 85);
+  --border-subtle: rgba(40, 32, 20, 0.12);
+  --scrollbar-track: oklch(94.5% 0.007 85);
+  --scrollbar-thumb: oklch(82% 0.008 80);
+  --scrollbar-thumb-hover: oklch(70% 0.008 80);
 }
 
 :root,
-:root[data-accent='cyan'] {
-  --accent-50: oklch(98.4% 0.019 200.873);
-  --accent-100: oklch(95.6% 0.045 203.388);
-  --accent-200: oklch(91.7% 0.08 205.041);
-  --accent-300: oklch(86.5% 0.127 207.078);
-  --accent-400: oklch(78.9% 0.154 211.53);
-  --accent-500: oklch(71.5% 0.143 215.221);
-  --accent-600: oklch(60.9% 0.126 221.723);
-  --accent-700: oklch(52% 0.105 223.128);
-  --accent-800: oklch(45% 0.085 224.283);
-  --accent-900: oklch(39.8% 0.07 227.392);
-  --accent-950: oklch(30.2% 0.056 229.695);
+:root[data-accent='ochre'] {
+  --accent-50: oklch(97% 0.019 78);
+  --accent-100: oklch(94% 0.034 78);
+  --accent-200: oklch(88.5% 0.058 78);
+  --accent-300: oklch(81.5% 0.084 78);
+  --accent-400: oklch(74% 0.100 78);
+  --accent-500: oklch(67% 0.105 78);
+  --accent-600: oklch(57.5% 0.100 78);
+  --accent-700: oklch(49% 0.089 78);
+  --accent-800: oklch(42% 0.079 78);
+  --accent-900: oklch(36% 0.065 78);
+  --accent-950: oklch(26% 0.052 78);
 }
 
-:root[data-accent='blue'] {
-  --accent-50: oklch(97% 0.014 254.604);
-  --accent-100: oklch(93.2% 0.032 255.585);
-  --accent-200: oklch(88.2% 0.059 254.128);
-  --accent-300: oklch(80.9% 0.105 251.813);
-  --accent-400: oklch(70.7% 0.165 254.624);
-  --accent-500: oklch(70.7% 0.165 254.624);
-  --accent-600: oklch(62.3% 0.214 259.815);
-  --accent-700: oklch(48.8% 0.243 264.376);
-  --accent-800: oklch(42.4% 0.199 265.638);
-  --accent-900: oklch(37.9% 0.146 265.522);
-  --accent-950: oklch(28.2% 0.091 267.935);
+:root[data-accent='sage'] {
+  --accent-50: oklch(97% 0.013 150);
+  --accent-100: oklch(94% 0.022 150);
+  --accent-200: oklch(88.5% 0.039 150);
+  --accent-300: oklch(81.5% 0.056 150);
+  --accent-400: oklch(74% 0.067 150);
+  --accent-500: oklch(67% 0.070 150);
+  --accent-600: oklch(57.5% 0.067 150);
+  --accent-700: oklch(49% 0.060 150);
+  --accent-800: oklch(42% 0.053 150);
+  --accent-900: oklch(36% 0.043 150);
+  --accent-950: oklch(26% 0.035 150);
 }
 
-:root[data-accent='violet'] {
-  --accent-50: oklch(96.9% 0.016 293.756);
-  --accent-100: oklch(94.3% 0.029 294.588);
-  --accent-200: oklch(89.4% 0.057 293.283);
-  --accent-300: oklch(81.1% 0.111 293.571);
-  --accent-400: oklch(70.2% 0.183 293.541);
-  --accent-500: oklch(70.2% 0.183 293.541);
-  --accent-600: oklch(60.6% 0.25 292.717);
-  --accent-700: oklch(49.1% 0.27 292.581);
-  --accent-800: oklch(43.2% 0.232 292.759);
-  --accent-900: oklch(38% 0.189 293.745);
-  --accent-950: oklch(28.3% 0.141 291.089);
+:root[data-accent='ink'] {
+  --accent-50: oklch(97% 0.013 255);
+  --accent-100: oklch(94% 0.022 255);
+  --accent-200: oklch(88.5% 0.039 255);
+  --accent-300: oklch(81.5% 0.056 255);
+  --accent-400: oklch(74% 0.067 255);
+  --accent-500: oklch(67% 0.070 255);
+  --accent-600: oklch(57.5% 0.067 255);
+  --accent-700: oklch(49% 0.060 255);
+  --accent-800: oklch(42% 0.053 255);
+  --accent-900: oklch(36% 0.043 255);
+  --accent-950: oklch(26% 0.035 255);
 }
 
-:root[data-accent='amber'] {
-  --accent-50: oklch(98.7% 0.022 95.277);
-  --accent-100: oklch(96.2% 0.059 95.617);
-  --accent-200: oklch(92.4% 0.12 95.746);
-  --accent-300: oklch(87.9% 0.169 91.605);
-  --accent-400: oklch(82.8% 0.189 84.429);
-  --accent-500: oklch(76.9% 0.188 70.08);
-  --accent-600: oklch(66.6% 0.179 58.318);
-  --accent-700: oklch(55.5% 0.163 48.998);
-  --accent-800: oklch(47.3% 0.137 46.201);
-  --accent-900: oklch(41.4% 0.112 45.904);
-  --accent-950: oklch(27.9% 0.077 45.635);
+:root[data-accent='clay'] {
+  --accent-50: oklch(97% 0.018 38);
+  --accent-100: oklch(94% 0.032 38);
+  --accent-200: oklch(88.5% 0.055 38);
+  --accent-300: oklch(81.5% 0.080 38);
+  --accent-400: oklch(74% 0.095 38);
+  --accent-500: oklch(67% 0.100 38);
+  --accent-600: oklch(57.5% 0.095 38);
+  --accent-700: oklch(49% 0.085 38);
+  --accent-800: oklch(42% 0.075 38);
+  --accent-900: oklch(36% 0.062 38);
+  --accent-950: oklch(26% 0.050 38);
 }
 
-/* Tailwind's cyan and teal utilities are the app's accent: point them at the chosen palette. */
+/*
+ * Every "brand" hue Tailwind classes use (cyan, teal, purple, violet, indigo, blue, sky)
+ * resolves to the one accent, so the UI has a single accent plus green/red/amber for
+ * gains, losses and warnings. Slate becomes a warm grey.
+ */
 :root {
   --color-cyan-50: var(--accent-50);
   --color-cyan-100: var(--accent-100);
@@ -118,20 +126,86 @@
   --color-teal-800: var(--accent-800);
   --color-teal-900: var(--accent-900);
   --color-teal-950: var(--accent-950);
+  --color-purple-50: var(--accent-50);
+  --color-purple-100: var(--accent-100);
+  --color-purple-200: var(--accent-200);
+  --color-purple-300: var(--accent-300);
+  --color-purple-400: var(--accent-400);
+  --color-purple-500: var(--accent-500);
+  --color-purple-600: var(--accent-600);
+  --color-purple-700: var(--accent-700);
+  --color-purple-800: var(--accent-800);
+  --color-purple-900: var(--accent-900);
+  --color-purple-950: var(--accent-950);
+  --color-violet-50: var(--accent-50);
+  --color-violet-100: var(--accent-100);
+  --color-violet-200: var(--accent-200);
+  --color-violet-300: var(--accent-300);
+  --color-violet-400: var(--accent-400);
+  --color-violet-500: var(--accent-500);
+  --color-violet-600: var(--accent-600);
+  --color-violet-700: var(--accent-700);
+  --color-violet-800: var(--accent-800);
+  --color-violet-900: var(--accent-900);
+  --color-violet-950: var(--accent-950);
+  --color-indigo-50: var(--accent-50);
+  --color-indigo-100: var(--accent-100);
+  --color-indigo-200: var(--accent-200);
+  --color-indigo-300: var(--accent-300);
+  --color-indigo-400: var(--accent-400);
+  --color-indigo-500: var(--accent-500);
+  --color-indigo-600: var(--accent-600);
+  --color-indigo-700: var(--accent-700);
+  --color-indigo-800: var(--accent-800);
+  --color-indigo-900: var(--accent-900);
+  --color-indigo-950: var(--accent-950);
+  --color-blue-50: var(--accent-50);
+  --color-blue-100: var(--accent-100);
+  --color-blue-200: var(--accent-200);
+  --color-blue-300: var(--accent-300);
+  --color-blue-400: var(--accent-400);
+  --color-blue-500: var(--accent-500);
+  --color-blue-600: var(--accent-600);
+  --color-blue-700: var(--accent-700);
+  --color-blue-800: var(--accent-800);
+  --color-blue-900: var(--accent-900);
+  --color-blue-950: var(--accent-950);
+  --color-sky-50: var(--accent-50);
+  --color-sky-100: var(--accent-100);
+  --color-sky-200: var(--accent-200);
+  --color-sky-300: var(--accent-300);
+  --color-sky-400: var(--accent-400);
+  --color-sky-500: var(--accent-500);
+  --color-sky-600: var(--accent-600);
+  --color-sky-700: var(--accent-700);
+  --color-sky-800: var(--accent-800);
+  --color-sky-900: var(--accent-900);
+  --color-sky-950: var(--accent-950);
+  --color-slate-50: oklch(98% 0.004 75);
+  --color-slate-100: oklch(96% 0.004 75);
+  --color-slate-200: oklch(91.5% 0.004 75);
+  --color-slate-300: oklch(86% 0.004 75);
+  --color-slate-400: oklch(71% 0.008 75);
+  --color-slate-500: oklch(56% 0.008 75);
+  --color-slate-600: oklch(45% 0.008 75);
+  --color-slate-700: oklch(37.5% 0.008 75);
+  --color-slate-800: oklch(28% 0.008 75);
+  --color-slate-900: oklch(21.5% 0.008 75);
+  --color-slate-950: oklch(16% 0.008 75);
 }
 
 :root[data-mode='light'] {
-  --color-slate-50: oklch(12.9% 0.042 264.695);
-  --color-slate-100: oklch(20.8% 0.042 265.755);
-  --color-slate-200: oklch(27.9% 0.041 260.031);
-  --color-slate-300: oklch(37.2% 0.044 257.287);
-  --color-slate-400: oklch(44.6% 0.043 257.281);
-  --color-slate-600: oklch(70.4% 0.04 256.788);
-  --color-slate-700: oklch(86.9% 0.022 252.894);
-  --color-slate-800: oklch(92.9% 0.013 255.508);
-  --color-slate-900: oklch(96.8% 0.007 247.896);
-  --color-slate-950: oklch(98.4% 0.003 247.858);
-  --color-white: oklch(20.8% 0.042 265.755);
+  --color-slate-50: oklch(16% 0.008 75);
+  --color-slate-100: oklch(21.5% 0.008 75);
+  --color-slate-200: oklch(28% 0.008 75);
+  --color-slate-300: oklch(37.5% 0.008 75);
+  --color-slate-400: oklch(45% 0.008 75);
+  --color-slate-600: oklch(71% 0.008 75);
+  --color-slate-700: oklch(86% 0.004 75);
+  --color-slate-800: oklch(91.5% 0.004 75);
+  --color-slate-900: oklch(96% 0.004 75);
+  --color-slate-950: oklch(98% 0.004 75);
+  --color-white: oklch(21.5% 0.008 75);
   --color-cyan-50: var(--accent-950);
   --color-cyan-100: var(--accent-900);
   --color-cyan-200: var(--accent-800);
@@ -146,6 +220,41 @@
   --color-teal-400: var(--accent-600);
   --color-teal-900: var(--accent-100);
   --color-teal-950: var(--accent-50);
+  --color-purple-50: var(--accent-950);
+  --color-purple-100: var(--accent-900);
+  --color-purple-200: var(--accent-800);
+  --color-purple-300: var(--accent-700);
+  --color-purple-400: var(--accent-600);
+  --color-purple-900: var(--accent-100);
+  --color-purple-950: var(--accent-50);
+  --color-violet-50: var(--accent-950);
+  --color-violet-100: var(--accent-900);
+  --color-violet-200: var(--accent-800);
+  --color-violet-300: var(--accent-700);
+  --color-violet-400: var(--accent-600);
+  --color-violet-900: var(--accent-100);
+  --color-violet-950: var(--accent-50);
+  --color-indigo-50: var(--accent-950);
+  --color-indigo-100: var(--accent-900);
+  --color-indigo-200: var(--accent-800);
+  --color-indigo-300: var(--accent-700);
+  --color-indigo-400: var(--accent-600);
+  --color-indigo-900: var(--accent-100);
+  --color-indigo-950: var(--accent-50);
+  --color-blue-50: var(--accent-950);
+  --color-blue-100: var(--accent-900);
+  --color-blue-200: var(--accent-800);
+  --color-blue-300: var(--accent-700);
+  --color-blue-400: var(--accent-600);
+  --color-blue-900: var(--accent-100);
+  --color-blue-950: var(--accent-50);
+  --color-sky-50: var(--accent-950);
+  --color-sky-100: var(--accent-900);
+  --color-sky-200: var(--accent-800);
+  --color-sky-300: var(--accent-700);
+  --color-sky-400: var(--accent-600);
+  --color-sky-900: var(--accent-100);
+  --color-sky-950: var(--accent-50);
   --color-emerald-50: oklch(26.2% 0.051 172.552);
   --color-emerald-100: oklch(37.8% 0.077 168.94);
   --color-emerald-200: oklch(43.2% 0.095 166.913);
@@ -167,27 +276,6 @@
   --color-amber-400: oklch(66.6% 0.179 58.318);
   --color-amber-900: oklch(96.2% 0.059 95.617);
   --color-amber-950: oklch(98.7% 0.022 95.277);
-  --color-purple-50: oklch(29.1% 0.149 302.717);
-  --color-purple-100: oklch(38.1% 0.176 304.987);
-  --color-purple-200: oklch(43.8% 0.218 303.724);
-  --color-purple-300: oklch(49.6% 0.265 301.924);
-  --color-purple-400: oklch(55.8% 0.288 302.321);
-  --color-purple-900: oklch(94.6% 0.033 307.174);
-  --color-purple-950: oklch(97.7% 0.014 308.299);
-  --color-blue-50: oklch(28.2% 0.091 267.935);
-  --color-blue-100: oklch(37.9% 0.146 265.522);
-  --color-blue-200: oklch(42.4% 0.199 265.638);
-  --color-blue-300: oklch(48.8% 0.243 264.376);
-  --color-blue-400: oklch(54.6% 0.245 262.881);
-  --color-blue-900: oklch(93.2% 0.032 255.585);
-  --color-blue-950: oklch(97% 0.014 254.604);
-  --color-indigo-50: oklch(25.7% 0.09 281.288);
-  --color-indigo-100: oklch(35.9% 0.144 278.697);
-  --color-indigo-200: oklch(39.8% 0.195 277.366);
-  --color-indigo-300: oklch(45.7% 0.24 277.023);
-  --color-indigo-400: oklch(51.1% 0.262 276.966);
-  --color-indigo-900: oklch(93% 0.034 272.788);
-  --color-indigo-950: oklch(96.2% 0.018 272.314);
   --color-red-50: oklch(25.8% 0.092 26.042);
   --color-red-100: oklch(39.6% 0.141 25.723);
   --color-red-200: oklch(44.4% 0.177 26.899);
@@ -195,13 +283,27 @@
   --color-red-400: oklch(57.7% 0.245 27.325);
   --color-red-900: oklch(93.6% 0.032 17.717);
   --color-red-950: oklch(97.1% 0.013 17.38);
-  --color-sky-50: oklch(29.3% 0.066 243.157);
-  --color-sky-100: oklch(39.1% 0.09 240.876);
-  --color-sky-200: oklch(44.3% 0.11 240.79);
-  --color-sky-300: oklch(50% 0.134 242.749);
-  --color-sky-400: oklch(58.8% 0.158 241.966);
-  --color-sky-900: oklch(95.1% 0.026 236.824);
-  --color-sky-950: oklch(97.7% 0.013 236.62);
+  --color-green-50: oklch(26.6% 0.065 152.934);
+  --color-green-100: oklch(39.3% 0.095 152.535);
+  --color-green-200: oklch(44.8% 0.119 151.328);
+  --color-green-300: oklch(52.7% 0.154 150.069);
+  --color-green-400: oklch(62.7% 0.194 149.214);
+  --color-green-900: oklch(96.2% 0.044 156.743);
+  --color-green-950: oklch(98.2% 0.018 155.826);
+  --color-yellow-50: oklch(28.6% 0.066 53.813);
+  --color-yellow-100: oklch(42.1% 0.095 57.708);
+  --color-yellow-200: oklch(47.6% 0.114 61.907);
+  --color-yellow-300: oklch(55.4% 0.135 66.442);
+  --color-yellow-400: oklch(68.1% 0.162 75.834);
+  --color-yellow-900: oklch(97.3% 0.071 103.193);
+  --color-yellow-950: oklch(98.7% 0.026 102.212);
+  --color-orange-50: oklch(26.6% 0.079 36.259);
+  --color-orange-100: oklch(40.8% 0.123 38.172);
+  --color-orange-200: oklch(47% 0.157 37.304);
+  --color-orange-300: oklch(55.3% 0.195 38.402);
+  --color-orange-400: oklch(64.6% 0.222 41.116);
+  --color-orange-900: oklch(95.4% 0.038 75.164);
+  --color-orange-950: oklch(98% 0.016 73.684);
 }
 
 /* Native form controls follow the mode. */
@@ -214,7 +316,7 @@
 body {
   background-color: var(--canvas);
   color: var(--color-slate-100);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--font-sans-stack);
   min-height: 100vh;
   overflow-x: hidden;
 }
@@ -235,6 +337,19 @@ body {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-thumb-hover);
+}
+
+.font-mono {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+/* Page and section titles use a book serif; everything else stays sans. */
+h1,
+h2 {
+  font-family: var(--font-serif-stack);
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 /* Panels and cards: solid surfaces with a hairline border. */

@@ -20,11 +20,7 @@ import {
   Search,
   Filter,
   Star,
-  Flame,
-  Calendar,
-  Clock,
   TrendingUp,
-  BarChart2,
   ExternalLink,
   Layers,
   LayoutGrid,
@@ -32,8 +28,6 @@ import {
   Sparkles,
   ArrowUpRight,
   ArrowDownRight,
-  Eye,
-  CheckCircle2,
   AlertCircle,
 } from 'lucide-react';
 
@@ -432,35 +426,25 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
       <div className="glass-panel p-4 rounded-2xl border border-white/10 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           {/* Main 4 Category Tabs */}
-          <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-slate-900/90 border border-white/5">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
             {[
-              { id: 'open', label: 'Open for Bidding', count: counts.open, live: true },
+              { id: 'open', label: 'Open now', count: counts.open },
               { id: 'upcoming', label: 'Upcoming', count: counts.upcoming },
-              { id: 'closed', label: 'Closed / Past', count: counts.closed },
-              { id: 'listed', label: 'Listed Market', count: counts.listed },
+              { id: 'closed', label: 'Closed', count: counts.closed },
+              { id: 'listed', label: 'Listed', count: counts.listed },
             ].map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as any)}
-                className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-2 ${
+                aria-pressed={activeTab === tab.id}
+                className={`py-1.5 text-sm border-b-2 transition cursor-pointer flex items-center gap-1.5 ${
                   activeTab === tab.id
-                    ? 'bg-cyan-500 text-slate-950 font-extrabold'
-                    : 'text-slate-400 hover:text-white hover:bg-white/5'
+                    ? 'border-cyan-400 text-white font-medium'
+                    : 'border-transparent text-slate-400 hover:text-white'
                 }`}
               >
-                {tab.live && activeTab === tab.id ? (
-                  <span className="w-2 h-2 rounded-full bg-slate-950 animate-ping" />
-                ) : tab.live ? (
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                ) : null}
                 <span>{tab.label}</span>
-                <span
-                  className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${
-                    activeTab === tab.id ? 'bg-slate-950/20 text-slate-950' : 'bg-white/5 text-slate-400'
-                  }`}
-                >
-                  {tab.count}
-                </span>
+                <span className="font-mono text-xs text-slate-500">{tab.count}</span>
               </button>
             ))}
           </div>
@@ -472,7 +456,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
               onClick={() => setWatchlistOnly(!watchlistOnly)}
               className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${
                 watchlistOnly
-                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                  ? 'bg-white/10 text-white border-white/20'
                   : 'bg-slate-900 border-white/10 text-slate-400 hover:text-white'
               }`}
             >
@@ -498,7 +482,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
               <button
                 onClick={() => setSeriesFilter('EQ')}
                 className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
-                  seriesFilter === 'EQ' ? 'bg-blue-500/20 text-blue-300 font-semibold' : 'text-slate-400 hover:text-white'
+                  seriesFilter === 'EQ' ? 'bg-white/15 text-white font-semibold' : 'text-slate-400 hover:text-white'
                 }`}
               >
                 Mainboard
@@ -506,7 +490,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
               <button
                 onClick={() => setSeriesFilter('SME')}
                 className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
-                  seriesFilter === 'SME' ? 'bg-purple-500/20 text-purple-300 font-semibold' : 'text-slate-400 hover:text-white'
+                  seriesFilter === 'SME' ? 'bg-white/15 text-white font-semibold' : 'text-slate-400 hover:text-white'
                 }`}
               >
                 SME
@@ -514,7 +498,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
               <button
                 onClick={() => setSeriesFilter('DEBT')}
                 className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
-                  seriesFilter === 'DEBT' ? 'bg-amber-500/20 text-amber-300 font-semibold' : 'text-slate-400 hover:text-white'
+                  seriesFilter === 'DEBT' ? 'bg-white/15 text-white font-semibold' : 'text-slate-400 hover:text-white'
                 }`}
               >
                 Debt
@@ -583,11 +567,8 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
 
       {/* Grid or Table Listing */}
       {filteredIpos.length === 0 ? (
-        <div className="glass-card p-12 rounded-2xl border border-white/10 text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-cyan-500/10 text-cyan-400 flex items-center justify-center mx-auto">
-            <Search className="w-6 h-6" />
-          </div>
-          <h3 className="text-base font-bold text-white">No IPOs match your criteria</h3>
+        <div className="glass-card p-12 rounded-2xl border border-white/10 text-center space-y-2">
+          <h3 className="text-base font-semibold text-white">No IPOs match</h3>
           <p className="text-xs text-slate-400 max-w-sm mx-auto">
             Try adjusting your search query, selecting &quot;All Series&quot;, or clearing the watchlist filter.
           </p>
@@ -606,7 +587,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
             return (
               <div
                 key={ipo.symbol}
-                className="glass-card rounded-2xl p-5 border border-white/10 flex flex-col justify-between hover:border-cyan-500/40 transition group relative"
+                className="glass-card rounded-xl p-5 border border-white/10 flex flex-col justify-between transition relative"
               >
                 <div>
                   {/* Card Top: Badges & Watchlist */}
@@ -614,43 +595,26 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                     <div className="flex items-start gap-3 min-w-0">
                       <IpoLogo symbol={ipo.symbol} companyName={ipo.companyName} size="md" />
                       <div className="space-y-1 min-w-0">
-                        <h4 className="text-sm font-bold text-white leading-snug line-clamp-2 group-hover:text-cyan-300 transition">
+                        <h4 className="text-[15px] font-semibold text-white leading-snug line-clamp-2">
                           {ipo.companyName || ipo.symbol}
                         </h4>
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-semibold ${
-                            ipo.series === 'DEBT'
-                              ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                              : ipo.series === 'SME'
-                              ? 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
-                              : 'bg-blue-500/15 text-blue-300 border border-blue-500/30'
-                          }`}
-                        >
-                          {ipo.series}
-                        </span>
-                        <DrhpRatingBadge rating={ipo.drhpRating} />
+                        <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-slate-400">
+                          <span>{ipo.series === 'EQ' ? 'Mainboard' : ipo.series === 'DEBT' ? 'Debt' : ipo.series}</span>
+                          {ipo.drhpRating && <span aria-hidden="true">·</span>}
+                          <DrhpRatingBadge rating={ipo.drhpRating} />
+                        </p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       {isOpen ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                          Open
-                        </span>
+                        <span className="text-xs font-medium text-emerald-400">Open</span>
                       ) : isUpcoming ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/15 text-blue-300 border border-blue-500/30">
-                          Upcoming
-                        </span>
+                        <span className="text-xs text-slate-400">Upcoming</span>
                       ) : isListed ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                          Listed
-                        </span>
+                        <span className="text-xs text-slate-400">Listed</span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700/50 flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                          Closed
-                        </span>
+                        <span className="text-xs text-slate-500">Closed</span>
                       )}
 
                       {/* Watchlist Star Button */}
@@ -665,20 +629,18 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                   </div>
 
                   {/* Dates / Remaining Time */}
-                  <div className="flex items-center justify-between text-[11px] font-mono py-1.5 px-2.5 rounded-lg bg-slate-950/50 border border-white/5 mb-3 text-slate-400">
-                    <span className="flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5 text-cyan-400" />
+                  <div className="flex items-center justify-between gap-2 text-xs mb-3 text-slate-400">
+                    <span>
                       {isUpcoming
-                        ? `Opens: ${ipo.openDate || 'TBD'}`
+                        ? `Opens ${ipo.openDate || 'TBD'}`
                         : isOpen
-                        ? `Closes: ${ipo.closeDate || 'TBD'}`
+                        ? `Closes ${ipo.closeDate || 'TBD'}`
                         : isListed
                         ? `Listed: ${ipo.listingDate && ipo.listingDate !== 'TBD' ? ipo.listingDate : (ipo.closeDate ? `Listed (${ipo.closeDate})` : 'Listed on Exchange')}`
                         : `Closed: ${ipo.closeDate || 'Recent Offering'}`}
                     </span>
                     {isOpen && ipo.remainingTime && (
-                      <span className="text-amber-300 font-bold flex items-center gap-1">
-                        <Clock className="w-3 h-3 text-amber-400 animate-spin" />
+                      <span className="text-amber-400 shrink-0">
                         {ipo.remainingTime}
                       </span>
                     )}
@@ -691,11 +653,10 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                         <span>{isListed ? 'Current Price (LTP)' : 'Price Band'}</span>
                         {isListed && typeof ipo.currentPrice === 'number' && isQuoteFresh(ipo) && (
                           <span
-                            className="flex items-center gap-1 text-[9px] text-emerald-400 font-mono font-bold"
+                            className="text-[10px] text-emerald-400"
                             title={ipo.quoteUpdatedAt ? `Exchange price as of ${new Date(ipo.quoteUpdatedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })} IST (delayed up to 15 min)` : 'Delayed up to 15 min'}
                           >
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                            LIVE
+                            live
                           </span>
                         )}
                       </span>
@@ -766,7 +727,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                               );
                             })()
                           ) : (
-                            <span className="font-mono text-sm font-bold text-cyan-300 mt-0.5 block">
+                            <span className="font-mono text-sm font-semibold text-white mt-0.5 block">
                               {displayMinInv ? `₹${displayMinInv.toLocaleString('en-IN')}` : '—'}
                             </span>
                           )}
@@ -806,8 +767,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
 
                       <div className="flex items-center justify-between pt-1.5 border-t border-white/5 text-xs">
                         <span className="text-slate-400 flex items-center gap-1">
-                          <BarChart2 className="w-3.5 h-3.5 text-cyan-400" />
-                          Traded Volume
+                          Traded volume
                         </span>
                         <span className="font-mono font-semibold text-slate-300">
                           {ipo.volume !== undefined && ipo.volume !== null && ipo.volume > 0
@@ -825,10 +785,9 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                       <div>
                         <div className="flex items-center justify-between text-xs mb-1">
                           <span className="text-slate-400 flex items-center gap-1">
-                            <BarChart2 className="w-3.5 h-3.5 text-cyan-400" />
-                            {activeTab === 'closed' ? 'Final Subscription' : 'Subscription'}
+                            {activeTab === 'closed' ? 'Final subscription' : 'Subscription'}
                           </span>
-                          <span className="font-mono font-bold text-cyan-300">
+                          <span className="font-mono font-semibold text-white">
                             {ipo.currentSubscription > 0 ? `${ipo.currentSubscription}x` : isUpcoming ? 'Awaiting Open' : '—'}
                           </span>
                         </div>
@@ -838,7 +797,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                             Exchange Public Tranche (Overall: {ipo.currentSubscription > 0 ? `${ipo.currentSubscription}x` : 'Open'})
                           </div>
                         ) : (ipo.retailSubscription > 0 || ipo.niiSubscription > 0 || ipo.qibSubscription > 0) ? (
-                          <div className="grid grid-cols-3 gap-1 pt-1 text-[10px] font-mono text-center">
+                          <div className="grid grid-cols-3 gap-1 pt-1 text-[11px] font-mono text-center">
                             <div className="p-1 rounded bg-white/5">
                               <span className="text-slate-400 block text-[9px]">Retail</span>
                               <span className="text-slate-200 font-semibold">{ipo.retailSubscription}x</span>
@@ -858,23 +817,16 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                       {/* GMP Metric */}
                       <div className="flex items-center justify-between pt-1.5 border-t border-white/5 text-xs">
                         <span className="text-slate-400 flex items-center gap-1">
-                          <Flame className={`w-3.5 h-3.5 ${ipo.isAiPredictedGmp ? 'text-cyan-400' : 'text-purple-400'}`} />
-                          <span>{ipo.isAiPredictedGmp ? 'AI Predicted GMP' : 'Estimated GMP'}</span>
-                          {ipo.isAiPredictedGmp && (
-                            <span className="px-1 py-0.2 rounded text-[8px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 flex items-center gap-0.5 ml-0.5">
-                              <Sparkles className="w-2.5 h-2.5" />
-                              ML Model
-                            </span>
-                          )}
+                          <span>{ipo.isAiPredictedGmp ? 'GMP (model estimate)' : 'GMP (unofficial)'}</span>
                         </span>
                         {ipo.series === 'DEBT' ? (
                           <span className="font-mono text-xs text-slate-400">
                             N/A (Debt Instrument)
                           </span>
                         ) : ipo.gmp > 0 || (ipo.hasGmpData && ipo.gmp < 0) ? (
-                          <div className={`flex items-center gap-1 font-mono font-bold ${ipo.isAiPredictedGmp ? 'text-cyan-300' : 'text-purple-300'}`}>
+                          <div className={`flex items-center gap-1.5 font-mono font-semibold ${ipo.gmp < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
                             <span>{ipo.gmp < 0 ? '-' : '+'}₹{Math.abs(ipo.gmp)}</span>
-                            <span className={`text-[10px] px-1.5 py-0.2 rounded ${ipo.isAiPredictedGmp ? 'bg-cyan-500/15 border border-cyan-500/25 text-cyan-300' : 'bg-purple-500/15 border border-purple-500/25'}`}>
+                            <span className="text-xs font-normal">
                               {ipo.gmpPercent < 0 ? '' : '+'}{ipo.gmpPercent}%
                             </span>
                           </div>
@@ -894,14 +846,12 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                     const fresh = freshnessFor(ipo);
                     return (
                       <span className="flex items-center gap-1.5 text-slate-400 min-w-0" title={fresh.title}>
-                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${fresh.live ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'}`} />
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${fresh.live ? 'bg-emerald-400' : 'bg-slate-500'}`} />
                         <span className="truncate">{fresh.label}</span>
                       </span>
                     );
                   })()}
-                  <span className="text-slate-400">
-                    {ipo.remainingTime || 'Live Feed'}
-                  </span>
+                  {!isOpen && ipo.remainingTime && <span className="text-slate-400">{ipo.remainingTime}</span>}
                 </div>
 
                 {/* Quick Action Buttons */}
@@ -910,9 +860,8 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                     onClick={() => onOpenDetails(ipo)}
                       onMouseEnter={() => prefetchForCard(ipo, 'details', prefetchSurface)}
                       onFocus={() => prefetchForCard(ipo, 'details', prefetchSurface)}
-                    className="py-1.5 px-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 hover:text-white text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1 shadow-sm"
+                    className="py-1.5 px-1.5 rounded-lg border border-white/10 text-slate-200 hover:bg-white/5 hover:text-white text-[11px] font-medium transition cursor-pointer flex items-center justify-center gap-1"
                   >
-                    <Eye className="w-3 h-3 text-cyan-400" />
                     <span>Details</span>
                   </button>
 
@@ -921,10 +870,9 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                       onClick={() => onOpenStockChart(ipo)}
                       onMouseEnter={() => prefetchForCard(ipo, 'chart', prefetchSurface)}
                       onFocus={() => prefetchForCard(ipo, 'chart', prefetchSurface)}
-                      className="col-span-2 py-1.5 px-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 hover:text-cyan-100 text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1"
+                      className="col-span-2 py-1.5 px-2 rounded-lg border border-white/10 text-slate-200 hover:bg-white/5 hover:text-white text-[11px] font-medium transition cursor-pointer flex items-center justify-center gap-1"
                     >
-                      <TrendingUp className="w-3 h-3 text-cyan-400 animate-pulse" />
-                      <span>Live Chart</span>
+                      <span>Chart</span>
                     </button>
                   ) : (
                     <>
@@ -932,9 +880,8 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                         onClick={() => onOpenGmpTrend(ipo)}
                       onMouseEnter={() => prefetchForCard(ipo, 'gmp', prefetchSurface)}
                       onFocus={() => prefetchForCard(ipo, 'gmp', prefetchSurface)}
-                        className="py-1.5 px-1.5 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/30 text-purple-300 hover:text-purple-200 text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1"
+                        className="py-1.5 px-1.5 rounded-lg border border-white/10 text-slate-200 hover:bg-white/5 hover:text-white text-[11px] font-medium transition cursor-pointer flex items-center justify-center gap-1"
                       >
-                        <Flame className="w-3 h-3 text-purple-400" />
                         <span>GMP</span>
                       </button>
 
@@ -942,9 +889,8 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                         onClick={() => onOpenStockChart(ipo)}
                       onMouseEnter={() => prefetchForCard(ipo, 'chart', prefetchSurface)}
                       onFocus={() => prefetchForCard(ipo, 'chart', prefetchSurface)}
-                        className="py-1.5 px-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 hover:text-cyan-200 text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1"
+                        className="py-1.5 px-1.5 rounded-lg border border-white/10 text-slate-200 hover:bg-white/5 hover:text-white text-[11px] font-medium transition cursor-pointer flex items-center justify-center gap-1"
                       >
-                        <TrendingUp className="w-3 h-3 text-cyan-400" />
                         <span>Chart</span>
                       </button>
                     </>
@@ -953,20 +899,18 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                   {onAnalyzeAi && (
                     <button
                       onClick={() => onAnalyzeAi(ipo.symbol, ipo.companyName)}
-                      className="py-1.5 px-1.5 rounded-lg bg-purple-600/20 hover:bg-purple-600/35 border border-purple-500/40 text-purple-300 hover:text-purple-100 text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1"
-                      title="Analyze with AI DRHP RAG model"
+                      className="py-1.5 px-1.5 rounded-lg border border-white/10 text-slate-200 hover:bg-white/5 hover:text-white text-[11px] font-medium transition cursor-pointer flex items-center justify-center gap-1"
+                      title="Summarise the DRHP"
                     >
-                      <Sparkles className="w-3 h-3 text-purple-400" />
                       <span>DRHP</span>
                     </button>
                   )}
                   {isInAllotmentWindow(ipo, todayInIst()) && (
                     <Link
                       href={`/allotment/${encodeURIComponent(ipo.symbol)}`}
-                      className="py-1.5 px-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 hover:text-emerald-200 text-[11px] font-semibold transition flex items-center justify-center gap-1"
+                      className="py-1.5 px-1.5 rounded-lg border border-white/10 text-slate-200 hover:bg-white/5 hover:text-white text-[11px] font-medium transition flex items-center justify-center gap-1"
                       title="Check allotment for this IPO"
                     >
-                      <CheckCircle2 className="w-3 h-3 text-emerald-400" />
                       <span>Allotment</span>
                     </Link>
                   )}
