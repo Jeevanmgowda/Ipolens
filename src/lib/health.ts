@@ -1,5 +1,4 @@
-import { sql } from 'drizzle-orm';
-import { getDb, isPostgresConfigured } from '@/db';
+import { isPostgresConfigured, pingDatabase } from '@/db';
 import { getRedisClient, globalMemoryFallback } from '@/lib/redis';
 
 /**
@@ -25,19 +24,23 @@ export interface Readiness {
 }
 
 export interface ReadinessDeps {
-  pingDatabase: (() => Promise<unknown>) | null;
-  pingRedis: (() => Promise<unknown>) | null | 'fallback';
+  pingDatabase: ((signal?: AbortSignal) => Promise<unknown>) | null;
+  pingRedis: ((signal?: AbortSignal) => Promise<unknown>) | null | 'fallback';
   timeoutMs?: number;
 }
 
-async function timed(fn: () => Promise<unknown>, timeoutMs: number): Promise<CheckResult> {
+async function timed(fn: (signal: AbortSignal) => Promise<unknown>, timeoutMs: number): Promise<CheckResult> {
   const started = Date.now();
+  const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
-      fn(),
+      Promise.resolve().then(() => fn(controller.signal)),
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('timeout')), timeoutMs);
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new Error('timeout'));
+        }, timeoutMs);
       }),
     ]);
     return { state: 'up', latencyMs: Date.now() - started };
@@ -81,7 +84,7 @@ export function liveReadinessDeps(): ReadinessDeps {
           };
   }
   return {
-    pingDatabase: isPostgresConfigured ? () => getDb().execute(sql`select 1`) : null,
+    pingDatabase: isPostgresConfigured ? (signal) => pingDatabase(signal) : null,
     pingRedis,
   };
 }

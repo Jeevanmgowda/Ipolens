@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
@@ -148,4 +149,31 @@ export function isDatabaseConfigured(): boolean {
 /** Test-only: route getDb() to the given database (e.g. PGlite). */
 export function setDatabaseForTesting(database: Database | null): void {
   testOverride = database;
+}
+
+/**
+ * Executes a lightweight `select 1` readiness probe that cancels the underlying
+ * `postgres.js` query when `signal` aborts so timed-out probes do not accumulate.
+ */
+export async function pingDatabase(signal?: AbortSignal): Promise<unknown> {
+  if (testOverride) {
+    if (signal?.aborted) throw new Error('Database readiness probe aborted');
+    return testOverride.execute(sql`select 1`);
+  }
+  if (!dbClient || !sqlConnection || !isDatabaseActive()) {
+    throw new DatabaseUnavailableError();
+  }
+  if (signal?.aborted) {
+    throw new Error('Database readiness probe aborted');
+  }
+  const query = sqlConnection`select 1`;
+  const onAbort = () => {
+    Promise.resolve(query.cancel()).catch(() => {});
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+  try {
+    return await query;
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+  }
 }

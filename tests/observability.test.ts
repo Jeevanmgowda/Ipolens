@@ -112,6 +112,61 @@ describe('readiness', () => {
     expect(slow.checks.database.state).toBe('down');
   });
 
+  it('aborts timed-out readiness signals and cancels queued postgres queries via driver .cancel()', async () => {
+    let observedSignal: AbortSignal | undefined;
+    const res = await checkReadiness({
+      pingDatabase: (signal) =>
+        new Promise((_, reject) => {
+          observedSignal = signal;
+          signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        }),
+      pingRedis: null,
+      timeoutMs: 20,
+    });
+    expect(res.checks.database.state).toBe('down');
+    expect(observedSignal?.aborted).toBe(true);
+
+    // Verify postgres.js query.cancel() dequeues a stalled query instead of letting probes accumulate
+    const { default: postgres } = await import('postgres');
+    const net = await import('node:net');
+    const heldSockets: import('node:net').Socket[] = [];
+    const server = net.createServer((sock) => {
+      // Accept TCP connection and stall Postgres startup indefinitely
+      heldSockets.push(sock);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as import('node:net').AddressInfo).port;
+    const client = postgres(`postgres://u:p@127.0.0.1:${port}/db`, {
+      max: 1,
+      connect_timeout: 10,
+      prepare: false,
+    });
+
+    try {
+      const q = client`select 1`;
+      const controller = new AbortController();
+      controller.signal.addEventListener('abort', () => Promise.resolve(q.cancel()).catch(() => {}), { once: true });
+      const started = Date.now();
+      await Promise.race([
+        q.catch((err) => {
+          expect(String((err as Error)?.message || err)).toMatch(/canceling statement/i);
+        }),
+        new Promise<void>((resolve) => {
+          setTimeout(() => {
+            controller.abort();
+            resolve();
+          }, 30);
+        }),
+      ]);
+      await expect(q).rejects.toThrow(/canceling statement/i);
+      expect(Date.now() - started).toBeLessThan(2000);
+    } finally {
+      heldSockets.forEach((s) => s.destroy());
+      await client.end({ timeout: 0 }).catch(() => {});
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   it('the routes answer without leaking configuration', async () => {
     const { GET: healthz } = await import('@/app/api/healthz/route');
     expect((await healthz()).status).toBe(200);
