@@ -5,6 +5,8 @@ import { getGoogleClientId } from '@/lib/security/googleIdToken';
 
 export const dynamic = 'force-dynamic';
 
+const GOOGLE_CLIENT_ID_PATTERN = /^[A-Za-z0-9._-]+\.apps\.googleusercontent\.com$/;
+
 /**
  * Issues a one-time nonce for Google Identity Services. The browser passes it to
  * google.accounts.id.initialize; Google embeds it in the ID token; /api/auth/google
@@ -14,7 +16,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request?: Request) {
   const clientId = getGoogleClientId().trim();
   const configured = Boolean(
-    clientId && !clientId.includes('your_') && clientId.includes('.apps.googleusercontent.com')
+    clientId && !clientId.includes('your_') && GOOGLE_CLIENT_ID_PATTERN.test(clientId)
   );
   const slot = request ? new URL(request.url).searchParams.get('slot') : null;
   const cookieName = getGoogleNonceCookieName(slot);

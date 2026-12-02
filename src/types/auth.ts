@@ -41,6 +41,8 @@ export interface GoogleAuthPayload {
   name?: string;
   avatarUrl?: string;
   googleId?: string;
+  /** Verified Google Workspace `hd` claim from a server-verified ID token (never trusted from client input). */
+  hostedDomain?: string;
   investorCategory?: InvestorCategory;
   primaryPan?: string;
   credential?: string;

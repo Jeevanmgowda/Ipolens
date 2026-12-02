@@ -44,7 +44,9 @@ export async function POST(request: Request) {
       email: claims.email,
       name: claims.name || claims.email.split('@')[0],
       avatarUrl: claims.picture,
-      googleId: claims.sub,
+      googleId: claims.sub.trim(),
+      hostedDomain:
+        typeof claims.hd === 'string' && claims.hd.trim() ? claims.hd.trim().toLowerCase() : undefined,
       investorCategory: body.investorCategory,
       primaryPan: typeof body.primaryPan === 'string' && body.primaryPan.trim()
         ? sanitizeString(body.primaryPan).toUpperCase()
@@ -56,7 +58,7 @@ export async function POST(request: Request) {
     if (!result.valid || !result.user) {
       return NextResponse.json(
         { success: false, error: result.error || 'Google authentication failed' },
-        { status: 400 }
+        { status: result.statusCode ?? 400 }
       );
     }
 

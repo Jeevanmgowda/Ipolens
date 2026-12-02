@@ -189,17 +189,8 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((json) => {
         if (controller.signal.aborted) return;
-        const clientId =
-          (typeof json?.clientId === 'string' && json.clientId) ||
-          process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
-          '';
-        const isConfigured = Boolean(
-          json?.configured &&
-            clientId &&
-            !clientId.includes('your_') &&
-            clientId.includes('.apps.googleusercontent.com')
-        );
-        if (!isConfigured) {
+        const clientId = typeof json?.clientId === 'string' ? json.clientId.trim() : '';
+        if (json?.configured !== true || !clientId) {
           setNonceState({ status: 'unconfigured', nonce: null, nonceSlot: null, clientId: null, error: null });
           return;
         }

@@ -5,7 +5,7 @@ import { isValidEmail } from '../lib/security/sanitize';
 import { isValidPan } from './duplicateEnforcer';
 import { hashPassword, verifyPassword } from '../lib/security/passwordHash';
 import { encryptPan, hashPanForLookup, isRawPan, maskPan } from '../lib/security/panEncryption';
-import { count, eq } from 'drizzle-orm';
+import { and, count, eq, isNull } from 'drizzle-orm';
 import {
   DatabaseUnavailableError,
   getDb,
@@ -19,8 +19,21 @@ import {
 export interface RegisteredUserRecord extends User {
   passwordHash: string;
   passwordSalt?: string;
+  googleSub?: string;
   /** Server-only HMAC of the primary PAN; `primaryPan` itself is stored masked. */
   primaryPanHash?: string;
+}
+
+const UNVERIFIED_GOOGLE_LINK_ERROR =
+  'An account with this email already exists using password sign-in. Sign in with your password instead.';
+const DIFFERENT_GOOGLE_ACCOUNT_ERROR = 'This email is already linked to a different Google account.';
+
+function isVerifiedHostedDomain(email: string, hostedDomain?: string): boolean {
+  const hd = hostedDomain?.trim().toLowerCase();
+  if (!hd) return false;
+  const emailDomain = email.trim().toLowerCase().split('@')[1] || '';
+  if (!emailDomain || emailDomain === 'gmail.com' || emailDomain === 'googlemail.com') return false;
+  return hd === emailDomain;
 }
 
 /** Masks a raw PAN and computes its lookup hash (docs/security/AUDIT_2026-11-27.md, M8). */
@@ -321,17 +334,34 @@ export function validateAndRegisterUser(creds: SignUpCredentials): { valid: bool
   return { valid: true, user: toPublicUser(newUser) };
 }
 
-export function registerOrLoginWithGoogle(googleData: GoogleAuthPayload): { valid: boolean; error?: string; user?: User } {
-  const { email, name, avatarUrl, investorCategory, primaryPan } = googleData;
+export function registerOrLoginWithGoogle(
+  googleData: GoogleAuthPayload
+): { valid: boolean; error?: string; user?: User; statusCode?: number } {
+  const { email, name, avatarUrl, googleId, hostedDomain, investorCategory, primaryPan } = googleData;
 
   if (!email || !isValidEmail(email.trim())) {
-    return { valid: false, error: 'A valid Google account email is required.' };
+    return { valid: false, error: 'A valid Google account email is required.', statusCode: 400 };
   }
 
+  const cleanSub = googleId?.trim() || undefined;
   const normalizedEmail = email.trim().toLowerCase();
-  const existingUser = registeredUsersStore.find((u) => u.email.toLowerCase() === normalizedEmail);
+  const existingUser = cleanSub
+    ? registeredUsersStore.find((u) => u.googleSub === cleanSub) ??
+      registeredUsersStore.find((u) => u.email.toLowerCase() === normalizedEmail)
+    : registeredUsersStore.find((u) => u.email.toLowerCase() === normalizedEmail);
 
   if (existingUser) {
+    if (cleanSub) {
+      if (existingUser.googleSub && existingUser.googleSub !== cleanSub) {
+        return { valid: false, error: DIFFERENT_GOOGLE_ACCOUNT_ERROR, statusCode: 409 };
+      }
+      if (!existingUser.googleSub) {
+        if (!isVerifiedHostedDomain(normalizedEmail, hostedDomain)) {
+          return { valid: false, error: UNVERIFIED_GOOGLE_LINK_ERROR, statusCode: 409 };
+        }
+        existingUser.googleSub = cleanSub;
+      }
+    }
     if (avatarUrl && !existingUser.avatarUrl) {
       existingUser.avatarUrl = avatarUrl;
     }
@@ -358,6 +388,7 @@ export function registerOrLoginWithGoogle(googleData: GoogleAuthPayload): { vali
     id: `usr_g_${crypto.randomUUID()}`,
     name: name?.trim() || email.split('@')[0],
     email: normalizedEmail,
+    googleSub: cleanSub,
     avatarUrl: safeAvatarUrl(avatarUrl),
     passwordHash: hash,
     passwordSalt: salt,
@@ -588,28 +619,30 @@ export async function registerUserAccount(
 
 export async function authenticateOrRegisterGoogleUser(
   googleData: GoogleAuthPayload
-): Promise<{ valid: boolean; error?: string; user?: User }> {
-  const { email, name, avatarUrl, investorCategory, primaryPan } = googleData;
+): Promise<{ valid: boolean; error?: string; user?: User; statusCode?: number }> {
+  const { email, name, avatarUrl, googleId, hostedDomain, investorCategory, primaryPan } = googleData;
+  const cleanSub = googleId?.trim();
+  if (!cleanSub) {
+    return { valid: false, statusCode: 400, error: 'A verified Google account identifier is required.' };
+  }
   if (!email || !isValidEmail(email.trim())) {
-    return { valid: false, error: 'A valid Google account email is required.' };
+    return { valid: false, statusCode: 400, error: 'A valid Google account email is required.' };
   }
   if (primaryPan && primaryPan.trim() && !isValidPan(primaryPan.trim())) {
-    return { valid: false, error: 'Invalid PAN format. PAN must be 10 characters (e.g. ABCDE1234F).' };
+    return {
+      valid: false,
+      statusCode: 400,
+      error: 'Invalid PAN format. PAN must be 10 characters (e.g. ABCDE1234F).',
+    };
   }
 
   const normalizedEmail = email.trim().toLowerCase();
   const verifiedAvatar = safeAvatarUrl(avatarUrl);
+  const verifiedHd = isVerifiedHostedDomain(normalizedEmail, hostedDomain);
   const activeDb = getActiveDb();
 
   if (activeDb) {
-    const existingRows = await activeDb
-      .select()
-      .from(schema.usersTable)
-      .where(eq(schema.usersTable.email, normalizedEmail))
-      .limit(1);
-
-    if (existingRows.length > 0) {
-      const existing = existingRows[0];
+    const buildProfileUpdates = (existing: typeof schema.usersTable.$inferSelect) => {
       const updates: Partial<typeof schema.usersTable.$inferInsert> = { updatedAt: new Date() };
       if (verifiedAvatar && verifiedAvatar !== existing.avatarUrl) {
         updates.avatarUrl = verifiedAvatar;
@@ -617,6 +650,19 @@ export async function authenticateOrRegisterGoogleUser(
       if (name?.trim() && existing.name === existing.email.split('@')[0]) {
         updates.name = name.trim().slice(0, 100);
       }
+      return updates;
+    };
+
+    // 1. Primary lookup by linked Google subject (`sub`).
+    const subRows = await activeDb
+      .select()
+      .from(schema.usersTable)
+      .where(eq(schema.usersTable.googleSub, cleanSub))
+      .limit(1);
+
+    if (subRows.length > 0) {
+      const existing = subRows[0];
+      const updates = buildProfileUpdates(existing);
       await activeDb.update(schema.usersTable).set(updates).where(eq(schema.usersTable.id, existing.id));
       const [refreshed] = await activeDb
         .select()
@@ -624,6 +670,33 @@ export async function authenticateOrRegisterGoogleUser(
         .where(eq(schema.usersTable.id, existing.id))
         .limit(1);
       return { valid: true, user: await dbRowToPublicUser(activeDb, refreshed) };
+    }
+
+    // 2. Email fallback never logs in an unlinked password account unless a matching Google Workspace `hd` claim proves domain authority.
+    const emailRows = await activeDb
+      .select()
+      .from(schema.usersTable)
+      .where(eq(schema.usersTable.email, normalizedEmail))
+      .limit(1);
+
+    if (emailRows.length > 0) {
+      const existing = emailRows[0];
+      if (existing.googleSub && existing.googleSub !== cleanSub) {
+        return { valid: false, statusCode: 409, error: DIFFERENT_GOOGLE_ACCOUNT_ERROR };
+      }
+      if (!verifiedHd) {
+        return { valid: false, statusCode: 409, error: UNVERIFIED_GOOGLE_LINK_ERROR };
+      }
+      const updates = { ...buildProfileUpdates(existing), googleSub: cleanSub };
+      const linked = await activeDb
+        .update(schema.usersTable)
+        .set(updates)
+        .where(and(eq(schema.usersTable.id, existing.id), isNull(schema.usersTable.googleSub)))
+        .returning();
+      if (linked.length === 0) {
+        return { valid: false, statusCode: 409, error: DIFFERENT_GOOGLE_ACCOUNT_ERROR };
+      }
+      return { valid: true, user: await dbRowToPublicUser(activeDb, linked[0]) };
     }
 
     const category = normalizeInvestorCategory(investorCategory);
@@ -639,6 +712,7 @@ export async function authenticateOrRegisterGoogleUser(
         id,
         name: displayName,
         email: normalizedEmail,
+        googleSub: cleanSub,
         passwordHash: hash,
         salt,
         role,
@@ -653,12 +727,31 @@ export async function authenticateOrRegisterGoogleUser(
     } catch (err: unknown) {
       const code = (err as { code?: string; cause?: { code?: string } })?.code || (err as { cause?: { code?: string } })?.cause?.code;
       if (code === '23505') {
-        const [raceRow] = await activeDb
+        const [raceBySub] = await activeDb
+          .select()
+          .from(schema.usersTable)
+          .where(eq(schema.usersTable.googleSub, cleanSub))
+          .limit(1);
+        if (raceBySub) return { valid: true, user: await dbRowToPublicUser(activeDb, raceBySub) };
+
+        const [raceByEmail] = await activeDb
           .select()
           .from(schema.usersTable)
           .where(eq(schema.usersTable.email, normalizedEmail))
           .limit(1);
-        if (raceRow) return { valid: true, user: await dbRowToPublicUser(activeDb, raceRow) };
+        if (raceByEmail && !raceByEmail.googleSub && verifiedHd) {
+          const linked = await activeDb
+            .update(schema.usersTable)
+            .set({ googleSub: cleanSub, updatedAt: new Date() })
+            .where(and(eq(schema.usersTable.id, raceByEmail.id), isNull(schema.usersTable.googleSub)))
+            .returning();
+          if (linked[0]) return { valid: true, user: await dbRowToPublicUser(activeDb, linked[0]) };
+        }
+        return {
+          valid: false,
+          statusCode: 409,
+          error: raceByEmail?.googleSub ? DIFFERENT_GOOGLE_ACCOUNT_ERROR : UNVERIFIED_GOOGLE_LINK_ERROR,
+        };
       }
       throw err;
     }
@@ -676,5 +769,5 @@ export async function authenticateOrRegisterGoogleUser(
     return { valid: true, user: await dbRowToPublicUser(activeDb, created) };
   }
 
-  return registerOrLoginWithGoogle({ ...googleData, avatarUrl: verifiedAvatar });
+  return registerOrLoginWithGoogle({ ...googleData, googleId: cleanSub, avatarUrl: verifiedAvatar });
 }

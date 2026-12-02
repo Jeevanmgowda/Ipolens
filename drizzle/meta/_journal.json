@@ -50,6 +50,13 @@
       "when": 1796175894673,
       "tag": "0006_holdings_fractional_qty_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796208179891,
+      "tag": "0007_add_users_google_sub",
+      "breakpoints": true
     }
   ]
 }

@@ -192,6 +192,7 @@ export const usersTable = pgTable('users', {
   id: varchar('id', { length: 64 }).primaryKey(),
   name: varchar('name', { length: 128 }).notNull(),
   email: varchar('email', { length: 256 }).notNull().unique(),
+  googleSub: varchar('google_sub', { length: 128 }).unique(),
   passwordHash: text('password_hash').notNull(),
   salt: varchar('salt', { length: 64 }).notNull(),
   role: varchar('role', { length: 32 }).notNull().default('retail'), // 'retail' | 'hni' | 'institutional' | 'admin'

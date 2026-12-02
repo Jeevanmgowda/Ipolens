@@ -243,6 +243,19 @@ describe('Auth DB persistence and Google OIDC verification', () => {
     const configuredJson = await configuredRes.json();
     expect(configuredJson.configured).toBe(true);
     expect(configuredJson.clientId).toBe('1234567890-testclient.apps.googleusercontent.com');
+
+    for (const invalidId of [
+      '1234567890-testclient.apps.googleusercontent.com.evil.com',
+      '1234567890-testclient.apps.googleusercontent.com/extra',
+      '.apps.googleusercontent.com',
+    ]) {
+      process.env.GOOGLE_CLIENT_ID = invalidId;
+      const badRes = await googleNonceGet();
+      expect(badRes.status).toBe(200);
+      const badJson = await badRes.json();
+      expect(badJson.configured).toBe(false);
+      expect(badJson.clientId).toBeNull();
+    }
   });
 
   it('rejects credential-less Google login, verifies RS256 ID token + nonce, persists user + PAN to DB, and updates avatar on repeat sign-in', async () => {
@@ -472,5 +485,147 @@ describe('Auth DB persistence and Google OIDC verification', () => {
     expect(verifyRes.status).toBe(200);
     const clearedSetCookie = (verifyRes.headers.getSetCookie?.() ?? []).join('; ');
     expect(clearedSetCookie).toContain('ipolens_g_nonce_newerSlot02=;');
+  });
+
+  it('refuses email-only takeover of unlinked password accounts without a matching hd claim, while linking by sub or matching Workspace hd', async () => {
+    const clientId = '999999999-dbtest.apps.googleusercontent.com';
+    process.env.GOOGLE_CLIENT_ID = clientId;
+
+    const kid = `test-link-kid-${Date.now()}`;
+    const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const publicJwk = {
+      ...(publicKey.export({ format: 'jwk' }) as Record<string, unknown>),
+      kid,
+      alg: 'RS256',
+      use: 'sig',
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ keys: [publicJwk] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+    );
+
+    const postGoogleWithClaims = async (claimsOverrides: Record<string, unknown>, ip: string) => {
+      const nonceRes = await googleNonceGet();
+      const nonceJson = await nonceRes.json();
+      const nonceCookie = extractCookieHeader(nonceRes);
+      const nowSec = Math.floor(Date.now() / 1000);
+      const token = signRs256Jwt(
+        {
+          iss: 'https://accounts.google.com',
+          aud: clientId,
+          email_verified: true,
+          nonce: nonceJson.nonce,
+          iat: nowSec,
+          exp: nowSec + 3600,
+          ...claimsOverrides,
+        },
+        privateKey,
+        kid
+      );
+      return googlePost(
+        new NextRequest('http://localhost:3000/api/auth/google', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: nonceCookie,
+            'x-forwarded-for': ip,
+          },
+          body: JSON.stringify({ credential: token }),
+        })
+      );
+    };
+
+    // 1. Register two password-only accounts (no linked googleSub)
+    const consumerEmail = 'victim.password@gmail.com';
+    const workspaceEmail = 'corp.user@acme.com';
+    for (const [idx, email] of [consumerEmail, workspaceEmail].entries()) {
+      const res = await signupPost(
+        new NextRequest('http://localhost:3000/api/auth/signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-forwarded-for': `203.0.113.${60 + idx}` },
+          body: JSON.stringify({
+            name: 'Password Owner',
+            email,
+            password: 'StrongPassword#2026',
+            investorCategory: 'Retail',
+            termsAccepted: true,
+          }),
+        })
+      );
+      expect(res.status).toBe(200);
+    }
+
+    // 2. Consumer Google token lacking `hd` must NOT log into unlinked password account
+    const takeoverConsumer = await postGoogleWithClaims(
+      { sub: 'attacker-sub-1', email: consumerEmail },
+      '203.0.113.62'
+    );
+    expect(takeoverConsumer.status).toBe(409);
+    expect(extractSessionCookie(takeoverConsumer)).toBe('');
+
+    // 3. Token claiming `gmail.com` as `hd` must also be rejected
+    const fakeConsumerHd = await postGoogleWithClaims(
+      { sub: 'attacker-sub-2', email: consumerEmail, hd: 'gmail.com' },
+      '203.0.113.63'
+    );
+    expect(fakeConsumerHd.status).toBe(409);
+    expect(extractSessionCookie(fakeConsumerHd)).toBe('');
+
+    // 4. Token for corp.user@acme.com without `hd` or with wrong `hd` must NOT log in or link
+    const missingHd = await postGoogleWithClaims(
+      { sub: 'attacker-sub-3', email: workspaceEmail },
+      '203.0.113.64'
+    );
+    expect(missingHd.status).toBe(409);
+    expect(extractSessionCookie(missingHd)).toBe('');
+
+    const wrongHd = await postGoogleWithClaims(
+      { sub: 'attacker-sub-4', email: workspaceEmail, hd: 'other.org' },
+      '203.0.113.65'
+    );
+    expect(wrongHd.status).toBe(409);
+    expect(extractSessionCookie(wrongHd)).toBe('');
+
+    const [unlinkedRow] = await dbHandle
+      .select()
+      .from(schema.usersTable)
+      .where(eq(schema.usersTable.email, workspaceEmail));
+    expect(unlinkedRow.googleSub).toBeNull();
+
+    // 5. Verified Google Workspace token with matching `hd: 'acme.com'` links `googleSub` and creates session
+    const validHdRes = await postGoogleWithClaims(
+      { sub: 'corp-google-sub-777', email: workspaceEmail, hd: 'acme.com' },
+      '203.0.113.66'
+    );
+    expect(validHdRes.status).toBe(200);
+    expect(extractSessionCookie(validHdRes)).toMatch(/^ipolens_session=.+/);
+
+    const [linkedRow] = await dbHandle
+      .select()
+      .from(schema.usersTable)
+      .where(eq(schema.usersTable.email, workspaceEmail));
+    expect(linkedRow.googleSub).toBe('corp-google-sub-777');
+
+    // 6. Different Google `sub` cannot overwrite already-linked account even with `hd`
+    const differentSubRes = await postGoogleWithClaims(
+      { sub: 'other-google-sub-888', email: workspaceEmail, hd: 'acme.com' },
+      '203.0.113.67'
+    );
+    expect(differentSubRes.status).toBe(409);
+    expect(extractSessionCookie(differentSubRes)).toBe('');
+
+    // 7. Same linked `sub` authenticates seamlessly even without re-sending `hd`
+    const sameSubRes = await postGoogleWithClaims(
+      { sub: 'corp-google-sub-777', email: workspaceEmail },
+      '203.0.113.68'
+    );
+    expect(sameSubRes.status).toBe(200);
+    expect(extractSessionCookie(sameSubRes)).toMatch(/^ipolens_session=.+/);
   });
 });

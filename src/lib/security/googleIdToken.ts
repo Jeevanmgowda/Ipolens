@@ -15,6 +15,7 @@ export interface GoogleIdTokenClaims {
   sub: string;
   email: string;
   email_verified: boolean;
+  hd?: string;
   name?: string;
   picture?: string;
   aud: string;
@@ -122,6 +123,9 @@ export async function verifyGoogleIdToken(
   }
   if (typeof claims.exp !== 'number' || claims.exp + CLOCK_SKEW_SECONDS < now) {
     throw new Error('Google ID token has expired.');
+  }
+  if (!claims.sub || typeof claims.sub !== 'string' || !claims.sub.trim()) {
+    throw new Error('Google ID token is missing a subject identifier.');
   }
   if (!claims.email || claims.email_verified !== true) {
     throw new Error('Google account email is not verified.');
