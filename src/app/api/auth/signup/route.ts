@@ -13,7 +13,7 @@ const signupPayloadSchema = z.object({
   password: z.string(),
   investorCategory: z.string().optional(),
   primaryPan: z.string().optional(),
-  termsAccepted: z.boolean(),
+  termsAccepted: z.literal(true),
 });
 
 export async function POST(request: Request) {

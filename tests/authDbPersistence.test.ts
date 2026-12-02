@@ -197,6 +197,22 @@ describe('Auth DB persistence and Google OIDC verification', () => {
     );
     expect(blankRes.status).toBe(200);
     expect((await blankRes.json()).user.primaryPan).toBeUndefined();
+
+    for (const badTerms of ['false', 'true', false, 1, null]) {
+      const badTermsRes = await signupPost(
+        new NextRequest('http://localhost:3000/api/auth/signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.15' },
+          body: JSON.stringify({
+            name: 'Terms Check',
+            email: 'terms.check@example.com',
+            password: 'StrongPassword#2026',
+            termsAccepted: badTerms,
+          }),
+        })
+      );
+      expect(badTermsRes.status).toBe(400);
+    }
   });
 
   it('authenticates via Postgres even when in-memory store is empty, resolves /api/auth/me with panCount, and revokes on signout', async () => {
