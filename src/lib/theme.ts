@@ -10,27 +10,27 @@
 export const THEME_MODES = ['dark', 'light'] as const;
 export type ThemeMode = (typeof THEME_MODES)[number];
 
-export const ACCENTS = ['cyan', 'blue', 'violet', 'amber'] as const;
+export const ACCENTS = ['ochre', 'sage', 'ink', 'clay'] as const;
 export type Accent = (typeof ACCENTS)[number];
 
 export const DEFAULT_MODE: ThemeMode = 'dark';
-export const DEFAULT_ACCENT: Accent = 'cyan';
+export const DEFAULT_ACCENT: Accent = 'ochre';
 
 export const MODE_COOKIE = 'ipolens-mode';
 export const ACCENT_COOKIE = 'ipolens-accent';
 
 /** Swatch colours for the settings page (the accent's 500 step). */
 export const ACCENT_SWATCHES: Record<Accent, { label: string; color: string }> = {
-  cyan: { label: 'Cyan', color: 'oklch(71.5% 0.143 215.221)' },
-  blue: { label: 'Blue', color: 'oklch(70.7% 0.165 254.624)' },
-  violet: { label: 'Violet', color: 'oklch(70.2% 0.183 293.541)' },
-  amber: { label: 'Amber', color: 'oklch(76.9% 0.188 70.08)' },
+  ochre: { label: 'Ochre', color: 'oklch(67% 0.105 78)' },
+  sage: { label: 'Sage', color: 'oklch(67% 0.070 150)' },
+  ink: { label: 'Ink', color: 'oklch(67% 0.070 255)' },
+  clay: { label: 'Clay', color: 'oklch(67% 0.100 38)' },
 };
 
 /** Browser UI colour (address bar on mobile) for each mode. */
 export const MODE_THEME_COLOR: Record<ThemeMode, string> = {
-  dark: '#060913',
-  light: '#f4f6f9',
+  dark: '#151411',
+  light: '#f6f4ef',
 };
 
 export function parseMode(value: string | undefined | null): ThemeMode {

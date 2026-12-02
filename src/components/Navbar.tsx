@@ -11,7 +11,6 @@ import {
   Users,
   CheckCircle,
   PieChart,
-  RefreshCw,
   LogIn,
   LogOut,
   ChevronDown,
@@ -33,6 +32,7 @@ interface NavbarProps {
   activeTab?: ActiveTab;
   setActiveTab?: (tab: ActiveTab) => void;
   activeIpoCount?: number;
+  /** Kept for callers; refreshing now lives in the page header. */
   isRefreshing?: boolean;
   onRefresh?: () => void;
   lastUpdatedTime?: string;
@@ -52,8 +52,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   activeTab,
   setActiveTab,
   activeIpoCount = 0,
-  isRefreshing = false,
-  onRefresh,
 }) => {
   const pathname = usePathname();
   const router = useRouter();
@@ -145,7 +143,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   }
 
   const tabButtonClass = (id: ActiveTab) =>
-    activeTab === id ? 'bg-cyan-500 text-black' : 'text-slate-400 hover:text-slate-100 hover:bg-white/5';
+    activeTab === id ? 'bg-white/10 text-white' : 'text-slate-400 hover:text-slate-100 hover:bg-white/5';
 
   return (
     <header className="sticky top-0 z-50 border-b border-white/10 bg-surface">
@@ -155,20 +153,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           <MarketIndexTicker />
 
           <div className="flex items-center gap-2 shrink-0">
-            {onRefresh && (
-              <button
-                type="button"
-                onClick={onRefresh}
-                disabled={isRefreshing}
-                title="Refresh IPO data"
-                aria-label="Refresh IPO data"
-                className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white transition cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin text-cyan-400' : ''}`} />
-                <span className="hidden md:inline">{isRefreshing ? 'Refreshing…' : 'Refresh'}</span>
-              </button>
-            )}
-
             <button
               type="button"
               onClick={() => setIsNotifOpen(true)}
@@ -178,7 +162,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               <Bell className="w-3.5 h-3.5" />
               {unreadNotifCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-cyan-400 text-black text-[9px] font-bold flex items-center justify-center">
+                <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">
                   {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
                 </span>
               )}
@@ -264,7 +248,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </Link>
                 <Link
                   href="/signin"
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-xs font-semibold transition"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-md text-slate-200 hover:text-white hover:bg-white/5 text-xs font-medium transition"
                 >
                   <LogIn className="w-3 h-3" />
                   <span>Sign in</span>
@@ -281,7 +265,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {/* Main navigation */}
-        <div className="flex items-center justify-between gap-3 py-3">
+        <div className="flex items-center justify-between gap-3 py-3 lg:py-0 lg:h-16">
           <Link href="/" onClick={handleLogoClick} className="flex items-center gap-3 shrink-0" aria-label="IPOLENS home">
             <Image
               src="/logo.png"
@@ -300,27 +284,23 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Desktop tabs */}
           <nav
             aria-label="Main"
-            className="hidden lg:flex items-center gap-1 p-1 rounded-xl bg-slate-900/80 border border-white/10 overflow-x-auto no-scrollbar min-w-0"
+            className="hidden lg:flex items-stretch gap-6 overflow-x-auto no-scrollbar min-w-0 self-stretch"
           >
-            {TABS.map(({ id, label, Icon }) => (
+            {TABS.map(({ id, label }) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => handleTabClick(id)}
                 aria-current={activeTab === id ? 'page' : undefined}
-                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${tabButtonClass(id)}`}
+                className={`flex items-center gap-1.5 border-b-2 pt-0.5 text-[13px] whitespace-nowrap transition cursor-pointer ${
+                  activeTab === id
+                    ? 'border-cyan-400 text-white font-medium'
+                    : 'border-transparent text-slate-400 hover:text-slate-100'
+                }`}
               >
-                {/* Icons only from xl: at 1024–1279 px the seven labels need the room. */}
-                <Icon className="hidden xl:block w-4 h-4" />
                 <span>{label}</span>
                 {id === 'radar' && activeIpoCount > 0 && (
-                  <span
-                    className={`ml-0.5 px-1.5 rounded-full text-[10px] font-bold ${
-                      activeTab === 'radar' ? 'bg-black/20 text-black' : 'bg-cyan-500/20 text-cyan-300'
-                    }`}
-                  >
-                    {activeIpoCount}
-                  </span>
+                  <span className="font-mono text-slate-500">{activeIpoCount}</span>
                 )}
               </button>
             ))}
@@ -355,7 +335,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <Icon className="w-4 h-4" />
                     <span className="flex-1 text-left">{label}</span>
                     {id === 'radar' && activeIpoCount > 0 && (
-                      <span className="px-1.5 rounded-full text-[10px] font-bold bg-cyan-500/20 text-cyan-300">{activeIpoCount}</span>
+                      <span className="font-mono text-xs text-slate-500">{activeIpoCount}</span>
                     )}
                   </button>
                 </li>

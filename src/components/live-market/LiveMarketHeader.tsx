@@ -4,11 +4,6 @@ import React, { useState } from 'react';
 import {
   RefreshCw,
   Clock,
-  Bell,
-  CheckCircle2,
-  AlertTriangle,
-  Flame,
-  TrendingUp,
   X,
 } from 'lucide-react';
 import { MarketStatus, ConnectionStatus, MarketAlertItem } from '@/types/liveMarket';
@@ -80,7 +75,7 @@ export const LiveMarketHeader: React.FC<LiveMarketHeaderProps> = ({
             type="button"
             onClick={onRefresh}
             disabled={isRefreshing}
-            className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
+            className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/5 hover:text-white disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
             {isRefreshing ? 'Refreshing…' : 'Refresh'}
@@ -91,15 +86,9 @@ export const LiveMarketHeader: React.FC<LiveMarketHeaderProps> = ({
               type="button"
               onClick={() => setShowAlertsDropdown(!showAlertsDropdown)}
               aria-expanded={showAlertsDropdown}
-              aria-label={unreadCount > 0 ? `Market alerts (${unreadCount} new)` : 'Market alerts'}
-              className="relative rounded-lg border border-white/10 bg-white/5 p-2 text-slate-300 transition hover:bg-white/10 hover:text-white"
+              className="rounded-lg px-2 py-2 text-xs font-medium text-slate-300 transition hover:bg-white/5 hover:text-white"
             >
-              <Bell className="h-4 w-4" />
-              {unreadCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-cyan-500 text-[10px] font-bold text-slate-950">
-                  {unreadCount}
-                </span>
-              )}
+              Market alerts{unreadCount > 0 ? ` (${unreadCount})` : ''}
             </button>
 
             {showAlertsDropdown && (
@@ -131,15 +120,11 @@ export const LiveMarketHeader: React.FC<LiveMarketHeaderProps> = ({
                       <div
                         key={alert.id}
                         className={`space-y-1 rounded-lg border p-3 text-xs ${
-                          alert.read ? 'border-white/5 bg-slate-900/40 text-slate-400' : 'border-cyan-500/25 bg-cyan-500/5 text-slate-200'
+                          alert.read ? 'border-white/5 bg-slate-900/40 text-slate-400' : 'border-white/15 bg-white/[0.03] text-slate-200'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2 font-semibold">
-                          <span className="flex items-center gap-1.5 text-white">
-                            {alert.type === 'SUBSCRIPTION' && <Flame className="h-3.5 w-3.5 text-amber-400" />}
-                            {alert.type === 'GMP' && <TrendingUp className="h-3.5 w-3.5 text-emerald-400" />}
-                            {alert.type === 'CLOSING_SOON' && <AlertTriangle className="h-3.5 w-3.5 text-rose-400" />}
-                            {alert.type === 'PRICE_MOVE' && <CheckCircle2 className="h-3.5 w-3.5 text-cyan-400" />}
+                          <span className="text-white">
                             {alert.title}
                           </span>
                           <span className="shrink-0 font-mono text-[10px] text-slate-500">{alert.timestamp}</span>
