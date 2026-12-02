@@ -13,7 +13,7 @@ import { importSnapshot, type SnapshotFile } from '@/lib/ingestion/json-import';
 import { recordSyncRun, readSyncHealth } from '@/lib/ingestion/sync-health';
 import { refreshListedQuotes } from '@/lib/ingestion/quotes';
 import { clearSupabaseIpoCache } from '@/services/supabaseIpoProvider';
-import { analysesStartedToday, pendingCandidates, runAutoAnalyses } from '@/lib/services/drhp/pipeline';
+import { analyseIpo, analysesStartedToday, pendingCandidates, runAutoAnalyses } from '@/lib/services/drhp/pipeline';
 import { env as drhpEnv } from '@/lib/services/drhp/config';
 
 /**
@@ -138,6 +138,36 @@ export async function POST(req: Request) {
     if (mode === 'drhp') {
       // DRHP analyst for every IPO. A large RHP takes several minutes, so the analysis runs after
       // the response (within maxDuration); results appear via GET /api/ipos/[symbol]/drhp.
+      if (Array.isArray(body.reanalyse)) {
+        // Re-run chosen IPOs (e.g. after switching to a stronger model), within the on-demand allowance.
+        const symbols = [
+          ...new Set(
+            body.reanalyse
+              .filter((s): s is string => typeof s === 'string')
+              .map((s) => s.trim().toUpperCase())
+              .filter((s) => /^[A-Z0-9&_.-]{1,30}$/.test(s))
+          ),
+        ].slice(0, 10);
+        const analysedToday = await analysesStartedToday();
+        const dailyLimit = drhpEnv().DRHP_ONDEMAND_DAILY_LIMIT;
+        const allowance = Math.max(0, dailyLimit - analysedToday);
+        const reanalysing = symbols.slice(0, allowance);
+        afterResponse(async () => {
+          const results: Record<string, string> = {};
+          for (const sym of reanalysing) {
+            results[sym] = await analyseIpo(sym, { force: true })
+              .then((r) => r.state)
+              .catch((err) => `error: ${(err as Error).message}`);
+          }
+          await recordSyncRun({ mode: 'drhp-reanalyse', startedAt, ok: true, summary: results }).catch(() => {});
+          clearSupabaseIpoCache();
+        });
+        return NextResponse.json({
+          success: true,
+          mode,
+          report: { reanalysing, skipped: symbols.slice(reanalysing.length), analysedToday, dailyLimit },
+        });
+      }
       const max = intIn(body.max, 1, 5) ?? 1;
       const [queue, analysedToday] = await Promise.all([pendingCandidates(), analysesStartedToday()]);
       const dailyLimit = drhpEnv().DRHP_AUTO_DAILY_LIMIT;

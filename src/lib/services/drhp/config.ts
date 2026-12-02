@@ -11,6 +11,21 @@ export interface DrhpConfig {
   DRHP_AUTO_DAILY_LIMIT: number;
   /** Analyses users may start from the DRHP Analyst per IST day (all IPOs together). */
   DRHP_ONDEMAND_DAILY_LIMIT: number;
+  /** Which LLM provider answers: 'auto' = Groq when a key is set (Gemini as fallback). */
+  DRHP_LLM_PROVIDER: 'auto' | 'groq' | 'gemini';
+  GROQ_API_KEY: string | undefined;
+  GROQ_BASE_URL: string;
+  /** Strong model for the 4-checkpoint extraction. */
+  GROQ_ANALYSIS_MODEL: string;
+  /** Fast model for the summary, Q&A and the trading review. */
+  GROQ_FAST_MODEL: string;
+  /** Reasoning effort for the analysis tier ('low' | 'medium' | 'high'); the fast tier uses 'low'. */
+  GROQ_REASONING_EFFORT: string;
+  /**
+   * Input budget per Groq request (estimated tokens). The free tier allows ~8K tokens per minute
+   * per model, so requests are kept below that; raise it on a paid Groq plan.
+   */
+  GROQ_MAX_INPUT_TOKENS: number;
 }
 
 export function env(): DrhpConfig {
@@ -24,6 +39,16 @@ export function env(): DrhpConfig {
     DRHP_ONDEMAND_DAILY_LIMIT: (() => {
       const n = Number(process.env.DRHP_ONDEMAND_DAILY_LIMIT);
       return Number.isInteger(n) && n >= 0 ? Math.min(n, 500) : 20;
+    })(),
+    DRHP_LLM_PROVIDER: (['groq', 'gemini'] as const).find((p) => p === process.env.DRHP_LLM_PROVIDER) ?? 'auto',
+    GROQ_API_KEY: process.env.GROQ_API_KEY?.trim() || undefined,
+    GROQ_BASE_URL: (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').replace(/[/]+$/, ''),
+    GROQ_ANALYSIS_MODEL: process.env.GROQ_ANALYSIS_MODEL || 'openai/gpt-oss-120b',
+    GROQ_FAST_MODEL: process.env.GROQ_FAST_MODEL || 'openai/gpt-oss-20b',
+    GROQ_REASONING_EFFORT: process.env.GROQ_REASONING_EFFORT || 'medium',
+    GROQ_MAX_INPUT_TOKENS: (() => {
+      const n = Number(process.env.GROQ_MAX_INPUT_TOKENS);
+      return Number.isInteger(n) && n >= 1000 ? n : 5000;
     })(),
   };
 }

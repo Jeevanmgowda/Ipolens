@@ -3,7 +3,7 @@ import { getDb, schema } from '@/db';
 import { env } from './config';
 import { IpoRepository } from '@/lib/repositories/ipo.repository';
 import { NotFoundError, BadRequestError } from './config';
-import { generateJson } from './gemini';
+import { generateJson, maxExcerptsPerCall } from './llm';
 import { retrieveMany, formatContext } from './retriever';
 import { getDocument } from './document.service';
 import type { DrhpSection } from './document-parsing';
@@ -64,14 +64,17 @@ async function extract<T extends import('zod').ZodTypeAny>(
   sections: DrhpSection[],
   onModelUsed?: (model: string) => void
 ) {
-  const chunks = await retrieveMany(documentId, queries, { sections, maxChunks: 14 });
+  // Fewer, focused excerpts when the provider has a small per-minute token budget (Groq free tier).
+  const maxChunks = maxExcerptsPerCall(14);
+  const chunks = await retrieveMany(documentId, queries, { sections, maxChunks });
   if (!chunks.length) {
     // Section detection can miss on unusual layouts; retry over the whole document.
-    const all = await retrieveMany(documentId, queries, { maxChunks: 14 });
+    const all = await retrieveMany(documentId, queries, { maxChunks });
     chunks.push(...all);
   }
   return generateJson({
     schema: schemaDef,
+    tier: 'analysis',
     onModelUsed,
     system: EXTRACTION_SYSTEM,
     prompt: `${task}\n\nEXCERPTS:\n\n${formatContext(chunks)}`,
@@ -146,7 +149,7 @@ export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisR
   // The summary only rephrases computed facts: the fast model is enough.
   const narrative = await generateJson({
     schema: NarrativeSchema,
-    model: env().GEMINI_FAST_MODEL,
+    tier: 'fast',
     onModelUsed: used,
     system:
       'You are a careful Indian equity research writer. Explain an IPO checklist result to a retail investor in plain English. ' +
@@ -225,7 +228,7 @@ export async function askDocument(documentId: string, question: string) {
   const chunks = await retrieveMany(documentId, [question], { kPerQuery: 8, maxChunks: 8 });
   const answer = await generateJson({
     schema: AnswerSchema,
-    model: env().GEMINI_FAST_MODEL,
+    tier: 'fast',
     system:
       'Answer questions about an Indian IPO offer document using ONLY the excerpts. Cite the page numbers from the excerpt headers. ' +
       'If the excerpts do not contain the answer, set found=false and say so. Be concise (2-5 sentences). No investment advice.',
