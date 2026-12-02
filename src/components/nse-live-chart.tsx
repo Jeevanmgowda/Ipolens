@@ -117,13 +117,17 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
   };
 
   // Fetch candles from /api/ipos/charts
-  const fetchCandles = async (tfValue: string) => {
+  const fetchCandles = async (tfValue: string, force = false) => {
     setLoading(true);
     try {
       // Same URL as the card's hover prefetch, so a prefetched response is reused.
       const json = await cachedJson<{ success?: boolean; candles?: CandleData[] }>(
         radarCandlesUrl(activeInstrumentKey, tfValue),
-        TTL.candles
+        TTL.candles,
+        {
+          force,
+          skipCacheIf: (res) => !Array.isArray(res?.candles) || res.candles.length === 0,
+        }
       );
 
       if (json?.success && Array.isArray(json.candles)) {
@@ -330,7 +334,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
             </div>
 
             <button
-              onClick={() => fetchCandles(selectedTf)}
+              onClick={() => fetchCandles(selectedTf, true)}
               disabled={loading}
               title="Refresh Candles"
               className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white border border-white/10 transition cursor-pointer flex items-center gap-1.5 text-xs font-mono"
@@ -383,7 +387,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => fetchCandles(selectedTf)}
+                onClick={() => fetchCandles(selectedTf, true)}
                 className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 text-xs font-semibold transition cursor-pointer"
               >
                 Retry

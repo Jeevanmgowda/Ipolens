@@ -64,11 +64,17 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
     setErrorNotice(null);
 
     try {
-      const [overviewRes, watchlistRes] = await Promise.allSettled([
+      // Fetch overview, watchlist, and all category feeds concurrently instead of waiting sequentially.
+      const [overviewRes, watchlistRes, upcomingRes, openRes, closedRes, listedRes] = await Promise.allSettled([
         fetch('/api/live-market'),
         fetch('/api/market/watchlist'),
+        fetch('/api/ipos/upcoming'),
+        fetch('/api/ipos/open'),
+        fetch('/api/ipos/closed'),
+        fetch('/api/ipos/listed'),
       ]);
 
+      let hasOverviewCount = false;
       if (overviewRes.status === 'fulfilled') {
         const json: LiveMarketOverviewResponse = await overviewRes.value.json();
         if (json.success) {
@@ -78,20 +84,13 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
             setAlerts(json.alerts);
           }
           if (onIposLoaded && json.overview) {
+            hasOverviewCount = true;
             onIposLoaded(json.overview.openCount || 0);
           }
         }
       } else {
         setErrorNotice('Live market feed temporarily unavailable. Displaying cached telemetry.');
       }
-
-      // Fetch all categorized IPOs (Upcoming, Open, Closed, Listed)
-      const [upcomingRes, openRes, closedRes, listedRes] = await Promise.allSettled([
-        fetch('/api/ipos/upcoming'),
-        fetch('/api/ipos/open'),
-        fetch('/api/ipos/closed'),
-        fetch('/api/ipos/listed'),
-      ]);
 
       const allItems: LiveMarketIpoItem[] = [];
       const categoryJsons: Array<IpoCategoryResponseMeta | null> = [];
@@ -106,7 +105,7 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
         categoryJsons.push(oJson);
         if (oJson.success && Array.isArray(oJson.data)) {
           allItems.push(...oJson.data);
-          if (onIposLoaded && (!overviewData || !overviewData.overview)) {
+          if (onIposLoaded && !hasOverviewCount) {
             onIposLoaded(oJson.data.length);
           }
         }
@@ -189,19 +188,19 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
       setLoading(false);
       setIsRefreshing(false);
     }
-  }, [onIposLoaded, overviewData]);
+  }, [onIposLoaded]);
 
-  // Initial load & periodic background refresh (every 10s for live telemetry & quotes)
+  // Initial load & periodic background refresh (every 60s when visible; live ticks arrive over SSE)
   useEffect(() => {
     fetchMarketData();
 
-    // Auto-sync market telemetry and listed prices every 10 seconds
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       fetchMarketData(true);
-    }, 10000);
+    }, 60_000);
 
     return () => clearInterval(interval);
-  }, []);
+  }, [fetchMarketData]);
 
   // Real-time live SSE stream listener for listed ticks and subscription updates
   useEffect(() => {

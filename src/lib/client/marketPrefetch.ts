@@ -16,18 +16,29 @@ type Entry = { at: number; ttl: number; promise: Promise<unknown> };
 const cache = new Map<string, Entry>();
 const MAX_ENTRIES = 300;
 
-export function cachedJson<T = unknown>(url: string, ttlMs = 60_000): Promise<T> {
-  const hit = cache.get(url);
+export function cachedJson<T = unknown>(
+  url: string,
+  ttlMs = 60_000,
+  options?: { force?: boolean; skipCacheIf?: (json: T) => boolean }
+): Promise<T> {
+  const hit = !options?.force ? cache.get(url) : undefined;
   if (hit && Date.now() - hit.at < hit.ttl) return hit.promise as Promise<T>;
-  const promise = fetch(url)
+  const deleteIfOwned = () => {
+    if (cache.get(url)?.promise === promise) {
+      cache.delete(url);
+    }
+  };
+  const promise: Promise<unknown> = fetch(url)
     .then(async (res) => {
       const json = await res.json().catch(() => null);
-      // Do not keep failures (rate limits, server errors): the next attempt should retry.
-      if (!res.ok || !json || json.success === false) cache.delete(url);
+      // Do not keep failures or caller-rejected empty payloads: the next attempt should retry.
+      if (!res.ok || !json || json.success === false || options?.skipCacheIf?.(json as T)) {
+        deleteIfOwned();
+      }
       return json;
     })
     .catch((err) => {
-      cache.delete(url);
+      deleteIfOwned();
       throw err;
     });
   if (cache.size >= MAX_ENTRIES) {

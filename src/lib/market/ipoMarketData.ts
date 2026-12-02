@@ -1,6 +1,6 @@
 import { isDatabaseConfigured, getDb, schema } from '@/db';
 import { IpoRepository, type IpoRecord } from '@/lib/repositories/ipo.repository';
-import { fetchJson } from '@/lib/ingestion/http';
+import { fetchJson, UpstreamError } from '@/lib/ingestion/http';
 import { yahooTickers } from '@/lib/ingestion/quotes';
 import type { MarketOhlcCandle, MarketQuoteData } from '@/types/liveMarket';
 
@@ -92,9 +92,9 @@ function cleanCompanySearchQuery(name: string): string {
     .trim();
 }
 
-async function searchYahooIndiaTicker(companyName: string): Promise<string[]> {
+async function searchYahooIndiaTicker(companyName: string): Promise<{ tickers: string[]; failed: boolean }> {
   const query = cleanCompanySearchQuery(companyName);
-  if (!query) return [];
+  if (!query) return { tickers: [], failed: false };
   try {
     const json = await fetchJson<{
       quotes?: Array<{ symbol?: string; quoteType?: string; shortname?: string; longname?: string }>;
@@ -107,7 +107,7 @@ async function searchYahooIndiaTicker(companyName: string): Promise<string[]> {
       .toLowerCase()
       .split(/\s+/)
       .filter((t) => t.length >= 2);
-    return (json.quotes || [])
+    const tickers = (json.quotes || [])
       .filter((q) => {
         if (!q.symbol || !/\.(NS|BO)$/i.test(q.symbol)) return false;
         if (q.quoteType && q.quoteType !== 'EQUITY') return false;
@@ -116,8 +116,9 @@ async function searchYahooIndiaTicker(companyName: string): Promise<string[]> {
       })
       .map((q) => q.symbol as string)
       .slice(0, 3);
+    return { tickers, failed: false };
   } catch {
-    return [];
+    return { tickers: [], failed: true };
   }
 }
 
@@ -130,13 +131,21 @@ export async function fetchChart(symbol: string, interval: string, range: string
 
   const { tickers, record } = await resolve(sym);
   let found: ChartFetch | null = null;
+  let hadTransportError = false;
   const tryTickers = async (candidates: string[]) => {
     for (const ticker of candidates) {
-      const json = await fetchJson<{ chart?: { result?: YahooChartResult[] } }>(
-        SOURCE,
-        `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=${interval}&range=${range}`,
-        { timeoutMs: 6000, retries: 0 }
-      ).catch(() => null);
+      let json: { chart?: { result?: YahooChartResult[] } } | null = null;
+      try {
+        json = await fetchJson<{ chart?: { result?: YahooChartResult[] } }>(
+          SOURCE,
+          `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=${interval}&range=${range}`,
+          { timeoutMs: 8000, retries: 1 }
+        );
+      } catch (err) {
+        if (!(err instanceof UpstreamError && err.status === 404)) {
+          hadTransportError = true;
+        }
+      }
       const result = json?.chart?.result?.[0];
       if (result?.meta && typeof result.meta.regularMarketPrice === 'number') {
         workingTicker.set(sym, ticker);
@@ -147,15 +156,21 @@ export async function fetchChart(symbol: string, interval: string, range: string
   };
 
   found = await tryTickers(tickers);
+  let searchFailed = false;
   if (!found && record?.companyName) {
-    const searched = (await searchYahooIndiaTicker(record.companyName)).filter((t) => !tickers.includes(t));
+    const search = await searchYahooIndiaTicker(record.companyName);
+    searchFailed = search.failed;
+    const searched = search.tickers.filter((t) => !tickers.includes(t));
     if (searched.length > 0) {
       found = await tryTickers(searched);
     }
   }
 
-  // Remember misses for longer so unknown symbols do not hammer the upstream.
-  chartCache.set(key, { data: found, expiry: Date.now() + (found ? ttlMs : 5 * 60_000) });
+  // Remember genuine misses for longer so unknown symbols do not hammer the upstream,
+  // but never negative-cache transient timeouts or upstream/search errors.
+  if (found || (!hadTransportError && !searchFailed)) {
+    chartCache.set(key, { data: found, expiry: Date.now() + (found ? ttlMs : 5 * 60_000) });
+  }
   return found;
 }
 

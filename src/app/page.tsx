@@ -1,17 +1,33 @@
 'use client';
 
 import React, { useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { Navbar, ActiveTab } from '@/components/Navbar';
 import { LiveIpoRadar } from '@/components/radar/LiveIpoRadar';
-import { AiResearchView } from '@/components/research/AiResearchView';
-import { PanManager } from '@/components/pans/PanManager';
-import { ApplicationTracker } from '@/components/pans/ApplicationTracker';
-import { MultiPanBiddingModal } from '@/components/pans/MultiPanBiddingModal';
-import { AllotmentChecker } from '@/components/allotment/AllotmentChecker';
-import { PortfolioDashboard } from '@/components/portfolio/PortfolioDashboard';
-import { WatchlistView } from '@/components/watchlist/WatchlistView';
-import { AnchorLockInTracker } from '@/components/radar/AnchorLockInTracker';
+
+const AiResearchView = dynamic(() =>
+  import('@/components/research/AiResearchView').then((m) => m.AiResearchView)
+);
+const PanManager = dynamic(() => import('@/components/pans/PanManager').then((m) => m.PanManager));
+const ApplicationTracker = dynamic(() =>
+  import('@/components/pans/ApplicationTracker').then((m) => m.ApplicationTracker)
+);
+const MultiPanBiddingModal = dynamic(() =>
+  import('@/components/pans/MultiPanBiddingModal').then((m) => m.MultiPanBiddingModal)
+);
+const AllotmentChecker = dynamic(() =>
+  import('@/components/allotment/AllotmentChecker').then((m) => m.AllotmentChecker)
+);
+const PortfolioDashboard = dynamic(() =>
+  import('@/components/portfolio/PortfolioDashboard').then((m) => m.PortfolioDashboard)
+);
+const WatchlistView = dynamic(() =>
+  import('@/components/watchlist/WatchlistView').then((m) => m.WatchlistView)
+);
+const AnchorLockInTracker = dynamic(() =>
+  import('@/components/radar/AnchorLockInTracker').then((m) => m.AnchorLockInTracker)
+);
 
 const TAB_IDS: readonly ActiveTab[] = ['radar', 'analyst', 'pans', 'allotment', 'portfolio', 'watchlist', 'lockin'];
 

@@ -70,9 +70,13 @@ export default function LiveMarketPage() {
     setErrorNotice(null);
 
     try {
-      const [overviewRes, watchlistRes] = await Promise.allSettled([
+      const [overviewRes, watchlistRes, upcomingRes, openRes, closedRes, listedRes] = await Promise.allSettled([
         fetch('/api/live-market'),
         fetch('/api/market/watchlist'),
+        fetch('/api/ipos/upcoming'),
+        fetch('/api/ipos/open'),
+        fetch('/api/ipos/closed'),
+        fetch('/api/ipos/listed'),
       ]);
 
       if (overviewRes.status === 'fulfilled') {
@@ -87,14 +91,6 @@ export default function LiveMarketPage() {
       } else {
         setErrorNotice('Live market feed temporarily unavailable. Displaying cached telemetry.');
       }
-
-      // Fetch all categorized IPOs
-      const [upcomingRes, openRes, closedRes, listedRes] = await Promise.allSettled([
-        fetch('/api/ipos/upcoming'),
-        fetch('/api/ipos/open'),
-        fetch('/api/ipos/closed'),
-        fetch('/api/ipos/listed'),
-      ]);
 
       const allItems: LiveMarketIpoItem[] = [];
       const categoryJsons: Array<IpoCategoryResponseMeta | null> = [];
@@ -239,8 +235,9 @@ export default function LiveMarketPage() {
   useEffect(() => {
     fetchMarketData();
 
-    // Auto-sync market overview every 60 seconds
+    // Auto-sync market overview every 60 seconds when tab is visible
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       fetchMarketData(true);
     }, 60000);
 

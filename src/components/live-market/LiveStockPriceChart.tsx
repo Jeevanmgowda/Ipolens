@@ -479,13 +479,16 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
   };
 
   // 1. Fetch Quote & OHLC candles directly from Upstox API
-  const fetchMarketData = async (sym: string, tf: string) => {
+  const fetchMarketData = async (sym: string, tf: string, force = false) => {
     setLoading(true);
     try {
       // Shared with the card's hover prefetch: a prefetched quote/candles response is reused.
       const [quoteJson, ohlcJson] = await Promise.all([
-        cachedJson<{ success?: boolean; data?: MarketQuoteData }>(stockQuoteUrl(sym), TTL.quote).catch(() => null),
-        cachedJson<{ success?: boolean; data?: MarketOhlcCandle[] }>(stockOhlcUrl(sym, tf), TTL.candles).catch(() => null),
+        cachedJson<{ success?: boolean; data?: MarketQuoteData }>(stockQuoteUrl(sym), TTL.quote, { force }).catch(() => null),
+        cachedJson<{ success?: boolean; data?: MarketOhlcCandle[] }>(stockOhlcUrl(sym, tf), TTL.candles, {
+          force,
+          skipCacheIf: (res) => !Array.isArray(res?.data) || res.data.length === 0,
+        }).catch(() => null),
       ]);
 
       if (quoteJson?.success && quoteJson.data) {
@@ -732,7 +735,7 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
           </div>
 
           <button
-            onClick={() => fetchMarketData(cleanSymbol, timeframe)}
+            onClick={() => fetchMarketData(cleanSymbol, timeframe, true)}
             disabled={loading}
             title="Refresh Quotes"
             className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white border border-white/10 transition cursor-pointer"

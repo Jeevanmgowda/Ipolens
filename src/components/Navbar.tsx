@@ -273,10 +273,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             <Image
               src="/logo.png"
               alt="IPOLENS"
-              width={127}
+              width={128}
               height={36}
               loading="eager"
-              priority
               style={{ width: 'auto', height: '2.25rem' }}
               className="object-contain drop-shadow-[0_0_12px_rgba(16,185,129,0.25)]"
             />

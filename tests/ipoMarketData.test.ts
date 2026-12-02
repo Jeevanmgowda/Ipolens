@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { IpoRepository } from '@/lib/repositories/ipo.repository';
-import { clearMarketDataCaches, getCandles, getIpoChart, getLiveQuote, getLiveQuotes } from '@/lib/market/ipoMarketData';
+import { clearMarketDataCaches, fetchChart, getCandles, getIpoChart, getLiveQuote, getLiveQuotes } from '@/lib/market/ipoMarketData';
 import { clearSupabaseIpoCache } from '@/services/supabaseIpoProvider';
 import { GET as quotesRoute } from '@/app/api/ipos/quotes/route';
 import { MarketService } from '@/services/marketService';
@@ -117,6 +117,77 @@ describe('Live market data for stored IPOs', () => {
     expect(Object.keys(json.quotes)).toEqual(['MAINCO']);
     expect(requested.some((u) => u.includes('RELIANCE'))).toBe(false);
     expect((await getLiveQuotes([])).constructor).toBe(Object);
+  });
+
+  it('does not negative-cache transient upstream failures so retries recover immediately', async () => {
+    await seed('RETRYCO', 'BSE, NSE');
+    let fail = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        requested.push(url);
+        if (fail) throw new Error('ETIMEDOUT');
+        const ticker = decodeURIComponent(url.split('/chart/')[1].split('?')[0]);
+        if (ticker === 'RETRYCO.NS') {
+          return new Response(
+            JSON.stringify(chart(310, [300, 305, 310], ['2026-11-25', '2026-11-26', '2026-11-27'])),
+            { status: 200 }
+          );
+        }
+        return new Response('{"chart":{"result":null}}', { status: 404 });
+      })
+    );
+
+    expect(await getCandles('RETRYCO', '1D')).toEqual([]);
+    fail = false;
+    const recovered = await getCandles('RETRYCO', '1D');
+    expect(recovered.map((c) => c.close)).toEqual([300, 305, 310]);
+  }, 15000);
+
+  it('retries after company-name search failure, but negative-caches when search succeeds with no ticker', async () => {
+    await seed('SEARCHFAIL', 'NSE', { companyName: 'Acme Search Ltd' });
+    await seed('NOMATCH', 'NSE', { companyName: 'Unknown Nothing Ltd' });
+
+    let searchFails = true;
+    let searchMissCalls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('/v1/finance/search')) {
+          if (url.includes('Acme')) {
+            if (searchFails) return new Response('upstream busy', { status: 503 });
+            return new Response(
+              JSON.stringify({
+                quotes: [{ symbol: 'ACMEIND.NS', quoteType: 'EQUITY', shortname: 'Acme Search India' }],
+              }),
+              { status: 200 }
+            );
+          }
+          searchMissCalls++;
+          return new Response(JSON.stringify({ quotes: [] }), { status: 200 });
+        }
+        const ticker = decodeURIComponent(url.split('/chart/')[1].split('?')[0]);
+        if (ticker === 'ACMEIND.NS') {
+          return new Response(
+            JSON.stringify(chart(250, [240, 245, 250], ['2026-11-25', '2026-11-26', '2026-11-27'])),
+            { status: 200 }
+          );
+        }
+        return new Response('{"chart":{"result":null}}', { status: 404 });
+      })
+    );
+
+    // Search failure must not negative-cache: second call recovers once search succeeds.
+    expect(await fetchChart('SEARCHFAIL', '1d', '1y')).toBeNull();
+    searchFails = false;
+    const recovered = await fetchChart('SEARCHFAIL', '1d', '1y');
+    expect(recovered?.ticker).toBe('ACMEIND.NS');
+
+    // Successful search with no matching ticker must negative-cache for 5 minutes.
+    expect(await fetchChart('NOMATCH', '1d', '1y')).toBeNull();
+    expect(searchMissCalls).toBe(1);
+    expect(await fetchChart('NOMATCH', '1d', '1y')).toBeNull();
+    expect(searchMissCalls).toBe(1);
   });
 });
 

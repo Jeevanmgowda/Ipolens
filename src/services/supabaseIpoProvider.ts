@@ -223,8 +223,10 @@ export class SupabaseIpoProvider implements IPODataProvider {
       // DRHP filings without an issue calendar stay in Supabase (for the DRHP analyst) but are not
       // IPOs anyone can bid on yet, so they are left out of the market lists.
       const views = (await IpoRepository.listView()).filter((v) => v.status !== 'Upcoming' || Boolean(v.openDate));
-      const quotes = await loadQuotes(views.filter((v) => v.status === 'Listed').map((v) => v.symbol));
-      const ratings = await latestRatings(views.map((v) => v.symbol)).catch(() => new Map());
+      const [quotes, ratings] = await Promise.all([
+        loadQuotes(views.filter((v) => v.status === 'Listed').map((v) => v.symbol)),
+        latestRatings(views.map((v) => v.symbol)).catch(() => new Map()),
+      ]);
       const now = new Date();
       const items = views
         .map((v) => {

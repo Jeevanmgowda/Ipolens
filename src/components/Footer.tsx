@@ -28,6 +28,7 @@ export function Footer() {
               alt={SITE_NAME}
               width={85}
               height={24}
+              loading="eager"
               style={{ width: 'auto', height: '1.5rem' }}
               className="object-contain opacity-90"
             />

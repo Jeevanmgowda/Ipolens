@@ -38,10 +38,10 @@ export const AuthShell: React.FC<AuthShellProps> = ({ mode, children }) => {
               <Image
                 src="/logo.png"
                 alt="IPOLENS"
-                width={28}
-                height={28}
-                priority
-                className="h-7 w-7 object-contain"
+                width={24}
+                height={24}
+                loading="eager"
+                className="h-6 w-6 shrink-0 object-contain"
               />
             </div>
             <span className="font-bold text-sm tracking-[0.08em] text-white">IPOLENS</span>
