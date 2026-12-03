@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { isBeforeIssueCloseTime, isBiddingClosed } from '@/lib/utils/ipoDateUtils';
 import Link from 'next/link';
 import { isInAllotmentWindow, todayInIst } from '@/lib/allotmentWindow';
 import {
@@ -170,15 +171,27 @@ export function getEffectiveIpoStatus(ipo: LiveMarketIpoItem): 'open' | 'upcomin
   if (isListed) {
     return 'listed';
   }
+  // Bidding runs until 5:00 PM IST on the close day. Before that cutoff the issue
+  // is still open, even if an upstream feed already labelled it closed by date.
+  const biddingStillOpen =
+    Boolean(ipo.closeDate) &&
+    isBeforeIssueCloseTime(ipo.closeDate) &&
+    Boolean(ipo.openDate && ipo.openDate !== 'TBD' && isBiddingStartedClient(ipo.openDate));
+
   const rem = (ipo.remainingTime || '').toLowerCase();
   const isClosed =
-    rem.includes('bidding closed') ||
-    rem.includes('closed') ||
-    ipo.status === 'Closed' ||
-    (ipo.closeDate && isListingDatePastClient(ipo.closeDate));
+    !biddingStillOpen &&
+    (rem.includes('bidding closed') ||
+      rem.includes('closed') ||
+      ipo.status === 'Closed' ||
+      (ipo.closeDate && isBiddingClosed(ipo.closeDate)));
 
   if (isClosed) {
     return 'closed';
+  }
+
+  if (biddingStillOpen) {
+    return 'open';
   }
 
   // If bidding start date is in the future, it is strictly UPCOMING!

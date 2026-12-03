@@ -182,7 +182,9 @@ export function deriveStatus(
 ): IpoLifecycleStatus {
   const today = todayIst(now);
   if (r.listingPrice !== null || (r.listingDate && today >= r.listingDate)) return 'Listed';
-  if (r.closeDate && today > r.closeDate) return 'Closed';
+  // Bidding closes at 5:00 PM IST on the close day, not at the start of it.
+  const istMinutes = Math.floor(((now.getTime() + 5.5 * 3600 * 1000) % 86_400_000) / 60_000);
+  if (r.closeDate && (today > r.closeDate || (today === r.closeDate && istMinutes >= 17 * 60))) return 'Closed';
   if (r.openDate && today >= r.openDate) return 'Open';
   return 'Upcoming';
 }

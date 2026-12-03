@@ -31,7 +31,15 @@ export function parseIpoDateMs(dateStr: string, isClosingTime = true): number | 
     dec: 11,
   };
 
-  // Check standard ISO format
+  // Plain ISO calendar date (no time): anchor it to the IST bidding window,
+  // not midnight UTC, so an issue stays open until 5:00 PM IST on its close day.
+  const plainIso = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (plainIso) {
+    const [h, m] = isClosingTime ? [11, 30] : [4, 30];
+    return Date.UTC(Number(plainIso[1]), Number(plainIso[2]) - 1, Number(plainIso[3]), h, m, 0);
+  }
+
+  // ISO timestamp with an explicit time
   if (/^\d{4}-\d{2}-\d{2}/.test(dateStr)) {
     const isoParsed = Date.parse(dateStr);
     if (!isNaN(isoParsed)) return isoParsed;
@@ -171,4 +179,15 @@ export function resolveIpoLifecycleStatus(
   if (isBiddingClosed(closeDateStr)) return 'Closed';
   if (isBiddingStarted(openDateStr)) return 'Active';
   return 'Forthcoming';
+}
+
+/**
+ * True while the issue's close day is still before its 5:00 PM IST bidding cutoff.
+ * Used to override a scraped "Closed" label that was set from the date alone.
+ */
+export function isBeforeIssueCloseTime(closeDateStr?: string | null, now = Date.now()): boolean {
+  if (!closeDateStr) return false;
+  const closeMs = parseIpoDateMs(closeDateStr, true);
+  if (closeMs === null || closeMs <= 1) return false;
+  return now < closeMs;
 }
