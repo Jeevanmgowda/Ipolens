@@ -224,6 +224,26 @@ export async function destroySession(token: string): Promise<boolean> {
 }
 
 /**
+ * Revoke every session belonging to a user (e.g. after their credentials change).
+ * Other instances drop their cached copies within SESSION_RECHECK_MS.
+ */
+export async function destroyAllSessionsForUser(userId: string): Promise<void> {
+  const activeDb = getSessionDb();
+  syncSessionCache(activeDb);
+  for (const [token, session] of inMemorySessions) {
+    if (session.userId === userId) inMemorySessions.delete(token);
+  }
+  if (activeDb) {
+    try {
+      await activeDb.delete(schema.sessionsTable).where(eq(schema.sessionsTable.userId, userId));
+    } catch (err) {
+      reportDatabaseFailure('revoking user sessions in DB', err);
+      throw err;
+    }
+  }
+}
+
+/**
  * Extract the session token from the HttpOnly session cookie.
  */
 export function extractTokenFromRequest(request: Request): string | null {

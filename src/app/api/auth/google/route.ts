@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateOrRegisterGoogleUser } from '@/services/authStore';
-import { createSession } from '@/lib/security/session';
+import { createSession, destroyAllSessionsForUser } from '@/lib/security/session';
 import { verifyGoogleIdToken } from '@/lib/security/googleIdToken';
 import { getGoogleNonceCookieName, readCookie } from '@/lib/security/googleNonce';
 import { sanitizeString } from '@/lib/security/sanitize';
@@ -60,6 +60,11 @@ export async function POST(request: Request) {
         { success: false, error: result.error || 'Google authentication failed' },
         { status: result.statusCode ?? 400 }
       );
+    }
+
+    if (result.linkedExistingAccount) {
+      // The account's old password was just replaced; sign out anyone still using it.
+      await destroyAllSessionsForUser(result.user.id);
     }
 
     const { token, expiresAt } = await createSession(result.user.id, false); // 1-day default; 30 days only via sign-in "remember me" (audit L4)

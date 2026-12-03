@@ -701,21 +701,51 @@ describe('Auth DB persistence and Google OIDC verification', () => {
       expect(res.status).toBe(200);
     }
 
-    // 2. Consumer Google token lacking `hd` must NOT log into unlinked password account
-    const takeoverConsumer = await postGoogleWithClaims(
-      { sub: 'attacker-sub-1', email: consumerEmail },
+    // 2. Google owns gmail.com mailboxes, so a verified token for one links the unlinked
+    //    password account. The (unverified) password is retired and its sessions revoked,
+    //    so whoever pre-registered the address cannot keep access.
+    const passwordSignin = (ip: string) =>
+      signinPost(
+        new NextRequest('http://localhost:3000/api/auth/signin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip },
+          body: JSON.stringify({ email: consumerEmail, password: 'StrongPassword#2026' }),
+        })
+      );
+    const preLinkSignin = await passwordSignin('203.0.113.70');
+    expect(preLinkSignin.status).toBe(200);
+    const preLinkSession = extractSessionCookie(preLinkSignin);
+    expect(preLinkSession).toMatch(/^ipolens_session=.+/);
+
+    const consumerLink = await postGoogleWithClaims(
+      { sub: 'gmail-owner-sub-1', email: consumerEmail },
       '203.0.113.62'
     );
-    expect(takeoverConsumer.status).toBe(409);
-    expect(extractSessionCookie(takeoverConsumer)).toBe('');
+    expect(consumerLink.status).toBe(200);
+    expect(extractSessionCookie(consumerLink)).toMatch(/^ipolens_session=.+/);
 
-    // 3. Token claiming `gmail.com` as `hd` must also be rejected
-    const fakeConsumerHd = await postGoogleWithClaims(
+    const [consumerRow] = await dbHandle
+      .select()
+      .from(schema.usersTable)
+      .where(eq(schema.usersTable.email, consumerEmail));
+    expect(consumerRow.googleSub).toBe('gmail-owner-sub-1');
+
+    const meWithOldSession = await meGet(
+      new NextRequest('http://localhost:3000/api/auth/me', {
+        method: 'GET',
+        headers: { Cookie: preLinkSession },
+      })
+    );
+    expect(meWithOldSession.status).toBe(401);
+    expect((await passwordSignin('203.0.113.71')).status).toBe(401);
+
+    // 3. A different Google account cannot take over the now-linked gmail account
+    const otherConsumerSub = await postGoogleWithClaims(
       { sub: 'attacker-sub-2', email: consumerEmail, hd: 'gmail.com' },
       '203.0.113.63'
     );
-    expect(fakeConsumerHd.status).toBe(409);
-    expect(extractSessionCookie(fakeConsumerHd)).toBe('');
+    expect(otherConsumerSub.status).toBe(409);
+    expect(extractSessionCookie(otherConsumerSub)).toBe('');
 
     // 4. Token for corp.user@acme.com without `hd` or with wrong `hd` must NOT log in or link
     const missingHd = await postGoogleWithClaims(

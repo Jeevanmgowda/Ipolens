@@ -28,12 +28,32 @@ const UNVERIFIED_GOOGLE_LINK_ERROR =
   'An account with this email already exists using password sign-in. Sign in with your password instead.';
 const DIFFERENT_GOOGLE_ACCOUNT_ERROR = 'This email is already linked to a different Google account.';
 
+const GOOGLE_CONSUMER_DOMAINS: ReadonlySet<string> = new Set(['gmail.com', 'googlemail.com']);
+
 function isVerifiedHostedDomain(email: string, hostedDomain?: string): boolean {
   const hd = hostedDomain?.trim().toLowerCase();
   if (!hd) return false;
   const emailDomain = email.trim().toLowerCase().split('@')[1] || '';
-  if (!emailDomain || emailDomain === 'gmail.com' || emailDomain === 'googlemail.com') return false;
+  if (!emailDomain || GOOGLE_CONSUMER_DOMAINS.has(emailDomain)) return false;
   return hd === emailDomain;
+}
+
+/**
+ * Google is the mailbox provider for gmail.com / googlemail.com, so a verified ID token
+ * (email_verified is enforced in verifyGoogleIdToken) proves ownership of the address.
+ */
+function isGoogleOwnedMailbox(email: string): boolean {
+  const emailDomain = email.trim().toLowerCase().split('@')[1] || '';
+  return GOOGLE_CONSUMER_DOMAINS.has(emailDomain);
+}
+
+/**
+ * Whether a Google sign-in may be linked to an existing, unlinked account with the same email.
+ * Linking replaces the account's password and revokes its sessions (see `linkedExistingAccount`),
+ * because password sign-up never verified the email: anyone could have pre-registered it.
+ */
+function canLinkGoogleToExistingAccount(email: string, hostedDomain?: string): boolean {
+  return isGoogleOwnedMailbox(email) || isVerifiedHostedDomain(email, hostedDomain);
 }
 
 /** Masks a raw PAN and computes its lookup hash (docs/security/AUDIT_2026-11-27.md, M8). */
@@ -339,9 +359,16 @@ export function validateAndRegisterUser(creds: SignUpCredentials): { valid: bool
   return { valid: true, user: toPublicUser(newUser) };
 }
 
-export function registerOrLoginWithGoogle(
-  googleData: GoogleAuthPayload
-): { valid: boolean; error?: string; user?: User; statusCode?: number } {
+export interface GoogleAuthResult {
+  valid: boolean;
+  error?: string;
+  user?: User;
+  statusCode?: number;
+  /** True when this sign-in linked Google to a pre-existing account; its old sessions must be revoked. */
+  linkedExistingAccount?: boolean;
+}
+
+export function registerOrLoginWithGoogle(googleData: GoogleAuthPayload): GoogleAuthResult {
   const { email, name, avatarUrl, googleId, hostedDomain, investorCategory, primaryPan } = googleData;
 
   if (!email || !isValidEmail(email.trim())) {
@@ -356,21 +383,26 @@ export function registerOrLoginWithGoogle(
     : registeredUsersStore.find((u) => u.email.toLowerCase() === normalizedEmail);
 
   if (existingUser) {
+    let linkedExistingAccount = false;
     if (cleanSub) {
       if (existingUser.googleSub && existingUser.googleSub !== cleanSub) {
         return { valid: false, error: DIFFERENT_GOOGLE_ACCOUNT_ERROR, statusCode: 409 };
       }
       if (!existingUser.googleSub) {
-        if (!isVerifiedHostedDomain(normalizedEmail, hostedDomain)) {
+        if (!canLinkGoogleToExistingAccount(normalizedEmail, hostedDomain)) {
           return { valid: false, error: UNVERIFIED_GOOGLE_LINK_ERROR, statusCode: 409 };
         }
+        const { hash, salt } = hashPassword(crypto.randomBytes(32).toString('hex'));
         existingUser.googleSub = cleanSub;
+        existingUser.passwordHash = hash;
+        existingUser.passwordSalt = salt;
+        linkedExistingAccount = true;
       }
     }
     if (avatarUrl && !existingUser.avatarUrl) {
       existingUser.avatarUrl = avatarUrl;
     }
-    return { valid: true, user: toPublicUser(existingUser) };
+    return { valid: true, user: toPublicUser(existingUser), linkedExistingAccount };
   }
 
   if (primaryPan && primaryPan.trim()) {
@@ -627,7 +659,7 @@ export async function registerUserAccount(
 
 export async function authenticateOrRegisterGoogleUser(
   googleData: GoogleAuthPayload
-): Promise<{ valid: boolean; error?: string; user?: User; statusCode?: number }> {
+): Promise<GoogleAuthResult> {
   const { email, name, avatarUrl, googleId, hostedDomain, investorCategory, primaryPan } = googleData;
   const cleanSub = googleId?.trim();
   if (!cleanSub) {
@@ -646,8 +678,13 @@ export async function authenticateOrRegisterGoogleUser(
 
   const normalizedEmail = email.trim().toLowerCase();
   const verifiedAvatar = safeAvatarUrl(avatarUrl);
-  const verifiedHd = isVerifiedHostedDomain(normalizedEmail, hostedDomain);
+  const mayLinkByEmail = canLinkGoogleToExistingAccount(normalizedEmail, hostedDomain);
   const activeDb = getActiveDb();
+  /** Fields that link Google to an existing account and retire its unverified password. */
+  const linkUpdates = () => {
+    const { hash, salt } = hashPassword(crypto.randomBytes(32).toString('hex'));
+    return { googleSub: cleanSub, passwordHash: hash, salt, updatedAt: new Date() };
+  };
 
   if (activeDb) {
     const buildProfileUpdates = (existing: typeof schema.usersTable.$inferSelect) => {
@@ -680,7 +717,9 @@ export async function authenticateOrRegisterGoogleUser(
       return { valid: true, user: await dbRowToPublicUser(activeDb, refreshed) };
     }
 
-    // 2. Email fallback never logs in an unlinked password account unless a matching Google Workspace `hd` claim proves domain authority.
+    // 2. Email fallback links an unlinked account only when Google is authoritative for the address:
+    //    a Google-owned mailbox (gmail.com) or a matching Google Workspace `hd` claim. Linking
+    //    replaces the password, so a pre-registered (unverified) password cannot be kept.
     const emailRows = await activeDb
       .select()
       .from(schema.usersTable)
@@ -692,10 +731,10 @@ export async function authenticateOrRegisterGoogleUser(
       if (existing.googleSub && existing.googleSub !== cleanSub) {
         return { valid: false, statusCode: 409, error: DIFFERENT_GOOGLE_ACCOUNT_ERROR };
       }
-      if (!verifiedHd) {
+      if (!mayLinkByEmail) {
         return { valid: false, statusCode: 409, error: UNVERIFIED_GOOGLE_LINK_ERROR };
       }
-      const updates = { ...buildProfileUpdates(existing), googleSub: cleanSub };
+      const updates = { ...buildProfileUpdates(existing), ...linkUpdates() };
       const linked = await activeDb
         .update(schema.usersTable)
         .set(updates)
@@ -704,7 +743,7 @@ export async function authenticateOrRegisterGoogleUser(
       if (linked.length === 0) {
         return { valid: false, statusCode: 409, error: DIFFERENT_GOOGLE_ACCOUNT_ERROR };
       }
-      return { valid: true, user: await dbRowToPublicUser(activeDb, linked[0]) };
+      return { valid: true, user: await dbRowToPublicUser(activeDb, linked[0]), linkedExistingAccount: true };
     }
 
     const category = normalizeInvestorCategory(investorCategory);
@@ -747,13 +786,15 @@ export async function authenticateOrRegisterGoogleUser(
           .from(schema.usersTable)
           .where(eq(schema.usersTable.email, normalizedEmail))
           .limit(1);
-        if (raceByEmail && !raceByEmail.googleSub && verifiedHd) {
+        if (raceByEmail && !raceByEmail.googleSub && mayLinkByEmail) {
           const linked = await activeDb
             .update(schema.usersTable)
-            .set({ googleSub: cleanSub, updatedAt: new Date() })
+            .set(linkUpdates())
             .where(and(eq(schema.usersTable.id, raceByEmail.id), isNull(schema.usersTable.googleSub)))
             .returning();
-          if (linked[0]) return { valid: true, user: await dbRowToPublicUser(activeDb, linked[0]) };
+          if (linked[0]) {
+            return { valid: true, user: await dbRowToPublicUser(activeDb, linked[0]), linkedExistingAccount: true };
+          }
         }
         return {
           valid: false,
