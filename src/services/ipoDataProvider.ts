@@ -9,6 +9,7 @@ import {
   calculateDefaultLotSize,
   calculateDefaultMinInvestment,
 } from './nseIpoService';
+import { isBeforeIssueCloseTime } from '@/lib/utils/ipoDateUtils';
 import { fetchLiveListedIpos, LISTED_IPOS_REGISTRY } from './listedIpoService';
 import { IpoAggregatorService } from '@/lib/services/ipo-aggregator.service';
 import { UpstoxIpoService } from '@/lib/services/upstox-ipo.service';
@@ -268,9 +269,13 @@ export class NSEIPOProvider implements IPODataProvider {
         (typeof (raw as any).currentPrice === 'number' && (raw as any).currentPrice > 0)
       );
 
-      const computedRemainingTime = raw.remainingTime || calculateRemainingTime(raw.issueEndDate);
+      const stillBidding = isBeforeIssueCloseTime(raw.issueEndDate) && isBiddingStarted(raw.issueStartDate);
+      const computedRemainingTime = stillBidding
+        ? calculateRemainingTime(raw.issueEndDate)
+        : raw.remainingTime || calculateRemainingTime(raw.issueEndDate);
       const isClosedIssue =
         !isActuallyListed &&
+        !stillBidding &&
         (raw.status === 'Closed' ||
           computedRemainingTime === 'Bidding Closed' ||
           isBiddingClosed(raw.issueEndDate));

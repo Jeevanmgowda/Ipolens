@@ -319,6 +319,23 @@ describe('Live Market Feature Test Suite', () => {
       expect(getEffectiveIpoStatus({ status: 'Listed', remainingTime: 'Listed on Exchange' } as any)).toBe('listed');
     });
 
+    it('keeps an IPO open on its close day until the 5:00 PM IST cutoff', async () => {
+      const { getEffectiveIpoStatus } = await import('../src/components/live-market/IpoCategoriesTabs');
+      const ipo = (closeDate: string) =>
+        ({ symbol: 'TESTCO', status: 'Closed', remainingTime: 'Bidding Closed', openDate: '2026-12-01', closeDate }) as any;
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(new Date('2026-12-03T09:00:00Z')); // 2:30 PM IST on close day
+        expect(getEffectiveIpoStatus(ipo('2026-12-03'))).toBe('open');
+        expect(getEffectiveIpoStatus(ipo('03-Dec-2026'))).toBe('open');
+        vi.setSystemTime(new Date('2026-12-03T11:31:00Z')); // 5:01 PM IST
+        expect(getEffectiveIpoStatus(ipo('2026-12-03'))).toBe('closed');
+        expect(getEffectiveIpoStatus(ipo('03-Dec-2026'))).toBe('closed');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('re-requests replaced items missing their recent quote instead of skipping solely by timestamp', async () => {
       const { applyQuoteToItem, selectSymbolsToFetch } = await import('@/hooks/useLiveIpoQuotes');
       const now = 1_000_000;

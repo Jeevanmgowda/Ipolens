@@ -87,6 +87,9 @@ describe('Lifecycle status from the issue calendar', () => {
   it('derives upcoming, open, closed and listed', () => {
     expect(deriveStatus(base, at('2026-11-20'))).toBe('Upcoming');
     expect(deriveStatus(base, at('2026-11-27'))).toBe('Open');
+    // Close day: open until 5:00 PM IST (11:30 UTC), closed after
+    expect(deriveStatus(base, new Date('2026-11-30T09:45:00Z'))).toBe('Open');
+    expect(deriveStatus(base, new Date('2026-11-30T11:30:00Z'))).toBe('Closed');
     expect(deriveStatus(base, at('2026-12-01'))).toBe('Closed');
     expect(deriveStatus(base, at('2026-12-03'))).toBe('Listed');
     expect(deriveStatus({ ...base, listingPrice: 200 }, at('2026-11-27'))).toBe('Listed');

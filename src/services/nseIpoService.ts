@@ -762,6 +762,7 @@ import {
   isBiddingClosed,
   isBiddingStarted,
   isListingDatePast,
+  isBeforeIssueCloseTime,
   resolveIpoLifecycleStatus,
 } from '@/lib/utils/ipoDateUtils';
 
@@ -1595,7 +1596,8 @@ export async function fetchLiveNseIpos(): Promise<LiveIpoSummary[]> {
               existing.priceBand = item.priceBand.min === item.priceBand.max ? `₹${item.priceBand.min}` : `₹${item.priceBand.min} – ₹${item.priceBand.max}`;
               existing.issuePrice = existing.priceBand;
             }
-            if (rawStatus === 'closed' && !isItemListed) {
+            const stillBidding = isBeforeIssueCloseTime(existing.issueEndDate) && isBiddingStarted(existing.issueStartDate);
+            if (rawStatus === 'closed' && !isItemListed && !stillBidding) {
               existing.status = 'Closed';
               existing.remainingTime = 'Bidding Closed';
               existing.isListed = false;
@@ -1612,7 +1614,7 @@ export async function fetchLiveNseIpos(): Promise<LiveIpoSummary[]> {
             const openDate = meta?.openDate || item.openDate || '';
             const closeDate = meta?.closeDate || item.closeDate || '';
             const listingDate = meta?.listingDate || item.listingDate;
-            const status: IpoStatus = rawStatus === 'closed'
+            const status: IpoStatus = rawStatus === 'closed' && !(isBeforeIssueCloseTime(closeDate) && isBiddingStarted(openDate))
               ? 'Closed'
               : isItemListed
                 ? 'Listed'
@@ -1739,7 +1741,8 @@ export async function fetchLiveNseIpos(): Promise<LiveIpoSummary[]> {
         ipoItem.status = 'Listed';
         ipoItem.remainingTime = 'Listed on Exchange';
       } else {
-        const closed = isBiddingClosed(ipoItem.issueEndDate) || ipoItem.remainingTime === 'Bidding Closed' || ipoItem.status === 'Closed';
+        const stillBidding = isBeforeIssueCloseTime(ipoItem.issueEndDate) && isBiddingStarted(ipoItem.issueStartDate);
+        const closed = !stillBidding && (isBiddingClosed(ipoItem.issueEndDate) || ipoItem.remainingTime === 'Bidding Closed' || ipoItem.status === 'Closed');
         if (closed) {
           ipoItem.status = 'Closed';
           ipoItem.remainingTime = 'Bidding Closed';
