@@ -1,3 +1,4 @@
+import { syntheticChartsAllowed } from '@/lib/mockMode';
 import { CandleData } from '@/types/ipo';
 import { getRedisClient } from '@/lib/redis';
 import { getUpstoxMarketToken } from '@/lib/upstox/token';
@@ -181,9 +182,9 @@ export class UpstoxChartService {
       this.memoryCache.set(cacheKey, { data: candles, expiry: Date.now() + 180000 });
 
       return candles;
-    } catch (err: any) {
+    } catch (err) {
       UpstoxChartService.instrumentCooldownUntil.set(resolvedKey, Date.now() + 10 * 60_000);
-      console.warn(`[UpstoxChartService] Error fetching candles: ${err.message}. Using exchange candles for ${resolvedKey} for the next 10 min.`);
+      console.warn(`[UpstoxChartService] Error fetching candles: ${(err as Error).message}. Using exchange candles for ${resolvedKey} for the next 10 min.`);
       return await this.fetchRealExchangeCandles(instrumentKey, interval);
     }
   }
@@ -191,12 +192,12 @@ export class UpstoxChartService {
   /**
    * Parse Upstox raw [timestamp, open, high, low, close, volume, open_interest] array chronologically
    */
-  private static parseRawCandles(raw: any[], interval: '1minute' | '30minute' | 'day'): CandleData[] {
+  private static parseRawCandles(raw: Array<Array<string | number>>, interval: '1minute' | '30minute' | 'day'): CandleData[] {
     const isIntraday = interval === '1minute' || interval === '30minute';
 
     // Upstox returns newest candles first; reverse to ascending chronological order
     return raw
-      .map((c: any[]) => {
+      .map((c: Array<string | number>) => {
         const d = new Date(c[0]);
         const timeLabel = isIntraday
           ? d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false })
@@ -259,12 +260,12 @@ export class UpstoxChartService {
           volume,
         }));
       }
-      return (process.env.NODE_ENV === 'test' || process.env.USE_MOCK_MARKET_DATA === 'true')
+      return syntheticChartsAllowed()
         ? this.buildFallbackCandles(symbol, interval)
         : [];
-    } catch (err: any) {
-      console.warn(`[UpstoxChartService] Live exchange candle fetch error for ${lookupSymbol}:`, err.message);
-      return (process.env.NODE_ENV === 'test' || process.env.USE_MOCK_MARKET_DATA === 'true')
+    } catch (err) {
+      console.warn(`[UpstoxChartService] Live exchange candle fetch error for ${lookupSymbol}:`, (err as Error).message);
+      return syntheticChartsAllowed()
         ? this.buildFallbackCandles(symbol, interval)
         : [];
     }

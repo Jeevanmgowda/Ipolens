@@ -9,7 +9,7 @@ import { sanitizeString } from '@/lib/security/sanitize';
 import { publicErrorMessage } from '@/lib/security/apiError';
 
 // In-memory store for server-side persistence (clean slate, zero mock dummy data)
-let userPansStore: FamilyPanProfile[] = [];
+const userPansStore: FamilyPanProfile[] = [];
 
 export function getUserPansStore(): FamilyPanProfile[] {
   return userPansStore;
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
       data: saved,
       message: `Successfully registered encrypted PAN profile for ${saved.name} (${maskPan(cleanPan)}).`,
     });
-  } catch (err: any) {
+  } catch (err) {
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }
@@ -94,7 +94,7 @@ export async function DELETE(request: Request) {
       success: true,
       message: 'PAN profile deleted successfully.',
     });
-  } catch (err: any) {
+  } catch (err) {
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }

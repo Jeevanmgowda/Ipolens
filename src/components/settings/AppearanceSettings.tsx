@@ -36,10 +36,11 @@ export function AppearanceSettings({ initialMode, initialAccent }: Props) {
   const isDefault = mode === DEFAULT_MODE && accent === DEFAULT_ACCENT;
 
   return (
-    <section aria-labelledby="appearance-heading" className="mt-8 rounded-xl border border-white/10 bg-surface p-5 sm:p-6">
-      <h2 id="appearance-heading" className="text-base font-semibold text-white">
+    <section id="appearance" aria-labelledby="appearance-heading" className="scroll-mt-24 rounded-xl border border-white/10 bg-surface">
+      <h2 id="appearance-heading" className="border-b border-white/10 px-5 py-3.5 text-sm font-semibold text-white">
         Appearance
       </h2>
+      <div className="px-5 pb-5">
 
       <fieldset className="mt-5">
         <legend className="text-sm font-medium text-slate-200">Mode</legend>
@@ -71,7 +72,6 @@ export function AppearanceSettings({ initialMode, initialAccent }: Props) {
 
       <fieldset className="mt-6">
         <legend className="text-sm font-medium text-slate-200">Accent colour</legend>
-        <p className="mt-0.5 text-xs text-slate-400">Used for buttons, links and the selected tab.</p>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {ACCENTS.map((id) => {
             const { label, color } = ACCENT_SWATCHES[id];
@@ -105,7 +105,7 @@ export function AppearanceSettings({ initialMode, initialAccent }: Props) {
         </div>
       </fieldset>
 
-      <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-white/10 pt-4">
+      <div className="mt-5 flex flex-wrap items-center gap-3">
         <button
           type="button"
           onClick={() => update(DEFAULT_MODE, DEFAULT_ACCENT)}
@@ -114,9 +114,7 @@ export function AppearanceSettings({ initialMode, initialAccent }: Props) {
         >
           Reset to default
         </button>
-        <p role="status" className="text-xs text-slate-400">
-          {ACCENT_SWATCHES[accent].label} accent, {mode} mode.
-        </p>
+      </div>
       </div>
     </section>
   );

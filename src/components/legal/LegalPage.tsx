@@ -23,7 +23,7 @@ export function LegalPage({ title, intro, children, draft = true }: LegalPagePro
           </Link>{' '}
           / <span className="text-slate-400">{title}</span>
         </nav>
-        <h1 className="text-2xl font-bold text-white sm:text-3xl">{title}</h1>
+        <h1 className="text-2xl font-semibold text-white sm:text-3xl">{title}</h1>
         <p className="mt-2 text-xs text-slate-500">Last updated: {LEGAL_LAST_UPDATED}</p>
         {draft && (
           <p className="mt-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">

@@ -126,7 +126,7 @@ export async function GET(request: Request) {
         disclaimer: REGULATORY_DISCLAIMER,
       },
     });
-  } catch (err: any) {
+  } catch (err) {
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }
@@ -199,7 +199,7 @@ export async function POST(request: Request) {
       success: true,
       data: prediction,
     });
-  } catch (err: any) {
+  } catch (err) {
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }

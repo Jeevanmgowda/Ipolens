@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
       </head>
       <body>
         <div class="card">
-          <h1>❌ Authorization Failed</h1>
+          <h1>Authorization Failed</h1>
           <p>Upstox returned an error during the authentication flow:</p>
           <pre>${escapeHtml(error || 'Missing authorization code in callback parameters.')}</pre>
           <a href="/api/auth/upstox" class="btn">Try Again</a>
@@ -89,10 +89,10 @@ export async function GET(req: NextRequest) {
     // deployments where .env.local cannot be written, picks the new token up without a restart.
     const stored = accessToken ? await saveDailyToken(accessToken) : { redis: false, database: false };
     const storedLabel = stored.database
-      ? '✅ Database + cache (all instances)'
+      ? 'Database + cache (all instances)'
       : stored.redis
-      ? '✅ Cache (this deployment)'
-      : '⚠️ Not stored';
+      ? 'Cache (this deployment)'
+      : 'Not stored';
 
     // Auto-update .env.local if running in local environment
     let envSaved = false;
@@ -165,7 +165,7 @@ export async function GET(req: NextRequest) {
             </div>
             <div class="meta-row">
               <span class="meta-label">Auto-Updated .env.local:</span>
-              <span class="meta-val" style="color: ${envSaved ? '#34d399' : '#f59e0b'};">${envSaved ? '✅ Yes (Ready to Stream)' : '⚠️ Copy Manually Below'}</span>
+              <span class="meta-val" style="color: ${envSaved ? '#34d399' : '#f59e0b'};">${envSaved ? 'Yes (Ready to Stream)' : 'Copy Manually Below'}</span>
             </div>
             <div class="meta-row">
               <span class="meta-label">Shared Token Store:</span>
@@ -181,7 +181,7 @@ export async function GET(req: NextRequest) {
           <div class="token-box" id="tokenBox">${escapeHtml(maskedToken)}</div>
 
           <div class="btn-group">
-            <a href="/" class="btn" style="background: #10b981;">🚀 Go to Live IPO Radar</a>
+            <a href="/" class="btn" style="background: #10b981;">Go to Live IPO Radar</a>
           </div>
 
           <p class="note">
@@ -207,7 +207,7 @@ export async function GET(req: NextRequest) {
     });
     response.cookies.set(UPSTOX_STATE_COOKIE, '', { path: '/api/auth', maxAge: 0 });
     return response;
-  } catch (err: any) {
+  } catch (err) {
     console.error('[Upstox OAuth] Token exchange failed:', err);
     const errorHtml = `
       <!DOCTYPE html>
@@ -226,9 +226,9 @@ export async function GET(req: NextRequest) {
       </head>
       <body>
         <div class="card">
-          <h1>❌ Token Exchange Failed</h1>
+          <h1>Token Exchange Failed</h1>
           <p>Failed to exchange authorization code with Upstox server:</p>
-          <pre>${escapeHtml(process.env.NODE_ENV === 'production' ? 'Token exchange with Upstox failed. Check the server logs for details.' : String(err?.message || err))}</pre>
+          <pre>${escapeHtml(process.env.NODE_ENV === 'production' ? 'Token exchange with Upstox failed. Check the server logs for details.' : String((err as Error)?.message || err))}</pre>
           <a href="/api/auth/upstox" class="btn">Try Again</a>
           <a href="/" class="btn" style="background: #334155; margin-left: 8px;">Back to Dashboard</a>
         </div>

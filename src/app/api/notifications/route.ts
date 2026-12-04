@@ -42,7 +42,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: true, message: 'All notifications marked as read' });
     }
 
-    // Notifications are created only by the server (allotment alerts); clients may only mark them read.
+    if (action === 'delete' && id) {
+      await DbRepositoryService.deleteNotification(id, userId);
+      return NextResponse.json({ success: true, message: 'Notification deleted' });
+    }
+
+    if (action === 'deleteAll') {
+      await DbRepositoryService.deleteAllNotifications(userId);
+      return NextResponse.json({ success: true, message: 'All notifications deleted' });
+    }
+
+    // Notifications are created only by the server (allotment alerts); clients may read or delete their own.
     return NextResponse.json({ success: false, error: 'Unsupported action.' }, { status: 400 });
   } catch (err) {
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });

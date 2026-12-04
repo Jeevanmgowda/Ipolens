@@ -40,6 +40,10 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit -p tsconfig.json
 
+      # Errors fail the build; warnings (unused imports and the like) are reported only.
+      - name: Lint
+        run: npm run lint
+
       - name: Security regression tests
         run: npx vitest run tests/securityRemediation.test.ts tests/securityRemediationHigh.test.ts tests/securityRemediationEnv.test.ts tests/routeAccessMatrix.test.ts tests/authHardening.test.ts tests/securityHardening.test.ts
 
@@ -75,7 +79,4 @@ jobs:
             test-results/
           retention-days: 7
 
-      # Lint has pre-existing debt (mostly `any` types); reported but not yet blocking.
-      - name: Lint (non-blocking)
-        continue-on-error: true
-        run: npm run lint
+

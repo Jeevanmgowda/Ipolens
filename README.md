@@ -264,7 +264,7 @@ Set `IPOLENS_URL` if the dev server is not on `http://localhost:3000`.
 
 #### Endpoints
 - `GET /api/scraper/sync` — counts per lifecycle stage from Supabase and the last sync run.
-  With `Authorization: Bearer $CRON_SECRET` (Vercel Cron, see `vercel.json`) it runs a live sync.
+  With `Authorization: Bearer $CRON_SECRET` (Vercel Cron or the GitHub Actions schedule, see docs/operations.md) it runs a live sync.
 - `POST /api/scraper/sync` `{ "mode": "live" | "backfill" | "import-json" }` — CRON_SECRET bearer or an admin session.
 
 > Do not run `npm run db:push`: the schema is managed by the migrations in `drizzle/`.
@@ -285,7 +285,7 @@ computed by fixed rules (`src/lib/services/drhp/scoring.ts`):
 1. OFS vs fresh issue · 2. 3-year cash flow and P&L · 3. valuation vs listed peers · 4. risks and growth
 
 - Runs automatically: `node scripts/ingest.mjs drhp` (one analysis), `npm run ingest:watch`
-  (one per cycle), and the Vercel Cron on `/api/scraper/sync?mode=drhp`. Open IPOs go first.
+  (one per cycle), and the scheduled call to `/api/scraper/sync?mode=drhp` (GitHub Actions, see docs/operations.md). Open IPOs go first.
 - `GET /api/ipos/[symbol]/drhp` returns the status and analysis; signed-in users can start one
   (`POST`) and ask questions answered only from the document (`POST /api/ipos/[symbol]/drhp/ask`).
 - Free-tier friendly: chunks are searchable by full text immediately; embeddings are added a few

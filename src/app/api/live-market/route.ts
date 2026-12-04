@@ -13,7 +13,7 @@ export async function GET() {
       ...overview,
       alerts,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('API Error in /api/live-market:', error);
     return NextResponse.json(
       { success: false, error: 'Failed to generate live market overview', ...errorDetail(error) },

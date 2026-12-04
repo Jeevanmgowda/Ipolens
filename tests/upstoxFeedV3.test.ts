@@ -101,7 +101,10 @@ describe('Upstox Market Data Feed V3 & Feed Service Suite', () => {
       expect(buffer).toBeInstanceOf(Uint8Array);
       expect(buffer.length).toBeGreaterThan(0);
 
-      const decoded: any = FeedResponse.decode(buffer);
+      const decoded = FeedResponse.toObject(FeedResponse.decode(buffer), { longs: Number }) as {
+        type: number;
+        feeds: Record<string, { fullFeed: { ltpc: { ltp: number }; close: number; vtt: number } }>;
+      };
       expect(decoded.type).toBe(1);
       expect(decoded.feeds).toBeDefined();
       expect(decoded.feeds['NSE_EQ|INE00H001014']).toBeDefined();

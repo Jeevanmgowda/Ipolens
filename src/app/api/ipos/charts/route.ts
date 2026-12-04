@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
       count: candles.length,
       candles,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('API Error in GET /api/ipos/charts:', error);
     return NextResponse.json(
       {

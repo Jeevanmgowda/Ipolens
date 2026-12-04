@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { afterResponse } from '@/lib/server/afterResponse';
 import { z } from 'zod';
-import { analyzeDrhpFiling, answerDrhpQuestion } from '@/services/geminiAnalyst';
+import { analyzeDrhpFiling, answerDrhpQuestion, DrhpDocumentRequiredError } from '@/services/geminiAnalyst';
 import { apiErrorResponse } from '@/lib/security/apiError';
 import { extractPdfText } from '@/lib/services/pdfText';
 import { requireAiAccess } from '@/lib/security/aiGuard';
@@ -67,7 +67,7 @@ async function documentAnalysis(symbol: string, companyName?: string): Promise<R
       sourceUrl: status.sourceUrl,
       // An older analysis (e.g. of the DRHP while the RHP is being read) can be shown meanwhile.
       previous: status.result ? toUiAnalysis(status, companyName, await outlineFor(status)) : null,
-      error: `Reading ${sym}'s ${status.documentKind ?? 'offer document'}${status.pageCount ? ` (${status.pageCount} pages)` : ''} and checking the 4 checkpoints. This usually takes a few minutes.`,
+      error: `Analysing ${sym} ${status.documentKind ?? 'offer document'}.`,
     },
     { status: 202 }
   );
@@ -137,7 +137,10 @@ export async function GET(request: Request) {
 
     const analysis = await analyzeDrhpFiling(symbol, companyName, undefined, access.user.id);
     return NextResponse.json({ success: true, data: analysis });
-  } catch (err: any) {
+  } catch (err) {
+    if (err instanceof DrhpDocumentRequiredError) {
+      return NextResponse.json({ success: false, state: 'NO_DOCUMENT', error: (err as Error).message }, { status: 404 });
+    }
     return apiErrorResponse(err, '/api/analysis');
   }
 }
@@ -186,8 +189,11 @@ export async function POST(request: Request) {
       }
 
       let documentText = isPdf ? extractPdfText(buffer) : buffer.toString('utf-8');
-      if (isPdf && documentText.length < 50) {
-        documentText = `Prospectus Document: ${file.name.slice(0, 120)} (${Math.round(file.size / 1024)} KB). Extracted binary metadata and stream text.`;
+      if (documentText.trim().length < 50) {
+        return NextResponse.json(
+          { success: false, error: 'No readable text was found in this file. If it is a scanned PDF, paste the prospectus text instead.' },
+          { status: 422 }
+        );
       }
       documentText = documentText.slice(0, 2_000_000);
 
@@ -233,7 +239,10 @@ export async function POST(request: Request) {
 
     const analysis = await analyzeDrhpFiling(symbol, companyName, drhpText, userId);
     return NextResponse.json({ success: true, data: analysis });
-  } catch (err: any) {
+  } catch (err) {
+    if (err instanceof DrhpDocumentRequiredError) {
+      return NextResponse.json({ success: false, state: 'NO_DOCUMENT', error: (err as Error).message }, { status: 404 });
+    }
     return apiErrorResponse(err, '/api/analysis');
   }
 }

@@ -68,7 +68,10 @@ export async function upstoxFetch(url: string, options: UpstoxFetchOptions = {})
 
     const res = await fetch(fullUrl, { ...init, headers, signal: AbortSignal.timeout(timeoutMs) });
 
-    if (res.status === 401 && !reauthed && !tokenOverride && resolved.kind === 'daily') {
+    // Only a 401 from a market-data endpoint proves the token itself is bad. User-scoped
+    // endpoints (e.g. /user/profile) also return 401 for valid extended/read-only tokens, and
+    // rejecting the token there would switch off all market data until a restart.
+    if (res.status === 401 && scope === 'market' && !reauthed && !tokenOverride && resolved.kind === 'daily') {
       reauthed = true;
       await invalidateDailyToken(resolved.token);
       const next = await resolve(scope);

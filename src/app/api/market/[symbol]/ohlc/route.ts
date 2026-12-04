@@ -27,7 +27,7 @@ export async function GET(
       count: candles.length,
       data: candles,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('API Error in /api/market/[symbol]/ohlc:', error);
     return NextResponse.json(
       { success: false, error: 'Failed to fetch OHLC candles', ...errorDetail(error) },

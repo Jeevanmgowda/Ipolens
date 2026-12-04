@@ -1,3 +1,4 @@
+import { isMockMarketDataEnabled } from '@/lib/mockMode';
 import protobuf from 'protobufjs';
 import { getRedisClient } from '@/lib/redis';
 import { getUpstoxMarketToken } from '@/lib/upstox/token';
@@ -94,8 +95,8 @@ let feedResponseType: protobuf.Type | null = null;
 try {
   const root = protobuf.parse(UPSTOX_PROTO_DEFINITION).root;
   feedResponseType = root.lookupType('com.upstox.marketdatafeeder.rpc.proto.FeedResponse');
-} catch (err: any) {
-  console.error('[UpstoxFeedV3] Protobuf compile error:', err.message);
+} catch (err) {
+  console.error('[UpstoxFeedV3] Protobuf compile error:', (err as Error).message);
 }
 
 // Pre-mapped instrument keys for listed IPOs
@@ -138,9 +139,20 @@ for (const [sym, key] of Object.entries(KNOWN_INSTRUMENTS)) {
   KEY_TO_SYMBOL_MAP.set(key.replace('|', ':'), sym);
 }
 
+/** One instrument in a decoded V3 FeedResponse (only the fields read here). */
+interface FeedEntry {
+  ltpc?: { ltp?: number; cp?: number };
+  fullFeed?: {
+    ltpc?: { ltp?: number; cp?: number };
+    close?: number;
+    vtt?: number;
+    marketOHLC?: { ohlc?: Array<{ open?: number; high?: number; low?: number }> };
+  };
+}
+
 export class UpstoxFeedV3Service {
   private static instance: UpstoxFeedV3Service | null = null;
-  private ws: any = null;
+  private ws: WebSocket | null = null;
   private connectionState: FeedConnectionState = 'DISCONNECTED';
   private reconnectAttempts = 0;
   private reconnectTimer: NodeJS.Timeout | null = null;
@@ -212,8 +224,8 @@ export class UpstoxFeedV3Service {
             return redirectUri;
           }
         }
-      } catch (err: any) {
-        console.warn(`[UpstoxFeedV3] Auth request notice for ${url}: ${err.message}`);
+      } catch (err) {
+        console.warn(`[UpstoxFeedV3] Auth request notice for ${url}: ${(err as Error).message}`);
       }
     }
     return null;
@@ -247,10 +259,16 @@ export class UpstoxFeedV3Service {
     this.subscribedKeys.add('NSE_INDEX|Nifty 50');
 
     // If explicit mock mode requested or no token configured, start simulated demo
-    if (process.env.USE_MOCK_MARKET_DATA === 'true' || !token) {
-      console.log('[UpstoxFeedV3] Mock mode enabled or no Upstox token (UPSTOX_ANALYTICS_TOKEN / daily login). Starting simulated demo stream.');
+    if (isMockMarketDataEnabled()) {
+      console.log('[UpstoxFeedV3] Mock mode enabled (development only). Starting simulated demo stream.');
       this.connectionState = 'DEMO';
       this.startSimulatedDemoFeed();
+      return;
+    }
+    if (!token) {
+      // No token: report the feed as disconnected rather than streaming invented ticks.
+      console.warn('[UpstoxFeedV3] No Upstox token (UPSTOX_ANALYTICS_TOKEN / daily login). Live tick feed disabled.');
+      this.connectionState = 'DISCONNECTED';
       return;
     }
 
@@ -272,15 +290,16 @@ export class UpstoxFeedV3Service {
       }
 
       // Check global WebSocket support (Node 22+ built-in)
-      const WebSocketCtor: any = (globalThis as any).WebSocket;
+      const WebSocketCtor = (globalThis as { WebSocket?: typeof WebSocket }).WebSocket;
       if (!WebSocketCtor) {
         throw new Error('WebSocket is not supported in this runtime environment');
       }
 
-      this.ws = new WebSocketCtor(wsUrl);
-      this.ws.binaryType = 'arraybuffer';
+      const ws = new WebSocketCtor(wsUrl);
+      this.ws = ws;
+      ws.binaryType = 'arraybuffer';
 
-      this.ws.onopen = () => {
+      ws.onopen = () => {
         this.connectionState = 'LIVE';
         this.reconnectAttempts = 0;
         this.lastError = null;
@@ -297,13 +316,13 @@ export class UpstoxFeedV3Service {
         };
 
         try {
-          this.ws.send(JSON.stringify(subMessage));
-        } catch (subErr: any) {
-          console.warn('[UpstoxFeedV3] Error sending subscription payload:', subErr.message);
+          ws.send(JSON.stringify(subMessage));
+        } catch (subErr) {
+          console.warn('[UpstoxFeedV3] Error sending subscription payload:', (subErr as Error).message);
         }
       };
 
-      this.ws.onmessage = (event: any) => {
+      ws.onmessage = (event: MessageEvent) => {
         try {
           const buffer = event.data instanceof ArrayBuffer
             ? new Uint8Array(event.data)
@@ -314,26 +333,26 @@ export class UpstoxFeedV3Service {
           if (buffer) {
             this.handleBinaryMessage(buffer);
           }
-        } catch (msgErr: any) {
-          console.warn('[UpstoxFeedV3] Error handling feed frame:', msgErr.message);
+        } catch (msgErr) {
+          console.warn('[UpstoxFeedV3] Error handling feed frame:', (msgErr as Error).message);
         }
       };
 
-      this.ws.onerror = (err: any) => {
-        this.lastError = err?.message || 'WebSocket connection error';
+      ws.onerror = (err: Event) => {
+        this.lastError = (err as Event & { message?: string })?.message || 'WebSocket connection error';
         console.warn('[UpstoxFeedV3] WebSocket error:', this.lastError);
       };
 
-      this.ws.onclose = () => {
+      ws.onclose = () => {
         if (this.isShuttingDown) return;
         this.connectionState = 'DISCONNECTED';
         console.warn('[UpstoxFeedV3] WebSocket disconnected. Scheduling reconnect...');
         this.scheduleReconnect(token);
       };
-    } catch (err: any) {
-      this.lastError = err.message;
+    } catch (err) {
+      this.lastError = (err as Error).message;
       this.connectionState = 'ERROR';
-      console.warn('[UpstoxFeedV3] Connection setup failed:', err.message);
+      console.warn('[UpstoxFeedV3] Connection setup failed:', (err as Error).message);
       this.scheduleReconnect(token);
     }
   }
@@ -352,10 +371,20 @@ export class UpstoxFeedV3Service {
     this.reconnectTimer = setTimeout(async () => {
       this.reconnectTimer = null;
       if (this.reconnectAttempts > 5) {
-        // Fallback to demo simulator after repeated failures
-        console.warn('[UpstoxFeedV3] Multiple reconnect failures. Falling back to simulated demo feed.');
-        this.connectionState = 'DEMO';
-        this.startSimulatedDemoFeed();
+        if (isMockMarketDataEnabled()) {
+          console.warn('[UpstoxFeedV3] Multiple reconnect failures. Falling back to simulated demo feed (mock mode).');
+          this.connectionState = 'DEMO';
+          this.startSimulatedDemoFeed();
+          return;
+        }
+        // Never substitute invented ticks for real ones: report the outage and retry slowly.
+        console.warn('[UpstoxFeedV3] Multiple reconnect failures. Feed marked ERROR; retrying in 5 minutes.');
+        this.connectionState = 'ERROR';
+        this.reconnectAttempts = 0;
+        this.reconnectTimer = setTimeout(() => {
+          this.reconnectTimer = null;
+          this.scheduleReconnect(token);
+        }, 5 * 60_000);
         return;
       }
       this.connectionState = 'CONNECTING';
@@ -373,11 +402,11 @@ export class UpstoxFeedV3Service {
     if (!feedResponseType) return;
 
     try {
-      const decoded: any = feedResponseType.decode(buffer);
+      const decoded = feedResponseType.toObject(feedResponseType.decode(buffer), { longs: Number }) as { feeds?: Record<string, FeedEntry> };
       const feeds = decoded.feeds || {};
       const redis = getRedisClient();
 
-      for (const [rawKey, feed] of Object.entries<any>(feeds)) {
+      for (const [rawKey, feed] of Object.entries(feeds)) {
         const colonKey = rawKey.replace('|', ':');
         const symbol = KEY_TO_SYMBOL_MAP.get(rawKey) || KEY_TO_SYMBOL_MAP.get(colonKey) || rawKey;
 
@@ -442,8 +471,8 @@ export class UpstoxFeedV3Service {
           }
         }
       }
-    } catch (decodeErr: any) {
-      console.warn('[UpstoxFeedV3] Protobuf decode notice:', decodeErr.message);
+    } catch (decodeErr) {
+      console.warn('[UpstoxFeedV3] Protobuf decode notice:', (decodeErr as Error).message);
     }
   }
 

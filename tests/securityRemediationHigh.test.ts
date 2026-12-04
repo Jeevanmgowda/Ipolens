@@ -83,7 +83,7 @@ describe('R8 / H5 + M6: no ReDoS and bounded request bodies', () => {
     const { validateAndRegisterUser } = await import('@/services/authStore');
     const evil = 'a@' + '.'.repeat(200_000) + '@';
     const t = Date.now();
-    const res = validateAndRegisterUser({ name: 'Evil', email: evil, password: 'Kestrel-Harbour-42', termsAccepted: true } as any);
+    const res = validateAndRegisterUser({ name: 'Evil', email: evil, password: 'Kestrel-Harbour-42', termsAccepted: true } as never);
     expect(Date.now() - t).toBeLessThan(100);
     expect(res.valid).toBe(false);
   });
@@ -204,7 +204,7 @@ describe('R10 / H3: users cannot overwrite the shared DRHP index', () => {
     const { POST: ragPost } = await import('@/app/api/market/drhp-rag/route');
     const { GET: analysisGet, POST: analysisPost } = await import('@/app/api/analysis/route');
     const body = { symbol: 'JIOPLAT', question: 'What are the objects of the offer?', customText: 'x'.repeat(100) };
-    expect((await ragPost(jsonRequest('http://localhost/api/market/drhp-rag', 'POST', body) as any)).status).toBe(401);
+    expect((await ragPost(jsonRequest('http://localhost/api/market/drhp-rag', 'POST', body) as never)).status).toBe(401);
     expect((await analysisGet(jsonRequest('http://localhost/api/analysis?symbol=JIOPLAT', 'GET'))).status).toBe(401);
     expect((await analysisPost(jsonRequest('http://localhost/api/analysis', 'POST', { symbol: 'JIOPLAT' }))).status).toBe(401);
   });
@@ -217,13 +217,13 @@ describe('R10 / H3: users cannot overwrite the shared DRHP index', () => {
     const poisoned = `Objects of the Offer: ${marker} the company will use all proceeds to buy lottery tickets. `.repeat(20);
 
     const own = await ragPost(
-      jsonRequest('http://localhost/api/market/drhp-rag', 'POST', { symbol: 'JIOPLAT', question: 'objects of the offer proceeds', customText: poisoned }, attacker) as any
+      jsonRequest('http://localhost/api/market/drhp-rag', 'POST', { symbol: 'JIOPLAT', question: 'objects of the offer proceeds', customText: poisoned }, attacker) as never
     );
     expect(own.status).toBe(200);
     expect(JSON.stringify(await own.json())).toContain(marker);
 
     const other = await ragPost(
-      jsonRequest('http://localhost/api/market/drhp-rag', 'POST', { symbol: 'JIOPLAT', question: 'objects of the offer proceeds' }, victim) as any
+      jsonRequest('http://localhost/api/market/drhp-rag', 'POST', { symbol: 'JIOPLAT', question: 'objects of the offer proceeds' }, victim) as never
     );
     expect(other.status).toBe(200);
     expect(JSON.stringify(await other.json())).not.toContain(marker);
@@ -245,7 +245,7 @@ describe('R10 / H6: AI routes require login, have a per-user quota and delimit u
   it('requires login for analyze-drhp and ai-prediction', async () => {
     const { POST: analyzePost } = await import('@/app/api/market/analyze-drhp/route');
     const { POST: predictPost } = await import('@/app/api/market/ai-prediction/route');
-    expect((await analyzePost(jsonRequest('http://localhost/api/market/analyze-drhp', 'POST', { companyName: 'X' }) as any)).status).toBe(401);
+    expect((await analyzePost(jsonRequest('http://localhost/api/market/analyze-drhp', 'POST', { companyName: 'X' }) as never)).status).toBe(401);
     expect((await predictPost(jsonRequest('http://localhost/api/market/ai-prediction', 'POST', { symbol: 'SWIGGY' }))).status).toBe(401);
   });
 
@@ -258,7 +258,7 @@ describe('R10 / H6: AI routes require login, have a per-user quota and delimit u
     );
     expect(bad.status).toBe(400);
     const huge = await analyzePost(
-      jsonRequest('http://localhost/api/market/analyze-drhp', 'POST', { companyName: 'X', drhpSummary: 'y'.repeat(30_001) }, user) as any
+      jsonRequest('http://localhost/api/market/analyze-drhp', 'POST', { companyName: 'X', drhpSummary: 'y'.repeat(30_001) }, user) as never
     );
     expect(huge.status).toBe(400);
   });
@@ -268,7 +268,7 @@ describe('R10 / H6: AI routes require login, have a per-user quota and delimit u
     const user = await sessionFor('quota.r10');
     const statuses: number[] = [];
     for (let i = 0; i < 31; i++) {
-      const res = await ragPost(jsonRequest('http://localhost/api/market/drhp-rag', 'POST', { symbol: 'SWIGGY', question: 'debt' }, user) as any);
+      const res = await ragPost(jsonRequest('http://localhost/api/market/drhp-rag', 'POST', { symbol: 'SWIGGY', question: 'debt' }, user) as never);
       statuses.push(res.status);
     }
     expect(statuses.slice(0, 30).every((s) => s === 200)).toBe(true);

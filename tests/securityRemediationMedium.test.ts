@@ -86,7 +86,7 @@ describe('R11 / M5: validated, server-derived application data', () => {
   });
 
   it('never stores an unknown investor category or derives a role from it', async () => {
-    const result = registerOrLoginWithGoogle({ email: `m5.cat${DOMAIN}`, name: 'Cat', investorCategory: 'Superuser' as any });
+    const result = registerOrLoginWithGoogle({ email: `m5.cat${DOMAIN}`, name: 'Cat', investorCategory: 'Superuser' as never });
     expect(result.user?.investorCategory).toBe('Retail');
     expect(result.user?.role).toBe('retail');
   });
@@ -266,7 +266,7 @@ describe('R17 / L1–L8', () => {
     const crypto = await import('crypto');
     const { verifyGoogleIdToken } = await import('@/lib/security/googleIdToken');
     const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
-    const jwk = { ...(publicKey.export({ format: 'jwk' }) as any), kid: 'k1' };
+    const jwk = { ...(publicKey.export({ format: 'jwk' }) as JsonWebKey), kid: 'k1' };
     const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
     const header = enc({ alg: 'RS256', kid: 'k1' });
     const payload = enc({ iss: 'https://accounts.google.com', aud: 'cid', sub: '1', email: 'n@x.test', email_verified: true, exp: Math.floor(Date.now() / 1000) + 600, nonce: 'issued-nonce' });

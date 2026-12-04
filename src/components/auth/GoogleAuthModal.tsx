@@ -388,7 +388,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
                 <GoogleGIcon className="w-5 h-5" />
               </div>
               <div>
-                <h3 id="google-auth-modal-title" className="text-base font-bold text-white tracking-tight">
+                <h3 id="google-auth-modal-title" className="text-base font-semibold text-white tracking-tight">
                   {mode === 'signup' ? 'Register with Google' : 'Continue with Google'}
                 </h3>
                 <p className="text-[11px] text-slate-400 mt-0.5">
@@ -457,10 +457,10 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
               {mode === 'signup' && (
                 <div className="p-4 rounded-xl bg-canvas border border-white/[0.08] space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <span className="text-[11px] font-semibold text-slate-400">
                       Investor Profile Setup
                     </span>
-                    <span className="text-[10px] text-slate-500">Saved to PostgreSQL</span>
+                    <span className="text-[11px] text-slate-500">Saved to PostgreSQL</span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -503,7 +503,7 @@ const GoogleAuthModalInner: React.FC<GoogleAuthModalProps> = ({
                             setPrimaryPan(val);
                             if (!val.trim() || PAN_PATTERN.test(val.trim())) setPanError(null);
                           }}
-                          className="w-full pl-8 pr-2.5 py-2 bg-surface border border-white/10 rounded-lg text-xs text-white font-mono uppercase placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+                          className="w-full pl-8 pr-2.5 py-2 bg-surface border border-white/10 rounded-lg text-xs text-white font-mono placeholder-slate-500 focus:outline-none focus:border-cyan-400"
                         />
                       </div>
                     </div>

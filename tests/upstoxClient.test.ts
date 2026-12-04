@@ -82,6 +82,21 @@ describe('upstoxFetch', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps using the token for market data after a 401 from a user-scoped endpoint', async () => {
+    const token = makeJwt(365 * 86400);
+    process.env.UPSTOX_ACCESS_TOKEN = token;
+    // Extended tokens: /user/profile is refused, market quotes work.
+    const fetchMock = vi.fn().mockImplementation(async (url: string) =>
+      String(url).includes('/user/profile') ? new Response('{}', { status: 401 }) : new Response('{}', { status: 200 })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect((await upstoxFetch('/v2/user/profile', { scope: 'user' })).status).toBe(401);
+    const quote = await upstoxFetch('/v2/market-quote/quotes');
+    expect(quote.status).toBe(200);
+    expect(authOf(fetchMock.mock.calls[1])).toBe(`Bearer ${token}`);
+  });
+
   it('does not re-resolve after a 401 on the Analytics Token', async () => {
     process.env.UPSTOX_ANALYTICS_TOKEN = makeJwt(365 * 86400);
     const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 401 }));

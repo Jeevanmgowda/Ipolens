@@ -27,10 +27,10 @@ interface MultiPanBiddingModalProps {
 export const MultiPanBiddingModal: React.FC<MultiPanBiddingModalProps> = ({
   isOpen,
   onClose,
-  defaultSymbol = 'NSE',
-  defaultCompanyName = 'National Stock Exchange of India Ltd',
-  defaultPrice = 1785,
-  defaultLotSize = 14,
+  defaultSymbol = '',
+  defaultCompanyName = '',
+  defaultPrice = 0,
+  defaultLotSize = 0,
   onSuccess,
 }) => {
   const [profiles, setProfiles] = useState<FamilyPanProfile[]>([]);
@@ -46,12 +46,16 @@ export const MultiPanBiddingModal: React.FC<MultiPanBiddingModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  useEffect(() => {
+  // A different IPO was passed in: take its values (adjusting state during render, not in an effect).
+  const defaultsKey = `${defaultSymbol}|${defaultCompanyName}|${defaultPrice}|${defaultLotSize}`;
+  const [appliedDefaults, setAppliedDefaults] = useState(defaultsKey);
+  if (appliedDefaults !== defaultsKey) {
+    setAppliedDefaults(defaultsKey);
     if (defaultSymbol) setSymbol(defaultSymbol);
     if (defaultCompanyName) setCompanyName(defaultCompanyName);
     if (defaultPrice) setPrice(defaultPrice);
     if (defaultLotSize) setLotSize(defaultLotSize);
-  }, [defaultSymbol, defaultCompanyName, defaultPrice, defaultLotSize]);
+  }
 
   useEffect(() => {
     if (!isOpen) return;
@@ -124,8 +128,8 @@ export const MultiPanBiddingModal: React.FC<MultiPanBiddingModalProps> = ({
         } else {
           errors.push(json.error || `Failed for ${profile.name}`);
         }
-      } catch (err: any) {
-        errors.push(err.message || `Network error for ${profile.name}`);
+      } catch (err) {
+        errors.push((err as Error).message || `Network error for ${profile.name}`);
       }
     }
 
@@ -152,10 +156,10 @@ export const MultiPanBiddingModal: React.FC<MultiPanBiddingModalProps> = ({
         <div className="flex items-start justify-between pb-4 border-b border-white/10">
           <div>
             <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded text-xs font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+              <span className="px-2.5 py-0.5 rounded text-xs font-mono font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
                 {symbol}
               </span>
-              <h3 className="text-base font-bold text-white">Multi-PAN Bidding & ASBA Planner</h3>
+              <h3 className="text-base font-semibold text-white">Multi-PAN Bidding & ASBA Planner</h3>
             </div>
             <p className="text-xs text-slate-400 mt-1">{companyName}</p>
           </div>
@@ -189,7 +193,7 @@ export const MultiPanBiddingModal: React.FC<MultiPanBiddingModalProps> = ({
             <label className="block text-slate-400 mb-1 font-medium">Bidding Category</label>
             <select
               value={category}
-              onChange={(e) => setCategory(e.target.value as any)}
+              onChange={(e) => setCategory(e.target.value as typeof category)}
               className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-white/10 text-white focus:outline-none focus:border-cyan-500"
             >
               <option value="Retail">Retail (Max ₹2 Lakhs)</option>
@@ -267,9 +271,9 @@ export const MultiPanBiddingModal: React.FC<MultiPanBiddingModalProps> = ({
                       </div>
 
                       <div>
-                        <div className="font-bold text-white flex items-center gap-2">
+                        <div className="font-semibold text-white flex items-center gap-2">
                           <span>{p.name}</span>
-                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-300">
+                          <span className="text-[11px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-300">
                             {p.relationship}
                           </span>
                         </div>
@@ -280,10 +284,10 @@ export const MultiPanBiddingModal: React.FC<MultiPanBiddingModalProps> = ({
                     </div>
 
                     <div className="text-right font-mono">
-                      <span className="text-cyan-400 font-bold block">
+                      <span className="text-cyan-400 font-semibold block">
                         ₹{amountPerMember.toLocaleString('en-IN')}
                       </span>
-                      <span className="text-[10px] text-slate-500 block">
+                      <span className="text-[11px] text-slate-500 block">
                         {sharesPerMember} shares ({lots} lot)
                       </span>
                     </div>
@@ -298,7 +302,7 @@ export const MultiPanBiddingModal: React.FC<MultiPanBiddingModalProps> = ({
         <div className="mt-4 p-4 rounded-xl bg-slate-950 border border-cyan-500/20 flex items-center justify-between">
           <div>
             <span className="text-xs text-slate-400 block">Total Family ASBA Blocked Outlay</span>
-            <span className="text-lg font-bold font-mono text-emerald-400 block mt-0.5">
+            <span className="text-lg font-semibold font-mono text-emerald-400 block mt-0.5">
               ₹{totalBlockedOutlay.toLocaleString('en-IN')}
             </span>
           </div>

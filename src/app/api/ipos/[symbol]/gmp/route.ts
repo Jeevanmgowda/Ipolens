@@ -29,7 +29,7 @@ export async function GET(
       success: true,
       data: gmpData,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('API Error in /api/ipos/[symbol]/gmp:', error);
     return NextResponse.json(
       { success: false, error: 'Failed to fetch GMP quote', ...errorDetail(error) },

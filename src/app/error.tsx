@@ -11,7 +11,7 @@ export default function RouteError({ error, reset }: { error: Error & { digest?:
 
   return (
     <main className="mx-auto flex min-h-[60vh] w-full max-w-xl flex-col items-center justify-center px-4 py-16 text-center text-slate-100">
-      <h1 className="text-2xl font-bold text-white">Something went wrong</h1>
+      <h1 className="text-2xl font-semibold text-white">Something went wrong</h1>
       <p className="mt-3 text-sm text-slate-400">
         This part of the page failed to load. Try again, or go back to the IPO radar.
       </p>

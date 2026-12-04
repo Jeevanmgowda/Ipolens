@@ -11,7 +11,6 @@ import {
   TrendingUp,
   TrendingDown,
   Layers,
-  Sparkles,
   Trash2,
   CheckCircle2,
   ShieldCheck,
@@ -25,7 +24,6 @@ export const PortfolioDashboard: React.FC = () => {
   const [holdings, setHoldings] = useState<HoldingItem[]>([]);
   const [summary, setSummary] = useState<PortfolioSummary | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
-  const [loadingDemo, setLoadingDemo] = useState<boolean>(false);
   const [isUploadOpen, setIsUploadOpen] = useState<boolean>(false);
   const [filterIpoOnly, setFilterIpoOnly] = useState<boolean>(false);
   const [showTaxWidget, setShowTaxWidget] = useState<boolean>(true);
@@ -46,32 +44,9 @@ export const PortfolioDashboard: React.FC = () => {
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads server data / subscribes to the live stream when mounted; state is set by that external work
     fetchPortfolio();
   }, []);
-
-  const handleLoadDemoPortfolio = async () => {
-    setLoadingDemo(true);
-    try {
-      const sampleCsv = `Instrument,ISIN,Qty.,Avg. cost,LTP,Cur. val,P&L,Net chg.
-BAJAJHFL,INE377Y01014,214,70.00,131.25,28087.50,13107.50,87.50%
-TATATECH,INE142M01025,30,500.00,985.40,29562.00,14562.00,97.08%
-SWIGGY,INE00H001014,38,390.00,428.50,16283.00,1463.00,9.87%
-HYUNDAI,,7,1960.00,1845.00,12915.00,-805.00,-5.87%
-INFY,INE009A01021,25,1450.00,1885.20,47130.00,10880.00,30.01%
-TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
-
-      await fetch('/api/portfolio/upload', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ csvContent: sampleCsv, fileName: 'zerodha_verified_demo.csv' }),
-      });
-      await fetchPortfolio();
-    } catch (e) {
-      console.error('Failed to load demo portfolio:', e);
-    } finally {
-      setLoadingDemo(false);
-    }
-  };
 
   const handleDeleteHolding = async (id: string) => {
     try {
@@ -111,7 +86,7 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
       {/* Portfolio Header Bar */}
       <div className="p-5 rounded-2xl bg-slate-900/60 border border-white/10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
-          <h3 className="text-base font-bold text-white flex items-center gap-2">
+          <h3 className="text-base font-semibold text-white flex items-center gap-2">
             <PieChart className="w-5 h-5 text-cyan-400" />
             Demat portfolio
           </h3>
@@ -157,7 +132,7 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="p-4 rounded-2xl glass-card">
             <span className="text-xs text-slate-400 block">Total Portfolio Value</span>
-            <span className="text-xl font-bold font-mono text-white mt-1 block">
+            <span className="text-xl font-semibold font-mono text-white mt-1 block">
               ₹{summary.totalCurrentValue.toLocaleString('en-IN')}
             </span>
             <div className="text-[11px] text-slate-500 font-mono mt-1">
@@ -169,7 +144,7 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
             <span className="text-xs text-slate-400 block">Total Unrealized P&L</span>
             <div className="flex items-center gap-2 mt-1">
               <span
-                className={`text-xl font-bold font-mono ${
+                className={`text-xl font-semibold font-mono ${
                   summary.totalUnrealizedPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'
                 }`}
               >
@@ -177,7 +152,7 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
                 ₹{summary.totalUnrealizedPnl.toLocaleString('en-IN')}
               </span>
               <span
-                className={`text-xs font-bold font-mono px-1.5 py-0.5 rounded ${
+                className={`text-xs font-semibold font-mono px-1.5 py-0.5 rounded ${
                   summary.totalUnrealizedPnl >= 0
                     ? 'bg-emerald-500/20 text-emerald-300'
                     : 'bg-rose-500/20 text-rose-300'
@@ -191,7 +166,7 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
 
           <div className="p-4 rounded-2xl glass-card">
             <span className="text-xs text-slate-400 block">IPO Allotment Stocks</span>
-            <span className="text-xl font-bold font-mono text-cyan-400 mt-1 block">
+            <span className="text-xl font-semibold font-mono text-cyan-400 mt-1 block">
               {summary.ipoAllotmentCount} holdings
             </span>
             <div className="text-[11px] text-slate-500 font-mono mt-1">
@@ -200,18 +175,18 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
           </div>
 
           <div className="p-4 rounded-2xl glass-card">
-            <span className="text-xs text-slate-400 block">Day's Change</span>
+            <span className="text-xs text-slate-400 block">Day&apos;s Change</span>
             {summary.dayPnl !== null && summary.dayPnlPercent !== null ? (
               <div className="flex items-center gap-1.5 mt-1">
-                <span className={`text-xl font-bold font-mono ${summary.dayPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                <span className={`text-xl font-semibold font-mono ${summary.dayPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                   {summary.dayPnl >= 0 ? '+' : '-'}₹{Math.abs(summary.dayPnl).toLocaleString('en-IN')}
                 </span>
-                <span className={`text-xs font-bold font-mono ${summary.dayPnl >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+                <span className={`text-xs font-semibold font-mono ${summary.dayPnl >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
                   ({summary.dayPnlPercent >= 0 ? '+' : ''}{summary.dayPnlPercent}%)
                 </span>
               </div>
             ) : (
-              <span className="text-xl font-bold font-mono text-slate-500 mt-1 block">—</span>
+              <span className="text-xl font-semibold font-mono text-slate-500 mt-1 block">—</span>
             )}
             <div className="text-[11px] text-slate-500 font-mono mt-1">
               {summary.dayPnl !== null ? 'Since previous close' : 'Prices as of your last import'}
@@ -235,7 +210,7 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
             <button
               onClick={() => setFilterIpoOnly(false)}
               className={`px-3 py-1 rounded-lg font-medium cursor-pointer transition ${
-                !filterIpoOnly ? 'bg-white/10 text-white font-bold' : 'text-slate-400 hover:text-white'
+                !filterIpoOnly ? 'bg-white/10 text-white font-semibold' : 'text-slate-400 hover:text-white'
               }`}
             >
               All Holdings ({holdings.length})
@@ -243,7 +218,7 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
             <button
               onClick={() => setFilterIpoOnly(true)}
               className={`flex items-center gap-1.5 px-3 py-1 rounded-lg font-medium cursor-pointer transition ${
-                filterIpoOnly ? 'bg-cyan-500/20 text-cyan-300 font-bold' : 'text-slate-400 hover:text-white'
+                filterIpoOnly ? 'bg-cyan-500/20 text-cyan-300 font-semibold' : 'text-slate-400 hover:text-white'
               }`}
             >
               <Award className="w-3.5 h-3.5 text-cyan-400" />
@@ -279,14 +254,6 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
               <UploadCloud className="w-4 h-4" />
               <span>Import Your Broker CSV</span>
             </button>
-            <button
-              onClick={handleLoadDemoPortfolio}
-              disabled={loadingDemo}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 text-purple-300 font-semibold text-xs border border-purple-500/30 cursor-pointer transition disabled:opacity-50"
-            >
-              <Sparkles className="w-4 h-4 text-purple-400" />
-              <span>{loadingDemo ? 'Loading Demo Portfolio...' : 'Load Verified Demo Portfolio (Zerodha)'}</span>
-            </button>
           </div>
         </div>
       ) : (
@@ -294,7 +261,7 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="border-b border-white/10 bg-slate-950/70 text-slate-400 uppercase text-[10px] font-semibold">
+                <tr className="border-b border-white/10 bg-slate-950/70 text-slate-400 text-[11px] font-semibold">
                   <th className="py-3.5 px-4">Instrument</th>
                   <th className="py-3.5 px-4">ISIN Code</th>
                   <th className="py-3.5 px-4">Quantity & Avg Buy</th>
@@ -311,7 +278,7 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
                   return (
                     <tr key={h.id} className="hover:bg-white/[0.02] transition">
                       <td className="py-3.5 px-4">
-                        <div className="font-bold text-white text-sm font-sans">{h.symbol}</div>
+                        <div className="font-semibold text-white text-sm font-sans">{h.symbol}</div>
                         <div className="text-[11px] text-slate-400 truncate max-w-xs">{h.companyName}</div>
                       </td>
 
@@ -329,14 +296,14 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
                       </td>
 
                       <td className="py-3.5 px-4 font-mono">
-                        <div className="text-white font-bold">₹{h.currentValue.toLocaleString('en-IN')}</div>
-                        <div className="text-[10px] text-slate-500">
+                        <div className="text-white font-semibold">₹{h.currentValue.toLocaleString('en-IN')}</div>
+                        <div className="text-[11px] text-slate-500">
                           Inv: ₹{h.investedValue.toLocaleString('en-IN')}
                         </div>
                       </td>
 
                       <td className="py-3.5 px-4 font-mono">
-                        <div className={`font-bold ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        <div className={`font-semibold ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
                           {isProfit ? '+' : ''}₹{h.unrealizedPnl.toLocaleString('en-IN')}
                         </div>
                         <div className={`text-[11px] ${isProfit ? 'text-emerald-500' : 'text-rose-500'}`}>
@@ -346,7 +313,7 @@ TCS,INE467B01029,15,3600.00,4120.00,61800.00,7800.00,14.44%`;
 
                       <td className="py-3.5 px-4">
                         {h.isIpoAllotment ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
                             <Award className="w-3 h-3 text-cyan-400" />
                             IPO Allotment
                           </span>

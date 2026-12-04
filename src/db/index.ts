@@ -53,7 +53,10 @@ export function isDatabaseActive(): boolean {
   return true;
 }
 
-export function reportDatabaseFailure(operation: string, err: any): void {
+type DbErrorLike = { code?: string; message?: string; cause?: { code?: string } } | null | undefined;
+
+export function reportDatabaseFailure(operation: string, error: unknown): void {
+  const err = error as DbErrorLike;
   const isNetworkTimeout =
     err?.code === 'CONNECT_TIMEOUT' ||
     err?.code === 'ETIMEDOUT' ||

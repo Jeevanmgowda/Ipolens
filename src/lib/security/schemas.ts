@@ -71,7 +71,7 @@ export const WatchlistBodySchema = z.object({
 });
 
 export const NotificationBodySchema = z.object({
-  action: z.enum(['markRead', 'markAllRead', 'delete', 'create']).optional(),
+  action: z.enum(['markRead', 'markAllRead', 'delete', 'deleteAll', 'create']).optional(),
   id: RecordIdSchema.optional(),
   type: z.string().trim().max(40).optional(),
   title: z.string().trim().max(120).optional(),

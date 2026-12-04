@@ -7,6 +7,7 @@ import { ToastProvider } from '@/components/ui/Toast';
 import { Footer } from '@/components/Footer';
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, SITE_URL } from '@/lib/site';
 import { ACCENT_COOKIE, MODE_COOKIE, MODE_THEME_COLOR, parseAccent, parseMode } from '@/lib/theme';
+import { MOTION_COOKIE } from '@/lib/client/preferences';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -61,8 +62,16 @@ export default async function RootLayout({
   await connection();
   // Theme comes from a cookie so the first paint already uses the saved choice.
   const { mode, accent } = await readTheme();
+  const reduceMotion = (await cookies()).get(MOTION_COOKIE)?.value === 'reduce';
   return (
-    <html lang="en-IN" data-mode={mode} data-accent={accent} className="h-full antialiased" style={{ colorScheme: mode }}>
+    <html
+      lang="en-IN"
+      data-mode={mode}
+      data-accent={accent}
+      data-motion={reduceMotion ? 'reduce' : undefined}
+      className="h-full antialiased"
+      style={{ colorScheme: mode }}
+    >
       <body className="min-h-full flex flex-col bg-canvas text-slate-100 font-sans overflow-x-hidden">
         <AuthProvider>
           <ToastProvider>

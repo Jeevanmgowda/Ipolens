@@ -73,7 +73,7 @@ export function MarketIndexTicker() {
           </React.Fragment>
         );
       })}
-      <span className="hidden shrink-0 text-[10px] text-slate-500 lg:inline">Delayed</span>
+      <span className="hidden shrink-0 text-[11px] text-slate-500 lg:inline">Delayed</span>
     </div>
   );
 }

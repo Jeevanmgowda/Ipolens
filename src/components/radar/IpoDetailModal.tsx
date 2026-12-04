@@ -13,7 +13,7 @@ import {
   ExternalLink,
   Calendar,
   Layers,
-  Sparkles,
+  ScanSearch,
   Users,
   ShieldCheck,
   TrendingUp,
@@ -92,12 +92,12 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Sync initial tab when changed
-  useEffect(() => {
-    if (initialTab) {
-      setActiveSubTab(initialTab);
-    }
-  }, [initialTab]);
+  // Follow a new initialTab from the parent (adjusting state during render, not in an effect).
+  const [appliedInitialTab, setAppliedInitialTab] = useState(initialTab);
+  if (initialTab && initialTab !== appliedInitialTab) {
+    setAppliedInitialTab(initialTab);
+    setActiveSubTab(initialTab);
+  }
 
   useEffect(() => {
     if (!symbol || !isOpen) return;
@@ -138,8 +138,8 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
           }
         }
         if (gotDetail) detailCache.set(key, { at: Date.now(), detail: gotDetail, sub: gotSub });
-      } catch (err: any) {
-        if (!haveSomething) setError(err.message || 'Network error fetching IPO details');
+      } catch (err) {
+        if (!haveSomething) setError((err as Error).message || 'Network error fetching IPO details');
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -259,7 +259,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
         <div className="p-5 sm:p-6 border-b border-white/10 flex items-start justify-between bg-slate-950/60 shrink-0">
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-2">
-              <span className="px-2.5 py-0.5 rounded text-xs font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+              <span className="px-2.5 py-0.5 rounded text-xs font-mono font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
                 {symbol}
               </span>
               <span
@@ -292,7 +292,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
               </span>
             </div>
 
-            <h3 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
+            <h3 className="text-xl sm:text-2xl font-semibold text-white tracking-tight">
               {companyName}
             </h3>
 
@@ -342,13 +342,13 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
             onClick={() => setActiveSubTab('ml_prediction')}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
               activeSubTab === 'ml_prediction'
-                ? 'bg-emerald-500 text-black shadow-sm font-bold'
+                ? 'bg-emerald-500 text-black shadow-sm font-semibold'
                 : 'text-slate-400 hover:text-white hover:bg-white/5'
             }`}
           >
             <Brain className="w-3.5 h-3.5" />
             <span>ML Gain Model</span>
-            <span className="px-1 py-0.2 rounded bg-emerald-400/20 text-emerald-300 text-[10px] ml-0.5 font-bold">58% Better</span>
+            <span className="px-1 py-0.2 rounded bg-emerald-400/20 text-emerald-300 text-[11px] ml-0.5 font-semibold">58% Better</span>
           </button>
 
           <button
@@ -373,7 +373,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
           >
             <TrendingUp className="w-3.5 h-3.5" />
             <span>Live Chart</span>
-            {isListed && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse ml-0.5" />}
+            {isListed && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 ml-0.5" />}
           </button>
         </div>
 
@@ -403,7 +403,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
             <div className="space-y-6">
               {/* SECTION 1: OVERVIEW */}
               <div>
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
+                <h4 className="text-xs font-semibold text-slate-400 mb-3 flex items-center gap-1.5">
                   <Layers className="w-3.5 h-3.5 text-cyan-400" />
                   <span>Issue Overview & Structure</span>
                 </h4>
@@ -429,12 +429,12 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                           <div className="p-3.5 rounded-xl bg-slate-900/60 border border-white/5">
                             <span className="text-[11px] text-slate-400 block flex items-center justify-between">
                               <span>Current Price (LTP)</span>
-                              <span className="flex items-center gap-1 text-[9px] text-emerald-400 font-mono font-bold">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                              <span className="flex items-center gap-1 text-[11px] text-emerald-400 font-mono font-semibold">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                                 LIVE
                               </span>
                             </span>
-                            <span className="text-sm font-bold font-mono text-emerald-400 mt-1 block">
+                            <span className="text-sm font-semibold font-mono text-emerald-400 mt-1 block">
                               ₹{modalCur.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </span>
                           </div>
@@ -442,10 +442,10 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                           <div className="p-3.5 rounded-xl bg-slate-900/60 border border-white/5">
                             <span className="text-[11px] text-slate-400 block flex items-center justify-between">
                               <span>Today&apos;s Change</span>
-                              <span className="text-[10px] text-slate-400 font-mono">vs Close</span>
+                              <span className="text-[11px] text-slate-400 font-mono">vs Close</span>
                             </span>
                             <span
-                              className={`text-sm font-bold font-mono mt-1 block ${
+                              className={`text-sm font-semibold font-mono mt-1 block ${
                                 diff > 0
                                   ? 'text-emerald-400'
                                   : diff < 0
@@ -458,21 +458,21 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                                 ({pct >= 0 ? '+' : ''}{pct}%)
                               </span>
                             </span>
-                            <span className="text-[10px] text-slate-400 block font-mono mt-0.5 truncate">
+                            <span className="text-[11px] text-slate-400 block font-mono mt-0.5 truncate">
                               vs Close ₹{modalPrev.toFixed(2)}
                             </span>
                           </div>
 
                           <div className="p-3.5 rounded-xl bg-slate-900/60 border border-white/5">
                             <span className="text-[11px] text-slate-400 block">Last Closed Price</span>
-                            <span className="text-sm font-bold font-mono text-white mt-1 block">
+                            <span className="text-sm font-semibold font-mono text-white mt-1 block">
                               ₹{modalPrev.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </span>
                           </div>
 
                           <div className="p-3.5 rounded-xl bg-slate-900/60 border border-white/5">
                             <span className="text-[11px] text-slate-400 block">Listing / Issue Price</span>
-                            <span className="text-sm font-bold font-mono text-cyan-400 mt-1 block truncate">
+                            <span className="text-sm font-semibold font-mono text-cyan-400 mt-1 block truncate">
                               {detail?.listingPrice ? `₹${Number(detail.listingPrice).toLocaleString('en-IN')}` : priceBand} / ₹{cutoffPrice}
                             </span>
                           </div>
@@ -483,28 +483,28 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     <>
                       <div className="p-3.5 rounded-xl bg-slate-900/60 border border-white/5">
                         <span className="text-[11px] text-slate-400 block">Price Band</span>
-                        <span className="text-sm font-bold font-mono text-white mt-1 block">
+                        <span className="text-sm font-semibold font-mono text-white mt-1 block">
                           {priceBand}
                         </span>
                       </div>
 
                       <div className="p-3.5 rounded-xl bg-slate-900/60 border border-white/5">
                         <span className="text-[11px] text-slate-400 block">Lot Size</span>
-                        <span className="text-sm font-bold font-mono text-cyan-400 mt-1 block">
+                        <span className="text-sm font-semibold font-mono text-cyan-400 mt-1 block">
                           {lotSize} shares
                         </span>
                       </div>
 
                       <div className="p-3.5 rounded-xl bg-slate-900/60 border border-white/5">
                         <span className="text-[11px] text-slate-400 block">Total Issue Size</span>
-                        <span className="text-sm font-bold font-mono text-emerald-400 mt-1 block">
+                        <span className="text-sm font-semibold font-mono text-emerald-400 mt-1 block">
                           {issueSize}
                         </span>
                       </div>
 
                       <div className="p-3.5 rounded-xl bg-slate-900/60 border border-white/5">
                         <span className="text-[11px] text-slate-400 block">Current Multiple</span>
-                        <span className="text-sm font-bold font-mono text-amber-400 mt-1 block">
+                        <span className="text-sm font-semibold font-mono text-amber-400 mt-1 block">
                           {totalSub.toFixed(2)}x
                         </span>
                       </div>
@@ -551,11 +551,11 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
               {/* SECTION 2: SUBSCRIPTION BREAKDOWN WITH CARDS & PROGRESS BARS */}
               <div>
                 <div className="flex items-center justify-between mb-3">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                  <h4 className="text-xs font-semibold text-slate-400 flex items-center gap-1.5">
                     <Users className="w-3.5 h-3.5 text-cyan-400" />
                     <span>Live Subscription Breakdown</span>
                   </h4>
-                  <span className="text-xs font-bold font-mono text-emerald-400">
+                  <span className="text-xs font-semibold font-mono text-emerald-400">
                     Total: {totalSub.toFixed(2)}x Subscribed
                   </span>
                 </div>
@@ -567,12 +567,12 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     <div>
                       <div className="flex items-center justify-between">
                         <span className="text-xs text-slate-400 font-medium">Retail Individual</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 font-mono">
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 font-mono">
                           RII (35%)
                         </span>
                       </div>
                       <div className="mt-2 flex items-baseline gap-1">
-                        <span className="text-xl font-bold font-mono text-cyan-400">
+                        <span className="text-xl font-semibold font-mono text-cyan-400">
                           {retailSub.toFixed(2)}x
                         </span>
                         <span className="text-[11px] text-slate-500">subscribed</span>
@@ -580,7 +580,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     </div>
                     <div className="w-full bg-slate-800/80 h-2 rounded-full overflow-hidden mt-3">
                       <div
-                        className="h-full bg-cyan-500 rounded-full transition-all duration-500"
+                        className="h-full bg-cyan-500 rounded-full transition-colors duration-500"
                         style={{ width: `${getBarWidth(retailSub)}%` }}
                       />
                     </div>
@@ -591,12 +591,12 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     <div>
                       <div className="flex items-center justify-between">
                         <span className="text-xs text-slate-400 font-medium">Non-Institutional</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-300 border border-purple-500/20 font-mono">
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-300 border border-purple-500/20 font-mono">
                           NII/HNI (15%)
                         </span>
                       </div>
                       <div className="mt-2 flex items-baseline gap-1">
-                        <span className="text-xl font-bold font-mono text-purple-400">
+                        <span className="text-xl font-semibold font-mono text-purple-400">
                           {niiSub.toFixed(2)}x
                         </span>
                         <span className="text-[11px] text-slate-500">subscribed</span>
@@ -604,7 +604,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     </div>
                     <div className="w-full bg-slate-800/80 h-2 rounded-full overflow-hidden mt-3">
                       <div
-                        className="h-full bg-purple-500 rounded-full transition-all duration-500"
+                        className="h-full bg-purple-500 rounded-full transition-colors duration-500"
                         style={{ width: `${getBarWidth(niiSub)}%` }}
                       />
                     </div>
@@ -615,12 +615,12 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     <div>
                       <div className="flex items-center justify-between">
                         <span className="text-xs text-slate-400 font-medium">Qualified Inst.</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-mono">
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-mono">
                           QIB (50%)
                         </span>
                       </div>
                       <div className="mt-2 flex items-baseline gap-1">
-                        <span className="text-xl font-bold font-mono text-emerald-400">
+                        <span className="text-xl font-semibold font-mono text-emerald-400">
                           {qibSub.toFixed(2)}x
                         </span>
                         <span className="text-[11px] text-slate-500">subscribed</span>
@@ -628,7 +628,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     </div>
                     <div className="w-full bg-slate-800/80 h-2 rounded-full overflow-hidden mt-3">
                       <div
-                        className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                        className="h-full bg-emerald-500 rounded-full transition-colors duration-500"
                         style={{ width: `${getBarWidth(qibSub)}%` }}
                       />
                     </div>
@@ -639,12 +639,12 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     <div>
                       <div className="flex items-center justify-between">
                         <span className="text-xs text-slate-400 font-medium">Employee / Overall</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 font-mono">
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 font-mono">
                           Total Book
                         </span>
                       </div>
                       <div className="mt-2 flex items-baseline gap-1">
-                        <span className="text-xl font-bold font-mono text-amber-400">
+                        <span className="text-xl font-semibold font-mono text-amber-400">
                           {totalSub.toFixed(2)}x
                         </span>
                         <span className="text-[11px] text-slate-500">(Emp: {empSub.toFixed(2)}x)</span>
@@ -652,7 +652,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     </div>
                     <div className="w-full bg-slate-800/80 h-2 rounded-full overflow-hidden mt-3">
                       <div
-                        className="h-full bg-amber-500 rounded-full transition-all duration-500"
+                        className="h-full bg-amber-500 rounded-full transition-colors duration-500"
                         style={{ width: `${getBarWidth(totalSub)}%` }}
                       />
                     </div>
@@ -687,11 +687,11 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
               {/* Objects of the Issue */}
               <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-white/5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+                  <h4 className="text-xs font-semibold text-slate-300 flex items-center gap-2">
                     <Briefcase className="w-4 h-4 text-cyan-400" />
                     <span>Objects of the Issue (CapEx & Proceeds Deployment)</span>
                   </h4>
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 font-mono">
+                  <span className="text-[11px] px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 font-mono">
                     RHP Section VII
                   </span>
                 </div>
@@ -709,7 +709,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Book Running Lead Managers */}
                 <div className="p-4 rounded-2xl bg-slate-900/60 border border-white/5 space-y-3">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+                  <h4 className="text-xs font-semibold text-slate-300 flex items-center gap-2">
                     <Building className="w-4 h-4 text-blue-400" />
                     <span>Book Running Lead Managers (BRLMs)</span>
                   </h4>
@@ -726,11 +726,11 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                 {/* Anchor Investor Details */}
                 <div className="p-4 rounded-2xl bg-slate-900/60 border border-white/5 space-y-3">
                   <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+                    <h4 className="text-xs font-semibold text-slate-300 flex items-center gap-2">
                       <Lock className="w-4 h-4 text-purple-400" />
                       <span>Anchor Allocation Snapshot</span>
                     </h4>
-                    <span className="text-xs font-mono font-bold text-purple-300">
+                    <span className="text-xs font-mono font-semibold text-purple-300">
                       ₹{anchorDetails.anchorPortionCr} Cr Book
                     </span>
                   </div>
@@ -758,7 +758,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
               {/* Financial Performance & Statutory Capital Profile */}
               <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-white/5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+                  <h4 className="text-xs font-semibold text-slate-300 flex items-center gap-2">
                     <BarChart2 className="w-4 h-4 text-emerald-400" />
                     <span>{financialSummary && financialSummary.length > 0 ? 'Restated Consolidated Financial Snapshot' : 'Statutory Capital Structure & Offer Profile'}</span>
                   </h4>
@@ -782,7 +782,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                         <tr>
                           <td className="py-2.5 text-slate-300 font-sans font-medium">Total Revenue from Operations</td>
                           {financialSummary.map((f, i) => (
-                            <td key={i} className="py-2.5 text-right text-white font-bold">₹{f.revenueCr.toLocaleString()} Cr</td>
+                            <td key={i} className="py-2.5 text-right text-white font-semibold">₹{f.revenueCr.toLocaleString()} Cr</td>
                           ))}
                         </tr>
                         <tr>
@@ -794,7 +794,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                         <tr>
                           <td className="py-2.5 text-slate-300 font-sans font-medium">Profit After Tax (PAT)</td>
                           {financialSummary.map((f, i) => (
-                            <td key={i} className="py-2.5 text-right text-cyan-400 font-bold">₹{f.patCr.toLocaleString()} Cr</td>
+                            <td key={i} className="py-2.5 text-right text-cyan-400 font-semibold">₹{f.patCr.toLocaleString()} Cr</td>
                           ))}
                         </tr>
                         <tr>
@@ -816,20 +816,20 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                   <div className="space-y-3 pt-1">
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                       <div className="p-3 rounded-xl bg-slate-950/40 border border-white/5">
-                        <span className="text-slate-400 block text-[10px]">Issue Size</span>
-                        <span className="font-mono font-bold text-white text-sm">₹{issueSizeInCr.toLocaleString('en-IN')} Cr</span>
+                        <span className="text-slate-400 block text-[11px]">Issue Size</span>
+                        <span className="font-mono font-semibold text-white text-sm">₹{issueSizeInCr.toLocaleString('en-IN')} Cr</span>
                       </div>
                       <div className="p-3 rounded-xl bg-slate-950/40 border border-white/5">
-                        <span className="text-slate-400 block text-[10px]">Cutoff Price</span>
-                        <span className="font-mono font-bold text-cyan-300 text-sm">₹{cutoffPrice}</span>
+                        <span className="text-slate-400 block text-[11px]">Cutoff Price</span>
+                        <span className="font-mono font-semibold text-cyan-300 text-sm">₹{cutoffPrice}</span>
                       </div>
                       <div className="p-3 rounded-xl bg-slate-950/40 border border-white/5">
-                        <span className="text-slate-400 block text-[10px]">Minimum Lot</span>
-                        <span className="font-mono font-bold text-purple-300 text-sm">{detail?.lotSize || 1} shares</span>
+                        <span className="text-slate-400 block text-[11px]">Minimum Lot</span>
+                        <span className="font-mono font-semibold text-purple-300 text-sm">{detail?.lotSize || 1} shares</span>
                       </div>
                       <div className="p-3 rounded-xl bg-slate-950/40 border border-white/5">
-                        <span className="text-slate-400 block text-[10px]">Min Retail Commitment</span>
-                        <span className="font-mono font-bold text-emerald-400 text-sm">₹{(cutoffPrice * (detail?.lotSize || 1)).toLocaleString('en-IN')}</span>
+                        <span className="text-slate-400 block text-[11px]">Min Retail Commitment</span>
+                        <span className="font-mono font-semibold text-emerald-400 text-sm">₹{(cutoffPrice * (detail?.lotSize || 1)).toLocaleString('en-IN')}</span>
                       </div>
                     </div>
                     <div className="p-3 rounded-xl bg-slate-950/40 border border-white/5 text-xs text-slate-400 flex items-start gap-2.5">
@@ -857,12 +857,12 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                   <div>
                     <div className="flex items-center justify-between">
                       <span className="text-xs text-slate-400 font-medium">Conventional Naive GMP</span>
-                      <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 font-mono">
+                      <span className="text-[11px] px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 font-mono">
                         Unofficial Kerb Market
                       </span>
                     </div>
                     <div className="mt-3 flex items-baseline gap-2">
-                      <span className="text-3xl font-extrabold font-mono text-amber-400">
+                      <span className="text-3xl font-semibold font-mono text-amber-400">
                         {mlPrediction.naiveGmpGainPct > 0 ? `+${mlPrediction.naiveGmpGainPct}%` : `${mlPrediction.naiveGmpGainPct}%`}
                       </span>
                       <span className="text-xs text-slate-400 font-mono">(₹{currentGmp} / share)</span>
@@ -877,11 +877,11 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                 <div className="p-4 sm:p-5 rounded-2xl bg-surface border border-emerald-500/30 flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between">
-                      <span className="text-xs text-emerald-300 font-bold flex items-center gap-1.5">
+                      <span className="text-xs text-emerald-300 font-semibold flex items-center gap-1.5">
                         <Brain className="w-4 h-4 text-emerald-400" />
                         IPOLENS ML Multi-Factor Model
                       </span>
-                      <span className={`text-[10px] px-2 py-0.5 rounded font-mono font-bold ${
+                      <span className={`text-[11px] px-2 py-0.5 rounded font-mono font-semibold ${
                         mlPrediction.sentimentVerdict === 'STRONG_POP'
                           ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                           : mlPrediction.sentimentVerdict === 'MODERATE_POP'
@@ -893,7 +893,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     </div>
                     <div className="mt-3 flex items-baseline gap-2">
                       <span
-                        className={`text-3xl font-extrabold font-mono ${
+                        className={`text-3xl font-semibold font-mono ${
                           mlPrediction.mlPredictedGainPct > 0
                             ? 'text-emerald-400'
                             : mlPrediction.mlPredictedGainPct === 0
@@ -927,7 +927,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                 <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-3">
                   <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-bold text-rose-200">Grey Market Disconnect / Operator Risk Detected</p>
+                    <p className="font-semibold text-rose-200">Grey Market Disconnect / Operator Risk Detected</p>
                     <p className="text-rose-300/80 mt-1">
                       Grey market premium is abnormally high (+{mlPrediction.naiveGmpGainPct}%) despite low institutional QIB bid intensity ({qibSub.toFixed(1)}x). The ML model has penalized listing expectations to mitigate post-listing distribution traps.
                     </p>
@@ -937,7 +937,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
 
               {/* Factor Attribution Breakdown */}
               <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-white/5 space-y-3">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+                <h4 className="text-xs font-semibold text-slate-300 flex items-center gap-2">
                   <Layers className="w-4 h-4 text-cyan-400" />
                   <span>Model Factor Attributions (Why this estimate was generated)</span>
                 </h4>
@@ -948,7 +948,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-2">
                           <span className="font-semibold text-slate-200">{attr.factor}</span>
-                          <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${
+                          <span className={`text-[11px] px-1.5 py-0.2 rounded font-mono ${
                             attr.impact === 'positive'
                               ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/20'
                               : attr.impact === 'negative'
@@ -961,7 +961,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                         <p className="text-[11px] text-slate-400">{attr.explanation}</p>
                       </div>
 
-                      <span className={`font-mono font-bold text-sm shrink-0 ml-3 ${
+                      <span className={`font-mono font-semibold text-sm shrink-0 ml-3 ${
                         attr.contributionPct > 0 ? 'text-emerald-400' : attr.contributionPct < 0 ? 'text-rose-400' : 'text-slate-400'
                       }`}>
                         {attr.contributionPct > 0 ? `+${attr.contributionPct}%` : `${attr.contributionPct}%`}
@@ -974,13 +974,13 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
               {/* Multi-Source Predictor Consensus Telemetry */}
               <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-white/5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+                  <h4 className="text-xs font-semibold text-slate-300 flex items-center gap-2">
                     <Flame className="w-4 h-4 text-purple-400" />
                     <span>Multi-Source Predictor Services Telemetry</span>
                   </h4>
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] text-slate-400 font-mono">Consensus Confidence:</span>
-                    <span className={`text-[10px] px-2 py-0.5 rounded font-mono font-bold ${
+                    <span className="text-[11px] text-slate-400 font-mono">Consensus Confidence:</span>
+                    <span className={`text-[11px] px-2 py-0.5 rounded font-mono font-semibold ${
                       mlPrediction.multiSourceConsensus.confidence === 'HIGH'
                         ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                         : mlPrediction.multiSourceConsensus.confidence === 'MEDIUM'
@@ -997,14 +997,14 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     <div key={idx} className="p-3 rounded-xl bg-slate-950/40 border border-white/5 flex flex-col justify-between">
                       <span className="text-[11px] text-slate-400 font-medium truncate">{src.sourceName}</span>
                       <div className="flex items-baseline justify-between mt-2">
-                        <span className="font-mono text-base font-bold text-purple-300">
+                        <span className="font-mono text-base font-semibold text-purple-300">
                           {src.gmp > 0 ? `+₹${src.gmp}` : '₹0'}
                         </span>
                         <span className="text-[11px] font-mono text-slate-400">
                           ({src.percent > 0 ? `+${src.percent}%` : '0%'})
                         </span>
                       </div>
-                      <span className="text-[9px] text-slate-500 font-mono mt-1">{src.asOf || src.reliability}</span>
+                      <span className="text-[11px] text-slate-500 font-mono mt-1">{src.asOf || src.reliability}</span>
                     </div>
                   ))}
                 </div>
@@ -1012,7 +1012,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                 {isListed && mlPrediction.actualListingPrice && (
                   <div className="p-3 rounded-xl bg-cyan-950/30 border border-cyan-500/30 flex items-center justify-between text-xs font-mono">
                     <span className="text-slate-300">Actual Listing Day Price Print:</span>
-                    <span className="font-bold text-cyan-300">
+                    <span className="font-semibold text-cyan-300">
                       ₹{mlPrediction.actualListingPrice} ({mlPrediction.actualListingGainPct !== undefined && mlPrediction.actualListingGainPct >= 0 ? '+' : ''}{mlPrediction.actualListingGainPct}%)
                     </span>
                     {mlPrediction.predictionErrorPct !== undefined && (
@@ -1077,7 +1077,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                 }}
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/30 text-purple-300 font-medium text-xs cursor-pointer transition"
               >
-                <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+                <ScanSearch className="w-3.5 h-3.5 text-purple-400" />
                 <span>AI Prospectus Analysis</span>
               </button>
             )}

@@ -49,9 +49,47 @@ interface UpstoxIpoItem {
   }>;
 }
 
+/** Fields read from a /market-quote/quotes entry. */
+interface UpstoxRawQuote {
+  last_price?: number;
+  net_change?: number;
+  volume?: number;
+  symbol?: string;
+  instrument_token?: string;
+  ohlc?: { open?: number; high?: number; low?: number; close?: number };
+}
+
+interface UpstoxParsedQuote {
+  last_price: number;
+  net_change: number;
+  day_change_percent: number;
+  volume: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  symbol: string;
+}
+
+/** An IPO row in the scraped data/ipos.json feed (fields read here). */
+interface DiskIpo {
+  symbol?: string;
+  companyName: string;
+  status?: string;
+  platform?: string;
+  series?: string;
+  priceBand?: { min?: number; max?: number };
+  lotSize?: number | string;
+  openDate?: string;
+  closeDate?: string;
+  listingDate?: string;
+  issueSize?: string | number;
+  subscriptionTimes?: string | number;
+}
+
 export class UpstoxIpoService {
   private static baseUrl = 'https://api.upstox.com/v2';
-  private static memoryCache = new Map<string, { data: any; expiry: number }>();
+  private static memoryCache = new Map<string, { data: unknown; expiry: number }>();
   private static CACHE_TTL_SECONDS = 240; // 4 minutes
 
   /**
@@ -76,7 +114,7 @@ export class UpstoxIpoService {
     // 1. Check in-memory cache
     const memCached = this.memoryCache.get(cacheKey);
     if (memCached && Date.now() < memCached.expiry) {
-      return memCached.data;
+      return memCached.data as Partial<UnifiedIPO>[];
     }
 
     // 2. Check Redis cache
@@ -149,8 +187,8 @@ export class UpstoxIpoService {
       });
 
       return filtered;
-    } catch (err: any) {
-      console.warn(`[UpstoxIpoService] Error fetching IPOs for status '${status}': ${err.message}. Using live market fallback.`);
+    } catch (err) {
+      console.warn(`[UpstoxIpoService] Error fetching IPOs for status '${status}': ${(err as Error).message}. Using live market fallback.`);
       return await this.getFallbackIpos(normalizedStatus, issueType);
     }
   }
@@ -196,7 +234,7 @@ export class UpstoxIpoService {
     // 1. Check in-memory cache
     const memCached = this.memoryCache.get(cacheKey);
     if (memCached && Date.now() < memCached.expiry) {
-      return memCached.data;
+      return memCached.data as Partial<UnifiedIPO> | null;
     }
 
     // 2. Check Redis cache
@@ -247,8 +285,8 @@ export class UpstoxIpoService {
       });
 
       return unified;
-    } catch (err: any) {
-      console.warn(`[UpstoxIpoService] Error fetching details for '${ipoId}': ${err.message}`);
+    } catch (err) {
+      console.warn(`[UpstoxIpoService] Error fetching details for '${ipoId}': ${(err as Error).message}`);
       return await this.getFallbackIpoDetails(ipoId);
     }
   }
@@ -299,7 +337,7 @@ export class UpstoxIpoService {
     const instrumentKey = item.isin ? `NSE_EQ|${item.isin}` : `NSE_EQ|${item.symbol}`;
 
     // Format readable listing date if available
-    let formattedListingDate = item.timeline?.listing_date || (item as any).listing_date || undefined;
+    let formattedListingDate = item.timeline?.listing_date || (item as { listing_date?: string }).listing_date || undefined;
     if (formattedListingDate && /^\d{4}-\d{2}-\d{2}/.test(formattedListingDate)) {
       const d = new Date(formattedListingDate);
       if (!isNaN(d.getTime())) {
@@ -361,7 +399,7 @@ export class UpstoxIpoService {
     const token = await this.getAccessToken();
     if (!token || instrumentKeys.length === 0) return {};
 
-    const quotes: Record<string, any> = {};
+    const quotes: Record<string, UpstoxParsedQuote> = {};
     const uniqueKeys = Array.from(new Set(instrumentKeys)).filter(Boolean);
 
     // Chunk in batches of 100
@@ -376,11 +414,12 @@ export class UpstoxIpoService {
         const json = await res.json();
         const data = json.data || {};
 
-        for (const [key, q] of Object.entries<any>(data)) {
+        for (const [key, q] of Object.entries(data as Record<string, UpstoxRawQuote | null>)) {
           if (!q) continue;
           const ltp = Number(q.last_price || q.ohlc?.close || 0);
           const netChange = Number(q.net_change ?? (ltp - (q.ohlc?.close || ltp)));
-          const prevClose = Number(q.ohlc?.close || (ltp - netChange) || ltp);
+          // Previous close from net_change; ohlc.close becomes today's close after the session.
+          const prevClose = Number((typeof q.net_change === 'number' ? ltp - netChange : q.ohlc?.close) || ltp);
           const changePercent = prevClose > 0 ? Number(((netChange / prevClose) * 100).toFixed(2)) : 0;
           const symbol = (q.symbol || key.split(':').pop() || '').toUpperCase();
 
@@ -406,8 +445,8 @@ export class UpstoxIpoService {
             quotes[q.instrument_token.replace('|', ':')] = parsed;
           }
         }
-      } catch (err: any) {
-        console.warn('[UpstoxIpoService] Market quotes batch notice:', err.message);
+      } catch (err) {
+        console.warn('[UpstoxIpoService] Market quotes batch notice:', (err as Error).message);
       }
     }
 
@@ -505,7 +544,7 @@ export class UpstoxIpoService {
             const dataPath = path.resolve(process.cwd(), 'data', 'ipos.json');
             if (fs.existsSync(dataPath)) {
               const fileContent = JSON.parse(fs.readFileSync(dataPath, 'utf-8'));
-              const iposList: any[] = Array.isArray(fileContent?.ipos) ? fileContent.ipos : [];
+              const iposList: DiskIpo[] = Array.isArray(fileContent?.ipos) ? fileContent.ipos : [];
               const diskMapped: Partial<UnifiedIPO>[] = iposList
                 .filter((item) => {
                   if (!item.symbol || isFalseOrDemoSymbol(item.symbol)) return false;
@@ -549,8 +588,8 @@ export class UpstoxIpoService {
         return mapped.filter((i) => i.issueType === issueType);
       }
       return mapped;
-    } catch (err: any) {
-      console.warn('[UpstoxIpoService] Live fallback notice:', err.message);
+    } catch (err) {
+      console.warn('[UpstoxIpoService] Live fallback notice:', (err as Error).message);
       return [];
     }
   }

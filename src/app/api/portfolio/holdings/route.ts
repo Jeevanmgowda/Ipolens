@@ -47,7 +47,7 @@ export async function GET(request: Request) {
         holdings,
       },
     });
-  } catch (err: any) {
+  } catch (err) {
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }
@@ -74,7 +74,7 @@ export async function DELETE(request: Request) {
     }
 
     return NextResponse.json({ success: false, error: 'Holding not found' }, { status: 404 });
-  } catch (err: any) {
+  } catch (err) {
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }

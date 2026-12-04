@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
       </head>
       <body>
         <div class="card">
-          <h1>⚠️ UPSTOX_CLIENT_ID Missing</h1>
+          <h1>UPSTOX_CLIENT_ID Missing</h1>
           <p>To connect live Upstox V3 Market Data to IPOLENS, please configure your Upstox App credentials in <code>.env.local</code> first:</p>
           <pre>UPSTOX_CLIENT_ID=your_api_key\nUPSTOX_CLIENT_SECRET=your_api_secret</pre>
           <p>Where to find them:</p>

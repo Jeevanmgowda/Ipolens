@@ -1,3 +1,4 @@
+import { withoutStaleDayChange } from '@/lib/utils/quoteFreshness';
 import { inArray } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 import { IpoRepository, todayIst } from '@/lib/repositories/ipo.repository';
@@ -62,6 +63,11 @@ export function yahooTickers(r: { symbol: string; exchange: string | null; extra
 }
 
 export function parseYahooQuote(json: YahooChart) {
+  const q = parseYahooQuoteRaw(json);
+  return q ? withoutStaleDayChange(q, q.timestamp.getTime()) : null;
+}
+
+function parseYahooQuoteRaw(json: YahooChart) {
   const r = json.chart?.result?.[0];
   const m = r?.meta;
   if (!m || typeof m.regularMarketPrice !== 'number') return null;

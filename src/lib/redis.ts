@@ -82,11 +82,16 @@ class InMemoryRedisEmitter extends EventEmitter {
 }
 
 // Global in-memory singleton fallback
-export const globalMemoryFallback = new InMemoryRedisEmitter();
+const memoryEmitter = new InMemoryRedisEmitter();
+/**
+ * The in-memory fallback, typed as a Redis client: it implements the subset of commands this app
+ * uses (get/set/del/incr/expire/publish/subscribe and events), so callers need no special case.
+ */
+export const globalMemoryFallback = memoryEmitter as unknown as Redis;
 // One 'message' listener per open SSE stream (capped at 500 in the stream route).
-globalMemoryFallback.setMaxListeners(0);
+memoryEmitter.setMaxListeners(0);
 
-let singletonClient: any = null;
+let singletonClient: Redis | null = null;
 let isRedisCircuitOpen = false;
 let redisCircuitCooldownUntil = 0;
 let hasLoggedWarning = false;
@@ -112,7 +117,7 @@ function cleanRedisUrl(rawUrl?: string): string | null {
   return isPlaceholder ? null : url;
 }
 
-export function getRedisClient(): any {
+export function getRedisClient(): Redis {
   if (process.env.NODE_ENV === 'test') {
     return globalMemoryFallback;
   }
@@ -154,7 +159,7 @@ export function getRedisClient(): any {
       },
     });
 
-    client.on('error', (err: any) => {
+    client.on('error', (err: Error) => {
       // Trip circuit breaker immediately on network timeout or connection refused
       isRedisCircuitOpen = true;
       redisCircuitCooldownUntil = Date.now() + 60000;
@@ -179,11 +184,11 @@ export function getRedisClient(): any {
 
     singletonClient = client;
     return client;
-  } catch (err: any) {
+  } catch (err) {
     isRedisCircuitOpen = true;
     redisCircuitCooldownUntil = Date.now() + 60000;
     if (!hasLoggedWarning) {
-      console.warn(`[Redis] Initialization notice: ${err.message}. Using in-memory fallback.`);
+      console.warn(`[Redis] Initialization notice: ${(err as Error).message}. Using in-memory fallback.`);
       hasLoggedWarning = true;
     }
     singletonClient = globalMemoryFallback;
@@ -191,14 +196,14 @@ export function getRedisClient(): any {
   }
 }
 
-let subscriberClient: any = null;
+let subscriberClient: Redis | null = null;
 
 /**
  * Dedicated connection for Pub/Sub. An ioredis connection in subscriber mode
  * rejects normal commands, so subscribing on the shared client would break
  * caching and rate limiting for the whole app.
  */
-export function getRedisSubscriber(): any {
+export function getRedisSubscriber(): Redis {
   const base = getRedisClient();
   if (base === globalMemoryFallback || typeof base?.duplicate !== 'function') {
     return globalMemoryFallback;

@@ -67,6 +67,22 @@ export async function GET(request: Request) {
     }
 
     const res = await upstoxFetch('/v2/user/profile', { scope: 'user', timeoutMs: 4000, maxRetries: 0 });
+    if (res.status === 401 || res.status === 403) {
+      // Extended (long-lived) tokens cannot read the profile but do serve market data: probe a quote.
+      const quote = await upstoxFetch(`/v2/market-quote/quotes?instrument_key=${encodeURIComponent(PROBE_INSTRUMENT)}`, {
+        timeoutMs: 4000,
+        maxRetries: 0,
+      });
+      if (quote.ok) {
+        return NextResponse.json({
+          ...base,
+          valid: true,
+          user: 'Upstox token (market data only)',
+          broker: 'Upstox Developer v2/v3',
+          message: 'Live market data active. This token cannot read the account profile.',
+        });
+      }
+    }
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       return NextResponse.json({
@@ -87,12 +103,12 @@ export async function GET(request: Request) {
       broker: 'Upstox Developer v2/v3',
       message: 'Active Live Upstox Session connected.',
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('[API] /api/auth/upstox/status:', error);
     return NextResponse.json({
       ...base,
       valid: false,
-      error: isProd ? 'Upstox verification request failed.' : String(error?.message || error),
+      error: isProd ? 'Upstox verification request failed.' : String((error as Error)?.message || error),
       message: 'Failed to verify Upstox token connection.',
     });
   }

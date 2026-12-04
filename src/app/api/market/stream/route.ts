@@ -81,7 +81,7 @@ export async function GET(req: NextRequest) {
       );
 
       // 2. Redis integration (if Redis Pub/Sub is active)
-      let redisClient: any = null;
+      let redisClient: ReturnType<typeof getRedisSubscriber> | null = null;
       const messageHandler = (channel: string, message: string) => {
         if (!isAborted && channel === 'market-ticks') {
           try {

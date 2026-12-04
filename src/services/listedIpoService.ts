@@ -1,3 +1,4 @@
+import { syntheticChartsAllowed } from '@/lib/mockMode';
 import { ListedIpoItem, IpoChartResponse, IpoChartPoint } from '../types/listedIpo';
 import { isFalseOrDemoSymbol } from '@/lib/utils/ipoDeduplication';
 
@@ -313,7 +314,6 @@ const COMMON_HEADERS = {
 
 let ipoWatchTrackerCooldownUntil = 0;
 let yahooQuotesCooldownUntil = 0;
-let hasLoggedYahooQuoteNotice = false;
 
 // Dynamically extract listed IPOs from the live performance tracker
 async function extractLiveListedMetadata(): Promise<ListedIpoMetadata[]> {
@@ -457,7 +457,7 @@ async function extractLiveListedMetadata(): Promise<ListedIpoMetadata[]> {
     }
 
     return Array.from(mergedMap.values());
-  } catch (err: any) {
+  } catch (err) {
     ipoWatchTrackerCooldownUntil = Date.now() + 60_000;
     // Scraper notice handled silently or with single clear log
   }
@@ -476,37 +476,12 @@ export async function fetchLiveListedIpos(): Promise<ListedIpoItem[]> {
   const iposMetadata = await extractLiveListedMetadata();
 
   // 2. Fetch live real-time quotes directly from exchange gateway
-  // If external quote API is in cooldown due to timeouts, immediately return verified registry quotes
+  // If the quote API is in cooldown after a full outage, report no live quotes
+  // Quote API cooling down after a full outage: no live prices to report. Listed IPOs are then
+  // shown without a current price instead of passing their old listing price off as live.
   if (Date.now() < yahooQuotesCooldownUntil) {
-    const fallbackResults: ListedIpoItem[] = iposMetadata.map((meta) => {
-      const listingGain = Number((((meta.listingPrice - meta.issuePrice) / meta.issuePrice) * 100).toFixed(1));
-      const previousClose = meta.issuePrice > 0 ? meta.issuePrice : meta.listingPrice;
-      const dayChange = Number((meta.listingPrice - previousClose).toFixed(2));
-      const dayChangePercent = previousClose > 0 ? Number(((dayChange / previousClose) * 100).toFixed(2)) : 0;
-      return {
-        symbol: meta.symbol,
-        ticker: meta.ticker,
-        companyName: meta.companyName,
-        series: meta.series,
-        listingDate: meta.listingDate,
-        issuePrice: meta.issuePrice,
-        listingPrice: meta.listingPrice,
-        currentPrice: meta.listingPrice,
-        previousClose,
-        dayChange,
-        dayChangePercent,
-        listingGainPercent: listingGain,
-        totalGainPercent: listingGain,
-        dayHigh: Math.max(meta.listingPrice, meta.issuePrice),
-        dayLow: Math.min(meta.listingPrice, meta.issuePrice),
-        fiftyTwoWeekHigh: Math.max(meta.listingPrice, meta.issuePrice),
-        fiftyTwoWeekLow: Math.min(meta.listingPrice, meta.issuePrice),
-        volume: 0,
-        allotmentRegistrar: meta.allotmentRegistrar,
-      };
-    });
-    listedIposCache = { timestamp: now, data: fallbackResults };
-    return fallbackResults;
+    listedIposCache = { timestamp: now, data: [] };
+    return [];
   }
 
   const results: ListedIpoItem[] = [];
@@ -573,32 +548,8 @@ export async function fetchLiveListedIpos(): Promise<ListedIpoItem[]> {
       } catch {
         errorCount++;
       }
-
-      const listingGain = Number((((meta.listingPrice - meta.issuePrice) / meta.issuePrice) * 100).toFixed(1));
-      const previousClose = meta.issuePrice > 0 ? meta.issuePrice : meta.listingPrice;
-      const dayChange = Number((meta.listingPrice - previousClose).toFixed(2));
-      const dayChangePercent = previousClose > 0 ? Number(((dayChange / previousClose) * 100).toFixed(2)) : 0;
-      return {
-        symbol: meta.symbol,
-        ticker: meta.ticker,
-        companyName: meta.companyName,
-        series: meta.series,
-        listingDate: meta.listingDate,
-        issuePrice: meta.issuePrice,
-        listingPrice: meta.listingPrice,
-        currentPrice: meta.listingPrice,
-        previousClose,
-        dayChange,
-        dayChangePercent,
-        listingGainPercent: listingGain,
-        totalGainPercent: listingGain,
-        dayHigh: Math.max(meta.listingPrice, meta.issuePrice),
-        dayLow: Math.min(meta.listingPrice, meta.issuePrice),
-        fiftyTwoWeekHigh: Math.max(meta.listingPrice, meta.issuePrice),
-        fiftyTwoWeekLow: Math.min(meta.listingPrice, meta.issuePrice),
-        volume: 0,
-        allotmentRegistrar: meta.allotmentRegistrar,
-      };
+      // No live quote for this ticker: leave it out rather than report a stale price as current.
+      return null;
     });
 
     const batchSettled = await Promise.allSettled(batchPromises);
@@ -607,6 +558,11 @@ export async function fetchLiveListedIpos(): Promise<ListedIpoItem[]> {
         results.push(s.value);
       }
     }
+  }
+
+  if (iposMetadata.length > 0 && errorCount >= iposMetadata.length) {
+    // Every quote failed (offline or rate-limited): back off for a minute.
+    yahooQuotesCooldownUntil = Date.now() + 60_000;
   }
 
   // Sort by highest total gain percentage by default
@@ -706,14 +662,14 @@ export async function fetchIpoLiveChart(
     clearTimeout(timeoutId);
 
     if (!res.ok) {
-      return (process.env.NODE_ENV === 'test' || process.env.USE_MOCK_MARKET_DATA === 'true')
+      return syntheticChartsAllowed()
         ? buildFallbackChart(meta, cleanSymbol, range)
         : null;
     }
     const json = await res.json();
     const result = json.chart?.result?.[0];
     if (!result || !result.timestamp || !result.indicators?.quote?.[0]) {
-      return (process.env.NODE_ENV === 'test' || process.env.USE_MOCK_MARKET_DATA === 'true')
+      return syntheticChartsAllowed()
         ? buildFallbackChart(meta, cleanSymbol, range)
         : null;
     }
@@ -770,10 +726,10 @@ export async function fetchIpoLiveChart(
     chartCache.set(cacheKey, { timestamp: now, data: chartResponse });
     return chartResponse;
   } catch (err) {
-    if (process.env.NODE_ENV === 'test' || process.env.USE_MOCK_MARKET_DATA === 'true') {
+    if (syntheticChartsAllowed()) {
       return buildFallbackChart(meta, cleanSymbol, range);
     }
-    console.warn(`[ListedIpos] Chart notice for ${ticker}: exchange chart unavailable (${(err as any)?.message || 'offline'})`);
+    console.warn(`[ListedIpos] Chart notice for ${ticker}: exchange chart unavailable (${(err as Error)?.message || 'offline'})`);
     return null;
   }
 }

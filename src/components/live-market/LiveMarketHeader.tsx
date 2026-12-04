@@ -28,12 +28,14 @@ export const LiveMarketHeader: React.FC<LiveMarketHeaderProps> = ({
   alerts = [],
 }) => {
   const [showAlertsDropdown, setShowAlertsDropdown] = useState<boolean>(false);
-  const [alertList, setAlertList] = useState<MarketAlertItem[]>(alerts);
+  // Alerts arrive with each refresh; only the read state is kept locally.
+  const [readIds, setReadIds] = useState<Set<string>>(() => new Set());
+  const alertList = alerts.map((a) => (readIds.has(a.id) ? { ...a, read: true } : a));
 
   const unreadCount = alertList.filter((a) => !a.read).length;
 
   const markAllRead = () => {
-    setAlertList((prev) => prev.map((a) => ({ ...a, read: true })));
+    setReadIds(new Set(alerts.map((a) => a.id)));
   };
 
   const connection =
@@ -127,7 +129,7 @@ export const LiveMarketHeader: React.FC<LiveMarketHeaderProps> = ({
                           <span className="text-white">
                             {alert.title}
                           </span>
-                          <span className="shrink-0 font-mono text-[10px] text-slate-500">{alert.timestamp}</span>
+                          <span className="shrink-0 font-mono text-[11px] text-slate-500">{alert.timestamp}</span>
                         </div>
                         <p className="text-[11px] leading-relaxed text-slate-300">{alert.message}</p>
                       </div>

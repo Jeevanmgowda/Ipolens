@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Calculator, ShieldCheck, TrendingUp, AlertCircle, Info, Sparkles, CheckCircle2 } from 'lucide-react';
+import { Calculator, ShieldCheck, TrendingUp, AlertCircle, Info, CheckCircle2 } from 'lucide-react';
 
 interface TaxImpactWidgetProps {
   initialGain?: number;
@@ -76,13 +76,13 @@ export const TaxImpactWidget: React.FC<TaxImpactWidgetProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-4">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
               <ShieldCheck className="w-3 h-3 text-emerald-400" />
               Finance Act 2024 Updated Rules
             </span>
             <span className="text-[11px] text-slate-400 font-mono">Sections 111A & 112A</span>
           </div>
-          <h3 className="text-base font-bold text-white flex items-center gap-2">
+          <h3 className="text-base font-semibold text-white flex items-center gap-2">
             <Calculator className="w-5 h-5 text-cyan-400" />
             Post-Listing Realized Capital Gains & Net In-Hand Tax Widget
           </h3>
@@ -136,17 +136,17 @@ export const TaxImpactWidget: React.FC<TaxImpactWidgetProps> = ({
                 step="500"
                 value={realizedGain}
                 onChange={(e) => setRealizedGain(Number(e.target.value) || 0)}
-                className="w-full pl-8 pr-3 py-2 bg-slate-950 border border-white/10 rounded-xl text-sm font-mono font-bold text-white focus:outline-none focus:border-cyan-500 transition"
+                className="w-full pl-8 pr-3 py-2 bg-slate-950 border border-white/10 rounded-xl text-sm font-mono font-semibold text-white focus:outline-none focus:border-cyan-500 transition"
               />
             </div>
             <div className="flex items-center gap-2 mt-2">
-              <span className="text-[10px] text-slate-500">Quick presets:</span>
+              <span className="text-[11px] text-slate-500">Quick presets:</span>
               {[15000, 35000, 75000, 150000].map((preset) => (
                 <button
                   key={preset}
                   type="button"
                   onClick={() => setRealizedGain(preset)}
-                  className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-[10px] font-mono text-cyan-300 border border-white/10 transition cursor-pointer"
+                  className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-[11px] font-mono text-cyan-300 border border-white/10 transition cursor-pointer"
                 >
                   ₹{(preset / 1000).toFixed(0)}k
                 </button>
@@ -171,7 +171,7 @@ export const TaxImpactWidget: React.FC<TaxImpactWidgetProps> = ({
                 onChange={(e) => setAnnualLtcgExemptionUsed(Number(e.target.value))}
                 className="w-full accent-emerald-500 cursor-pointer"
               />
-              <span className="text-[10px] text-slate-500 block">
+              <span className="text-[11px] text-slate-500 block">
                 Section 112A provides ₹1,25,000 annual exemption limit for all listed equities combined.
               </span>
             </div>
@@ -195,19 +195,19 @@ export const TaxImpactWidget: React.FC<TaxImpactWidgetProps> = ({
           {/* Gross Gain Card */}
           <div className="p-4 rounded-xl bg-slate-950/80 border border-white/10 space-y-1">
             <span className="text-[11px] text-slate-400 block font-medium">Gross Listing Profit</span>
-            <div className="text-xl font-bold font-mono text-white">
+            <div className="text-xl font-semibold font-mono text-white">
               ₹{realizedGain.toLocaleString('en-IN')}
             </div>
-            <span className="text-[10px] text-slate-500 font-mono block">Pre-tax capital return</span>
+            <span className="text-[11px] text-slate-500 font-mono block">Pre-tax capital return</span>
           </div>
 
           {/* Tax Liability Card */}
           <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 space-y-1">
             <span className="text-[11px] text-rose-300 block font-medium">Total Tax Liability</span>
-            <div className="text-xl font-bold font-mono text-rose-400">
+            <div className="text-xl font-semibold font-mono text-rose-400">
               -₹{tax.totalTax.toLocaleString('en-IN')}
             </div>
-            <span className="text-[10px] text-rose-300/80 font-mono block">
+            <span className="text-[11px] text-rose-300/80 font-mono block">
               Base: ₹{tax.baseTax.toLocaleString('en-IN')} • Cess: ₹{tax.cess.toLocaleString('en-IN')}
             </span>
           </div>
@@ -215,7 +215,7 @@ export const TaxImpactWidget: React.FC<TaxImpactWidgetProps> = ({
           {/* Net In-Hand Profit Card */}
           <div className="p-4 rounded-xl bg-emerald-500/15 border border-emerald-500/40 space-y-1 sm:col-span-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs text-emerald-300 font-bold block flex items-center gap-1.5">
+              <span className="text-xs text-emerald-300 font-semibold block flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                 Net In-Hand Profit (After All Taxes & Cess)
               </span>
@@ -223,7 +223,7 @@ export const TaxImpactWidget: React.FC<TaxImpactWidgetProps> = ({
                 Eff. Rate: {tax.effectiveRate}%
               </span>
             </div>
-            <div className="text-2xl font-extrabold font-mono text-emerald-300 pt-1">
+            <div className="text-2xl font-semibold font-mono text-emerald-300 pt-1">
               ₹{tax.netInHand.toLocaleString('en-IN')}
             </div>
             <div className="text-[11px] text-slate-400 flex items-center justify-between pt-1 border-t border-emerald-500/20">

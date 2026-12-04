@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
+import { env as drhpEnv } from '@/lib/services/drhp/config';
 import { MAX_PROMPT_DOCUMENT_CHARS, UNTRUSTED_DATA_RULE, wrapUntrusted } from '@/lib/security/promptSafety';
 
 const IpoInsightSchema = z.object({
@@ -33,6 +34,14 @@ const withTimeout = <T>(promise: Promise<T>, ms: number = 7000): Promise<T> => {
   });
 };
 
+/** Raised when the AI model is not configured or did not return a valid analysis. */
+export class AiAnalysisUnavailableError extends Error {
+  constructor() {
+    super('AI analysis is unavailable right now. Please try again later.');
+    this.name = 'AiAnalysisUnavailableError';
+  }
+}
+
 export async function generateIpoInsight(
   companyName: string,
   drhpSummary: string
@@ -52,7 +61,7 @@ ${wrapUntrusted('untrusted_document', drhpSummary, MAX_PROMPT_DOCUMENT_CHARS)}`;
 
       const response = await withTimeout(
         ai.models.generateContent({
-          model: 'gemini-3.8-flash',
+          model: drhpEnv().GEMINI_FAST_MODEL,
           contents: prompt,
           config: {
             responseMimeType: 'application/json',
@@ -69,7 +78,7 @@ ${wrapUntrusted('untrusted_document', drhpSummary, MAX_PROMPT_DOCUMENT_CHARS)}`;
             },
           },
         }),
-        7000
+        20_000
       );
 
       // Model output is untrusted: only accept it if it matches the schema.
@@ -77,31 +86,11 @@ ${wrapUntrusted('untrusted_document', drhpSummary, MAX_PROMPT_DOCUMENT_CHARS)}`;
       if (validated.success) {
         return { anchorQuality: 'Not assessed', ...validated.data } as IpoInsightResponse;
       }
-    } catch (aiErr: any) {
-      console.warn('[ProspectusAnalyzer] Gemini Flash DRHP analysis notice, using deterministic fallback:', aiErr?.message || 'offline');
+    } catch (aiErr) {
+      console.warn('[ProspectusAnalyzer] Gemini Flash DRHP analysis notice, no analysis returned:', (aiErr as Error)?.message || 'offline');
     }
   }
 
-  // Deterministic schema-compliant fallback for offline / test runs
-  const isSolidCompany =
-    companyName.toLowerCase().includes('tata') ||
-    companyName.toLowerCase().includes('bajaj') ||
-    companyName.toLowerCase().includes('premier') ||
-    companyName.toLowerCase().includes('mankind');
-
-  return {
-    verdict: isSolidCompany ? 'SUBSCRIBE' : 'NEUTRAL',
-    confidenceScore: isSolidCompany ? 88 : 72,
-    topStrengths: [
-      'Market leadership with high compound revenue growth (CAGR > 25%)',
-      'Strong institutional anchor book with Tier-1 sovereign and domestic mutual funds',
-      'High operating margin profile and positive free cash flow generation',
-    ],
-    topRisks: [
-      'Valuation trades at a premium relative to secondary market peers',
-      'Regulatory compliance requirements and raw material price volatility',
-      'Client concentration with top 5 customers accounting for > 40% of revenues',
-    ],
-    anchorQuality: isSolidCompany ? 'Tier-1 Institutional (Sovereign Wealth + Top MFs)' : 'Moderate (Balanced DII/FII)',
-  };
+  // No canned verdict: an analysis that was not produced from the document must not be shown.
+  throw new AiAnalysisUnavailableError();
 }

@@ -37,6 +37,7 @@ export const ApplicationTracker: React.FC<ApplicationTrackerProps> = ({ onRefres
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads server data / subscribes to the live stream when mounted; state is set by that external work
     fetchApplications();
   }, [onRefreshTrigger]);
 
@@ -92,7 +93,7 @@ export const ApplicationTracker: React.FC<ApplicationTrackerProps> = ({ onRefres
     <div className="rounded-2xl border border-white/10 bg-slate-900/50 overflow-hidden">
       <div className="p-4 border-b border-white/10 flex items-center justify-between bg-slate-950/60">
         <div>
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+          <h4 className="text-xs font-semibold text-slate-200">
             Active & Past Family IPO Applications ({applications.length})
           </h4>
           <p className="text-[11px] text-slate-400 mt-0.5">
@@ -104,7 +105,7 @@ export const ApplicationTracker: React.FC<ApplicationTrackerProps> = ({ onRefres
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs border-collapse">
           <thead>
-            <tr className="border-b border-white/5 bg-slate-950/40 text-slate-400 uppercase text-[10px] font-semibold">
+            <tr className="border-b border-white/5 bg-slate-950/40 text-slate-400 text-[11px] font-semibold">
               <th className="py-3 px-4">IPO Issue</th>
               <th className="py-3 px-4">Applicant Profile</th>
               <th className="py-3 px-4">Category / Lots</th>
@@ -118,7 +119,7 @@ export const ApplicationTracker: React.FC<ApplicationTrackerProps> = ({ onRefres
               return (
                 <tr key={app.id} className="hover:bg-white/[0.02] transition">
                   <td className="py-3.5 px-4">
-                    <div className="font-bold text-white font-mono text-xs">{app.ipoSymbol}</div>
+                    <div className="font-semibold text-white font-mono text-xs">{app.ipoSymbol}</div>
                     <div className="text-[11px] text-slate-400">{app.companyName}</div>
                   </td>
 
@@ -137,10 +138,10 @@ export const ApplicationTracker: React.FC<ApplicationTrackerProps> = ({ onRefres
                   </td>
 
                   <td className="py-3.5 px-4 font-mono">
-                    <span className="text-cyan-400 font-bold">
+                    <span className="text-cyan-400 font-semibold">
                       ₹{app.blockedAmount.toLocaleString('en-IN')}
                     </span>
-                    <div className="text-[10px] text-slate-500">@ ₹{app.bidPrice}/sh</div>
+                    <div className="text-[11px] text-slate-500">@ ₹{app.bidPrice}/sh</div>
                   </td>
 
                   <td className="py-3.5 px-4">

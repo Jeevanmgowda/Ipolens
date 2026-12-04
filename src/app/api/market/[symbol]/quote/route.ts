@@ -23,7 +23,7 @@ export async function GET(
       success: true,
       data: quote,
     });
-  } catch (error: any) {
+  } catch (error) {
     if (error instanceof MarketDataUnavailableError) {
       return NextResponse.json({ success: false, error: 'No live market data for this symbol yet.' }, { status: 404 });
     }

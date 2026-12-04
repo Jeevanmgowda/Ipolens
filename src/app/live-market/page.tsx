@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useStableCallback } from '@/hooks/useStableCallback';
+import { autoRefreshEnabled } from '@/lib/client/preferences';
+import { getNseMarketStatus } from '@/lib/marketHours';
 import { useLiveIpoQuotes } from '@/hooks/useLiveIpoQuotes';
 import { Navbar } from '@/components/Navbar';
 import { LiveMarketHeader } from '@/components/live-market/LiveMarketHeader';
@@ -23,7 +25,6 @@ import {
   Flame,
   AlertTriangle,
   RefreshCw,
-  Sparkles,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { getCanonicalSymbol, isSameIpo, isFalseOrDemoSymbol } from '@/lib/utils/ipoDeduplication';
@@ -222,7 +223,7 @@ export default function LiveMarketPage() {
           setWatchlist(wJson.symbols);
         }
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error('Error fetching live market telemetry:', err);
       setErrorNotice('Live market connection interrupted. Displaying most recent available cache.');
     } finally {
@@ -233,11 +234,13 @@ export default function LiveMarketPage() {
 
   // Initial load & periodic background refresh
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads server data / subscribes to the live stream when mounted; state is set by that external work
     fetchMarketData();
 
     // Auto-sync market overview every 60 seconds when tab is visible
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
+      if (!autoRefreshEnabled()) return; // Settings > Market data
       fetchMarketData(true);
     }, 60000);
 
@@ -347,11 +350,11 @@ export default function LiveMarketPage() {
 
         {/* 1. LIVE MARKET HEADER */}
         <LiveMarketHeader
-          marketStatus={overviewData?.marketStatus || 'OPEN'}
+          marketStatus={overviewData?.marketStatus || getNseMarketStatus()}
           lastUpdated={liveLastUpdated}
           isRefreshing={isRefreshing}
           connectionStatus={overviewData?.connectionStatus || (overviewData?.isMock ? 'DEMO' : 'LIVE')}
-          isMock={overviewData?.isMock ?? true}
+          isMock={overviewData?.isMock ?? false}
           alerts={alerts}
           onRefresh={() => fetchMarketData(false)}
         />
@@ -402,7 +405,7 @@ export default function LiveMarketPage() {
                   <Flame className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-white leading-tight">
+                  <h3 className="text-base font-semibold text-white leading-tight">
                     {selectedIpoForGmp.companyName} ({selectedIpoForGmp.symbol})
                   </h3>
                   <p className="text-xs text-slate-400">Grey Market Premium Real-Time Telemetry</p>
@@ -438,7 +441,7 @@ export default function LiveMarketPage() {
                   <TrendingUp className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-white leading-tight">
+                  <h3 className="text-base font-semibold text-white leading-tight">
                     {selectedIpoForStockChart.companyName} ({selectedIpoForStockChart.symbol})
                   </h3>
                   <p className="text-xs text-slate-400">

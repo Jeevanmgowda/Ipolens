@@ -26,7 +26,7 @@ import {
   Layers,
   LayoutGrid,
   List,
-  Sparkles,
+  ScanSearch,
   ArrowUpRight,
   ArrowDownRight,
   AlertCircle,
@@ -448,7 +448,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
             ].map((tab) => (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id as any)}
+                onClick={() => setActiveTab(tab.id as IpoCategoryTab)}
                 aria-pressed={activeTab === tab.id}
                 className={`py-1.5 text-sm border-b-2 transition cursor-pointer flex items-center gap-1.5 ${
                   activeTab === tab.id
@@ -476,7 +476,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
               <Star className={`w-3.5 h-3.5 ${watchlistOnly ? 'fill-amber-400 text-amber-400' : ''}`} />
               <span>Watchlist</span>
               {watchlist.length > 0 && (
-                <span className="px-1 py-0.2 rounded text-[10px] font-mono bg-white/10 text-slate-300">
+                <span className="px-1 py-0.2 rounded text-[11px] font-mono bg-white/10 text-slate-300">
                   {watchlist.length}
                 </span>
               )}
@@ -564,7 +564,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
             </span>
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
               className="bg-slate-950/90 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-500/50 cursor-pointer"
             >
               <option value="gmp">Highest GMP (%)</option>
@@ -662,18 +662,18 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                   {/* Pricing Grid */}
                   <div className="grid grid-cols-2 gap-2 mb-3">
                     <div className="p-2.5 rounded-xl bg-slate-950/50 border border-white/5">
-                      <span className="text-[10px] text-slate-400 font-medium flex items-center justify-between">
+                      <span className="text-[11px] text-slate-400 font-medium flex items-center justify-between">
                         <span>{isListed ? 'Current Price (LTP)' : 'Price Band'}</span>
                         {isListed && typeof ipo.currentPrice === 'number' && isQuoteFresh(ipo) && (
                           <span
-                            className="text-[10px] text-emerald-400"
+                            className="text-[11px] text-emerald-400"
                             title={ipo.quoteUpdatedAt ? `Exchange price as of ${new Date(ipo.quoteUpdatedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })} IST (delayed up to 15 min)` : 'Delayed up to 15 min'}
                           >
                             live
                           </span>
                         )}
                       </span>
-                      <span className={`font-mono text-sm font-extrabold mt-0.5 block truncate ${isListed ? 'text-emerald-400' : 'text-white'}`}>
+                      <span className={`font-mono text-sm font-semibold mt-0.5 block truncate ${isListed ? 'text-emerald-400' : 'text-white'}`}>
                         {isListed ? (
                           ipo.currentPrice !== undefined && ipo.currentPrice !== null ? (
                             `₹${ipo.currentPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -699,7 +699,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
 
                       return (
                         <div className="p-2.5 rounded-xl bg-slate-950/50 border border-white/5">
-                          <span className="text-[10px] text-slate-400 font-medium block">
+                          <span className="text-[11px] text-slate-400 font-medium block">
                             {isListed
                               ? "Today's Change (vs Last Close)"
                               : ipo.series === 'DEBT'
@@ -720,7 +720,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                               return (
                                 <div>
                                   <span
-                                    className={`font-mono text-sm font-bold mt-0.5 block ${
+                                    className={`font-mono text-sm font-semibold mt-0.5 block ${
                                       diff > 0
                                         ? 'text-emerald-400'
                                         : diff < 0
@@ -733,7 +733,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                                       ({pct >= 0 ? '+' : ''}{pct}%)
                                     </span>
                                   </span>
-                                  <span className="text-[10px] text-slate-400 block font-mono mt-0.5 truncate">
+                                  <span className="text-[11px] text-slate-400 block font-mono mt-0.5 truncate">
                                     vs Close: ₹{prev.toFixed(2)}
                                   </span>
                                 </div>
@@ -755,14 +755,14 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                     <div className="space-y-2 p-3 rounded-xl bg-slate-900/60 border border-white/5 mb-4">
                       <div className="grid grid-cols-3 gap-2 text-xs">
                         <div>
-                          <span className="text-slate-400 block text-[10px]">Prev Close</span>
-                          <span className="font-mono font-bold text-slate-200">
+                          <span className="text-slate-400 block text-[11px]">Prev Close</span>
+                          <span className="font-mono font-semibold text-slate-200">
                             ₹{(ipo.previousClose || ipo.issuePrice || ipo.listingPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </span>
                         </div>
                         <div>
-                          <span className="text-slate-400 block text-[10px]">Issue Price</span>
-                          <span className="font-mono font-bold text-slate-200">
+                          <span className="text-slate-400 block text-[11px]">Issue Price</span>
+                          <span className="font-mono font-semibold text-slate-200">
                             {ipo.issuePrice
                               ? `₹${ipo.issuePrice.toLocaleString('en-IN')}`
                               : ipo.priceHigh
@@ -771,8 +771,8 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                           </span>
                         </div>
                         <div>
-                          <span className="text-slate-400 block text-[10px]">Listing Price</span>
-                          <span className="font-mono font-bold text-slate-200">
+                          <span className="text-slate-400 block text-[11px]">Listing Price</span>
+                          <span className="font-mono font-semibold text-slate-200">
                             {ipo.listingPrice ? `₹${ipo.listingPrice.toLocaleString('en-IN')}` : '—'}
                           </span>
                         </div>
@@ -806,21 +806,21 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                         </div>
                         {/* Sub-category pills */}
                         {ipo.series === 'DEBT' ? (
-                          <div className="p-1 rounded bg-white/5 text-[10px] font-mono text-center text-slate-400">
+                          <div className="p-1 rounded bg-white/5 text-[11px] font-mono text-center text-slate-400">
                             Exchange Public Tranche (Overall: {ipo.currentSubscription > 0 ? `${ipo.currentSubscription}x` : 'Open'})
                           </div>
                         ) : (ipo.retailSubscription > 0 || ipo.niiSubscription > 0 || ipo.qibSubscription > 0) ? (
                           <div className="grid grid-cols-3 gap-1 pt-1 text-[11px] font-mono text-center">
                             <div className="p-1 rounded bg-white/5">
-                              <span className="text-slate-400 block text-[9px]">Retail</span>
+                              <span className="text-slate-400 block text-[11px]">Retail</span>
                               <span className="text-slate-200 font-semibold">{ipo.retailSubscription}x</span>
                             </div>
                             <div className="p-1 rounded bg-white/5">
-                              <span className="text-slate-400 block text-[9px]">NII</span>
+                              <span className="text-slate-400 block text-[11px]">NII</span>
                               <span className="text-slate-200 font-semibold">{ipo.niiSubscription}x</span>
                             </div>
                             <div className="p-1 rounded bg-white/5">
-                              <span className="text-slate-400 block text-[9px]">QIB</span>
+                              <span className="text-slate-400 block text-[11px]">QIB</span>
                               <span className="text-slate-200 font-semibold">{ipo.qibSubscription}x</span>
                             </div>
                           </div>
@@ -854,7 +854,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                 </div>
 
                 {/* Data Source & Freshness Reconciliation Tag */}
-                <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono mb-2 pt-2 border-t border-white/5">
+                <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono mb-2 pt-2 border-t border-white/5">
                   {(() => {
                     const fresh = freshnessFor(ipo);
                     return (
@@ -994,7 +994,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                               {ipo.companyName || ipo.symbol}
                             </p>
                             <span
-                              className={`inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-semibold ${
+                              className={`inline-block mt-0.5 px-1.5 py-0.2 rounded text-[11px] font-semibold ${
                                 ipo.series === 'DEBT'
                                   ? 'bg-amber-500/15 text-amber-300'
                                   : ipo.series === 'SME'
@@ -1011,10 +1011,10 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
 
                       {activeTab === 'listed' ? (
                         <>
-                          <td className="py-3.5 px-4 font-mono font-extrabold text-emerald-400 text-sm">
+                          <td className="py-3.5 px-4 font-mono font-semibold text-emerald-400 text-sm">
                             <div className="flex items-center gap-1.5">
                               {typeof ipo.currentPrice === 'number' && isQuoteFresh(ipo) && (
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
                               )}
                               <span>
                                 {ipo.currentPrice !== undefined && ipo.currentPrice !== null
@@ -1039,7 +1039,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                               return (
                                 <div>
                                   <span
-                                    className={`font-mono font-bold block ${
+                                    className={`font-mono font-semibold block ${
                                       diff > 0
                                         ? 'text-emerald-400'
                                         : diff < 0
@@ -1049,7 +1049,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                                   >
                                     {diff >= 0 ? '+' : ''}₹{diff.toFixed(2)} ({pct >= 0 ? '+' : ''}{pct}%)
                                   </span>
-                                  <span className="text-[10px] text-slate-400 font-mono block">
+                                  <span className="text-[11px] text-slate-400 font-mono block">
                                     vs Close: ₹{prev.toFixed(2)}
                                   </span>
                                 </div>
@@ -1062,7 +1062,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                                 {ipo.issuePrice ? `₹${ipo.issuePrice.toLocaleString('en-IN')}` : '—'} /{' '}
                                 {ipo.listingPrice ? `₹${ipo.listingPrice.toLocaleString('en-IN')}` : '—'}
                               </span>
-                              <span className="block text-[10px] text-slate-400">
+                              <span className="block text-[11px] text-slate-400">
                                 Prev Close: ₹{(ipo.previousClose || ipo.issuePrice || ipo.listingPrice || 0).toFixed(2)}
                               </span>
                             </div>
@@ -1079,19 +1079,19 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                             {ipo.priceBand}
                           </td>
                           <td className="py-3.5 px-4">
-                            <span className="font-mono text-cyan-300 font-bold block">{ipo.hasSubscriptionData === false ? '—' : `${ipo.currentSubscription}x`}</span>
+                            <span className="font-mono text-cyan-300 font-semibold block">{ipo.hasSubscriptionData === false ? '—' : `${ipo.currentSubscription}x`}</span>
                             {ipo.series !== 'DEBT' && ipo.qibSubscription > 0 && (
-                              <span className="text-[10px] text-slate-400 block font-mono">QIB: {ipo.qibSubscription}x</span>
+                              <span className="text-[11px] text-slate-400 block font-mono">QIB: {ipo.qibSubscription}x</span>
                             )}
                           </td>
                           <td className="py-3.5 px-4">
                             {ipo.series === 'DEBT' ? (
                               <span className="font-mono text-xs text-slate-400">N/A (Debt)</span>
                             ) : ipo.gmp > 0 || (ipo.hasGmpData && ipo.gmp < 0) ? (
-                              <div className={`font-mono font-bold flex items-center gap-1.5 ${ipo.isAiPredictedGmp ? 'text-cyan-300' : 'text-purple-300'}`}>
+                              <div className={`font-mono font-semibold flex items-center gap-1.5 ${ipo.isAiPredictedGmp ? 'text-cyan-300' : 'text-purple-300'}`}>
                                 <span>{ipo.gmp < 0 ? '-' : '+'}₹{Math.abs(ipo.gmp)} ({ipo.gmpPercent}%)</span>
                                 {ipo.isAiPredictedGmp && (
-                                  <span className="px-1 py-0.2 rounded text-[8px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                                  <span className="px-1 py-0.2 rounded text-[11px] font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
                                     AI
                                   </span>
                                 )}
@@ -1102,7 +1102,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                           </td>
                           <td className="py-3.5 px-4 font-mono text-slate-300 text-[11px]">
                             <div>Allot: {ipo.allotmentDate || 'T+3 Days'}</div>
-                            <div className="text-[10px] text-slate-400">List: {ipo.listingDate || 'Approaching'}</div>
+                            <div className="text-[11px] text-slate-400">List: {ipo.listingDate || 'Approaching'}</div>
                           </td>
                         </>
                       ) : (
@@ -1113,9 +1113,9 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                           <td className="py-3.5 px-4">
                             {activeTab === 'open' ? (
                               <div className="font-mono">
-                                <span className="text-cyan-300 font-bold block">{ipo.currentSubscription}x Total</span>
+                                <span className="text-cyan-300 font-semibold block">{ipo.currentSubscription}x Total</span>
                                 {ipo.series !== 'DEBT' && ipo.qibSubscription > 0 && (
-                                  <span className="text-[10px] text-slate-400 block">QIB: {ipo.qibSubscription}x</span>
+                                  <span className="text-[11px] text-slate-400 block">QIB: {ipo.qibSubscription}x</span>
                                 )}
                               </div>
                             ) : (
@@ -1128,10 +1128,10 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                             {ipo.series === 'DEBT' ? (
                               <span className="font-mono text-xs text-slate-400">N/A (Debt)</span>
                             ) : ipo.gmp > 0 || (ipo.hasGmpData && ipo.gmp < 0) ? (
-                              <div className={`font-mono font-bold flex items-center gap-1.5 ${ipo.isAiPredictedGmp ? 'text-cyan-300' : 'text-purple-300'}`}>
+                              <div className={`font-mono font-semibold flex items-center gap-1.5 ${ipo.isAiPredictedGmp ? 'text-cyan-300' : 'text-purple-300'}`}>
                                 <span>{ipo.gmp < 0 ? '-' : '+'}₹{Math.abs(ipo.gmp)} ({ipo.gmpPercent}%)</span>
                                 {ipo.isAiPredictedGmp && (
-                                  <span className="px-1 py-0.2 rounded text-[8px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                                  <span className="px-1 py-0.2 rounded text-[11px] font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
                                     AI
                                   </span>
                                 )}
@@ -1155,7 +1155,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                                 </span>
                               );
                             })()}
-                            <span className="text-[10px] text-slate-500 block">{ipo.issueSize}</span>
+                            <span className="text-[11px] text-slate-500 block">{ipo.issueSize}</span>
                           </td>
                         </>
                       )}
@@ -1175,7 +1175,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                               onClick={() => onOpenStockChart(ipo)}
                       onMouseEnter={() => prefetchForCard(ipo, 'chart', prefetchSurface)}
                       onFocus={() => prefetchForCard(ipo, 'chart', prefetchSurface)}
-                              className="px-3 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 font-bold text-[11px] transition cursor-pointer flex items-center gap-1"
+                              className="px-3 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 font-semibold text-[11px] transition cursor-pointer flex items-center gap-1"
                             >
                               <TrendingUp className="w-3 h-3 text-cyan-400" />
                               <span>Live Chart</span>
@@ -1206,7 +1206,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                               className="px-2.5 py-1 rounded-lg bg-purple-600/20 hover:bg-purple-600/35 border border-purple-500/30 text-purple-300 text-[11px] font-semibold transition cursor-pointer flex items-center gap-1"
                               title="Analyze with AI DRHP RAG model"
                             >
-                              <Sparkles className="w-3 h-3 text-purple-400" />
+                              <ScanSearch className="w-3 h-3 text-purple-400" />
                               <span>DRHP</span>
                             </button>
                           )}

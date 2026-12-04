@@ -36,7 +36,7 @@ export const AuthShell: React.FC<AuthShellProps> = ({ mode, children }) => {
                 className="brand-logo h-6 w-6 shrink-0 object-contain"
               />
             </div>
-            <span className="font-bold text-sm tracking-[0.08em] text-white">IPOLENS</span>
+            <span className="font-semibold text-sm tracking-[0.08em] text-white">IPOLENS</span>
           </Link>
 
           <div className="flex items-center gap-2.5">

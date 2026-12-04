@@ -61,7 +61,7 @@ export async function GET(request: Request) {
       timestamp: new Date().toISOString(),
       source: fromSupabase ? 'Supabase (InvestorGain + BSE sync)' : 'National Stock Exchange of India (NSE)',
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('API Error in /api/ipos/live:', error);
     return NextResponse.json(
       { success: false, error: 'Failed to fetch live IPOs from NSE India', ...errorDetail(error) },

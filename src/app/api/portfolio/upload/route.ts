@@ -84,7 +84,7 @@ export async function POST(request: Request) {
       totalHoldingsCount,
       message: `Parsed ${importResult.totalRowsProcessed} rows from ${importResult.brokerDetected.toUpperCase()} export. Imported ${importResult.validHoldingsImported} holdings, skipped ${importResult.duplicateRowsSkipped} duplicates${merged}.`,
     });
-  } catch (err: any) {
+  } catch (err) {
     console.error('Error in /api/portfolio/upload:', err);
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }

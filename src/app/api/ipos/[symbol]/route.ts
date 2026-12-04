@@ -127,7 +127,7 @@ export async function GET(
       data: detail,
       source: 'National Stock Exchange of India (NSE) / IPOLENS Service',
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('API Error in /api/ipos/[symbol]:', error);
     return NextResponse.json(
       { success: false, error: 'Failed to fetch live IPO detail', ...errorDetail(error) },

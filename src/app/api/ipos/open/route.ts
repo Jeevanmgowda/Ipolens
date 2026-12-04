@@ -35,7 +35,7 @@ export async function GET(request: Request) {
       ...(loaded.warning ? { dataWarning: loaded.warning } : {}),
       timestamp: new Date().toISOString(),
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('API Error in /api/ipos/open:', error);
     return NextResponse.json(
       { success: false, error: 'Failed to fetch open IPOs', ...errorDetail(error) },

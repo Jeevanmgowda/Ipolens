@@ -41,7 +41,7 @@ export async function POST(request: Request) {
       symbol: result.symbol,
       watchlisted: result.watchlisted,
     });
-  } catch (error: any) {
+  } catch (error) {
     return NextResponse.json({ success: false, error: publicErrorMessage(error) }, { status: 500 });
   }
 }
