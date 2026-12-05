@@ -4,8 +4,15 @@ import { IpoService } from '@/services/ipoService';
 import { LiveIpoDetail } from '@/types/ipo';
 import { IpoAggregatorService } from '@/lib/services/ipo-aggregator.service';
 import { isDatabaseConfigured } from '@/db';
-import { toLiveIpoDetail } from '@/services/supabaseIpoProvider';
+import { clearSupabaseIpoCache, toLiveIpoDetail } from '@/services/supabaseIpoProvider';
 import { MarketDataService } from '@/lib/services/market-data.service';
+import { refreshActiveIpos } from '@/lib/ingestion/active-refresh';
+import { getNseMarketStatus } from '@/lib/marketHours';
+
+/** Resolves with the promise's value, or rejects after `ms` so a slow upstream cannot stall the page. */
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
+}
 import { errorDetail } from '@/lib/security/apiError';
 
 export const dynamic = 'force-dynamic';
@@ -24,6 +31,12 @@ export async function GET(
 
     // Supabase is the store for every IPO; nothing below is consulted when it is configured.
     if (isDatabaseConfigured()) {
+      // An open, upcoming or not-yet-listed IPO whose stored copy is older than its freshness
+      // window (3 min for open issues in market hours, else 15 min) is re-read from InvestorGain
+      // first, so subscription and GMP are current even when no scheduled sync is running.
+      const refresh = await withTimeout(refreshActiveIpos({ symbols: [symbol.toUpperCase()], maxPerCall: 1 }), 8_000).catch(() => null);
+      if (refresh?.refreshed.length) clearSupabaseIpoCache();
+
       const ipo = await IpoService.getIpoDetails(symbol);
       if (!ipo) {
         return NextResponse.json({ success: false, error: `IPO "${symbol}" was not found.` }, { status: 404 });
@@ -44,8 +57,22 @@ export async function GET(
                 dayChange: liveQuote.change,
                 dayChangePercent: liveQuote.changePercent,
                 volume: liveQuote.volume,
+                dayHigh: liveQuote.high,
+                dayLow: liveQuote.low,
               }
             : {}),
+          // Where each figure came from and when, so the pop-up can say how fresh it is.
+          quote: liveQuote
+            ? { provider: liveQuote.provider, asOf: new Date(liveQuote.timestamp).toISOString(), live: true }
+            : ipo.currentPrice && ipo.quoteUpdatedAt
+            ? { provider: 'stored', asOf: ipo.quoteUpdatedAt, live: false }
+            : null,
+          marketStatus: getNseMarketStatus(),
+          gmpUpdatedAt: ipo.gmpUpdatedAt ?? null,
+          gmpSource: ipo.gmpSource ?? null,
+          subscriptionUpdatedAt: ipo.subscriptionUpdatedAt ?? null,
+          refreshedFromSource: Boolean(refresh?.refreshed.length),
+          fetchedAt: new Date().toISOString(),
           rhpUrl: ipo.rhpUrl,
           drhpUrl: ipo.drhpUrl,
           dataSource: ipo.dataSource,

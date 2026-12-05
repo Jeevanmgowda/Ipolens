@@ -149,4 +149,18 @@ export interface LiveIpoDetail {
     eps: number;
     nav: number;
   }[];
+  /** Day range from the live quote, when one was fetched. */
+  dayHigh?: number;
+  dayLow?: number;
+  /** Where the price came from and when: a live exchange quote, or the last stored one. */
+  quote?: { provider: string; asOf: string; live: boolean } | null;
+  /** NSE session state when the detail was built. */
+  marketStatus?: 'OPEN' | 'CLOSED';
+  gmpUpdatedAt?: string | null;
+  gmpSource?: string | null;
+  subscriptionUpdatedAt?: string | null;
+  /** True when this request re-read the IPO from its source because the stored copy was stale. */
+  refreshedFromSource?: boolean;
+  /** When the server built this response. */
+  fetchedAt?: string;
 }
