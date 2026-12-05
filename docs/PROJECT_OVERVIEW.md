@@ -2,7 +2,7 @@
 
 Read this first. It explains what IPOLENS does, how each part is built, how data moves through it, and where the project stands as of **5 December 2026** (`main` at `a05399e`).
 
-For deeper detail: environment variables are in the [README](../README.md) (section 3), operations and incidents in [docs/operations.md](operations.md), WhatsApp, push and scheduled-alert setup in [docs/whatsapp-setup.md](whatsapp-setup.md), and the security audit with its remediation log in [docs/security/AUDIT_2026-11-27.md](security/AUDIT_2026-11-27.md).
+For deeper detail: environment variables are in the [README](../README.md) (section 3), operations and incidents in [docs/operations.md](operations.md), push and scheduled-alert setup in [docs/alerts-setup.md](alerts-setup.md), and the security audit with its remediation log in [docs/security/AUDIT_2026-11-27.md](security/AUDIT_2026-11-27.md).
 
 ---
 
@@ -20,7 +20,7 @@ IPOLENS is a web platform for Indian retail investors in the IPO (primary) marke
 | **Live market** | Quotes, candlestick charts and a live tick stream for listed IPO stocks (Upstox, falling back to Yahoo Finance). The IPO Details pop-up refreshes while open and labels each quote LIVE, DELAYED, LAST CLOSE or STORED. |
 | **Watchlist** | Saved IPOs with their real stored data and live quotes. |
 | **Anchor lock-in** | Upcoming 30- and 90-day anchor lock-in expiries for listed IPOs, with live prices, keeping the anchor book separate from market value. |
-| **Notifications** | In-app bell (read and delete), browser push and (optionally) WhatsApp via Twilio. |
+| **Notifications** | In-app bell (read and delete) and browser push. |
 | **Settings** | `/settings`: account, notifications, appearance (theme), market data and accessibility preferences, privacy and data export or erasure. |
 
 GMP is unofficial and is always labelled as such. Values the app cannot source stay empty ("—"); an AI-estimated GMP is shown only where no market GMP exists, and is labelled "AI Predicted".
@@ -40,7 +40,7 @@ GMP is unofficial and is always labelled as such. Values the app cannot source s
 | PDF parsing | `unpdf` | Size- and page-limited (audit H4). |
 | Market data | Upstox API v2/v3 (REST + WebSocket feed V3), Yahoo Finance (`yahoo-finance2`), NSE public endpoints | Angel One SmartAPI worker exists but is optional. |
 | Validation | `zod` 4 | Request bodies, Gemini JSON output. |
-| Alerts | `web-push` (VAPID), Twilio WhatsApp | |
+| Alerts | `web-push` (VAPID) | |
 | Hosting | **Vercel** (app + daily Vercel Cron), **GitHub Actions** for sub-daily schedules | Long-running worker in `workers/` is optional and self-hosted. |
 | Tests | Vitest 5 + PGlite (in-memory Postgres with pgvector), Playwright | No test touches Supabase. |
 
@@ -173,7 +173,7 @@ e2e/                      Playwright smoke + mobile specs
 scripts/                  ingest.mjs (sync driver), Upstox token helpers, link checker,
                           scraper/*.py (reference only, not run), GSD validation scripts
 workers/                  Optional Angel One market-feed worker (separate package)
-docs/                     operations, runbook, security audit, WhatsApp setup, and this file
+docs/                     operations, runbook, security audit, alerts setup, and this file
 .agent/, .gsd/, adapters/ GSD ("Get Stuff Done") AI-assisted workflow templates
 ```
 
@@ -332,7 +332,7 @@ flowchart TD
 ### 5.7 Portfolio and notifications
 
 - `api/portfolio/upload` parses broker CSVs (`src/services/brokerParser.ts`, `papaparse`) into `portfolio_holdings`; `api/portfolio/holdings`, `pnl.service.ts` and `portfolio_pnl_journal` give P&L; `TaxImpactWidget` estimates tax.
-- `api/notifications` (bell, `NotificationDrawer`; users can delete one or all), `api/push/subscribe` (browser push, `push_subscriptions`), `api/user/notification-settings`. `notification.service.ts` sends in-app, push and WhatsApp, and logs each attempt to `notification_log` (which also keeps alerts to one per channel).
+- `api/notifications` (bell, `NotificationDrawer`; users can delete one or all), `api/push/subscribe` (browser push, `push_subscriptions`), `api/user/notification-settings`. `notification.service.ts` sends in-app and push alerts, and logs each attempt to `notification_log` (which also keeps alerts to one per channel).
 - `api/user/data` exports or erases the user's data.
 - `/settings` (`src/components/settings/*`) holds account, notification, appearance, market-data and privacy settings. Client preferences such as auto-refresh live in a cookie (`src/lib/client/preferences.ts`).
 
@@ -410,7 +410,7 @@ Tables in `src/db/schema.ts`:
 | --- | --- |
 | IPO data | `ipos` (master row, `raw` JSON holds source links incl. RHP/DRHP), `ipo_subscription`, `ipo_gmp_history`, `exchange_snapshots` |
 | Market | `market_quotes`, `market_ohlc`, `market_watchlist`, `provider_tokens` (Upstox token) |
-| Users and auth | `users` (`primary_pan_hash`, phone, WhatsApp opt-in), `user_sessions` (`last_seen_at`) |
+| Users and auth | `users` (`primary_pan_hash`; `phone` and `whatsapp_opt_in` are unused since WhatsApp alerts were removed), `user_sessions` (`last_seen_at`) |
 | Applications | `family_pans` (encrypted PAN + `pan_hash`), `ipo_applications` (allotment status, attempts, last error) |
 | Allotment | `allotment_follows`, `allotment_notes` |
 | Portfolio | `portfolio_holdings`, `portfolio_pnl_journal` |
@@ -484,7 +484,6 @@ Without `DATABASE_URL` the site still renders, with "unavailable" notes. Quotes 
 | `npm run test:e2e` | Playwright smoke tests (builds and serves on 3200 unless `E2E_BASE_URL` is set) |
 | `npx tsc --noEmit` | Type check |
 | `npm run lint` | ESLint (errors fail CI, warnings are reported only) |
-| `npm run whatsapp:test` | Send a test WhatsApp message through Twilio |
 | `npm run check:links` | Broken internal links on a running server |
 | `npm run db:studio` | Drizzle Studio |
 | `npm run upstox:token` | Local Upstox token helper |
@@ -523,7 +522,7 @@ Without `DATABASE_URL` the site still renders, with "unavailable" notes. Quotes 
 | 1 Dec | **Phase 5** DRHP analyst for every IPO (RHP in ~20 s); **Phase 6** allotment engine, family check, alerts, per-IPO pages; **Phase 7** site polish (mobile nav, legal pages, metadata); **Phase 8** health probes, request ids, redacted logs, E2E smoke tests; auth rebuilt without demo users; UI copy cleanup |
 | 2 Dec | Groq as the fast DRHP model with Gemini fallback; DRHP SEBI Forensic Matrix and Chapters TOC tabs fixed; anchor lock-in tracker; allotment-link alerts; theme settings and a plainer warm palette; many auth, ingestion and market-data hardening fixes |
 | 3 Dec | IPOs close at the 5 PM IST bidding cutoff; Google sign-in links to existing password accounts |
-| 4–5 Dec | Pre-deployment QA: invented and demo data removed from every tab, faster DRHP analysis, Settings page, notification delete, lint clean and blocking in CI; GitHub Actions scheduled jobs; real-data watchlist; anchor lock-in live prices; live IPO Details with freshness labels and auto-refresh; WhatsApp setup guide |
+| 4–5 Dec | Pre-deployment QA: invented and demo data removed from every tab, faster DRHP analysis, Settings page, notification delete, lint clean and blocking in CI; GitHub Actions scheduled jobs; real-data watchlist; anchor lock-in live prices; live IPO Details with freshness labels and auto-refresh; alerts setup guide; WhatsApp alerts removed |
 
 All eight phases in [PRD.md](../PRD.md) have landed in `main` (the PRD checkboxes were not ticked).
 

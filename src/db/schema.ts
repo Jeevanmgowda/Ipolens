@@ -206,7 +206,7 @@ export const usersTable = pgTable('users', {
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
   phone: varchar('phone', { length: 20 }),
-  whatsappOptIn: boolean('whatsapp_opt_in').notNull().default(false),
+  whatsappOptIn: boolean('whatsapp_opt_in').notNull().default(false), // unused: WhatsApp alerts were removed
 });
 
 // 12. User Sessions Table (HttpOnly Session Security)
@@ -276,7 +276,7 @@ export const pushSubscriptionsTable = pgTable('push_subscriptions', {
 export const notificationLogTable = pgTable('notification_log', {
   id: serial('id').primaryKey(),
   applicationId: varchar('application_id', { length: 64 }).notNull(),
-  channel: varchar('channel', { length: 16 }).notNull(), // IN_APP | WHATSAPP | WEB_PUSH
+  channel: varchar('channel', { length: 16 }).notNull(), // IN_APP | WEB_PUSH (older rows may say WHATSAPP)
   outcome: varchar('outcome', { length: 40 }).notNull(), // ALLOTTED | NOT_ALLOTTED
   status: varchar('status', { length: 16 }).notNull(), // PENDING | SENT | FAILED | SKIPPED
   /** Send attempts; SKIPPED and FAILED slots are retried by later runs (FAILED only a few times). */

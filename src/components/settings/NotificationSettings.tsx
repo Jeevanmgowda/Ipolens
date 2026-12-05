@@ -3,13 +3,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/components/ui/Toast';
-import { SettingsCard, SettingsRow, Switch, buttonClass, dangerButtonClass } from './SettingsCard';
+import { SettingsCard, SettingsRow, Switch, dangerButtonClass } from './SettingsCard';
 
 interface AlertSettings {
-  phoneMasked: string | null;
-  whatsappOptIn: boolean;
   pushDevices: number;
-  whatsappConfigured: boolean;
   pushConfigured: boolean;
 }
 
@@ -26,7 +23,6 @@ export function NotificationSettings() {
   const toast = useToast();
   const [settings, setSettings] = useState<AlertSettings | null>(null);
   const [pushHere, setPushHere] = useState<boolean | null>(null);
-  const [phone, setPhone] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -92,26 +88,6 @@ export function NotificationSettings() {
     }
   };
 
-  const saveWhatsApp = async (optIn: boolean) => {
-    setBusy(true);
-    try {
-      const res = await fetch('/api/user/notification-settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: phone.trim() || undefined, whatsappOptIn: optIn }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error);
-      toast.success(optIn ? 'WhatsApp alerts on.' : 'WhatsApp alerts off.');
-      setPhone('');
-      await load();
-    } catch (err) {
-      toast.error((err as Error).message || 'Could not save.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const clearInbox = async () => {
     if (!confirm('Delete all notifications in your inbox?')) return;
     const res = await fetch('/api/notifications', {
@@ -148,36 +124,6 @@ export function NotificationSettings() {
           checked={Boolean(pushHere)}
           disabled={busy || pushHere === null || !settings?.pushConfigured}
           onChange={togglePush}
-        />
-      </SettingsRow>
-
-      <SettingsRow
-        label="WhatsApp"
-        hint={
-          settings?.phoneMasked
-            ? `Number ${settings.phoneMasked}${settings.whatsappConfigured ? '' : ' · sending not set up yet'}`
-            : 'Add a mobile number to receive alerts.'
-        }
-      >
-        <input
-          type="tel"
-          inputMode="tel"
-          value={phone}
-          onChange={(e) => setPhone(e.target.value)}
-          placeholder={settings?.phoneMasked ? 'Change number' : 'Mobile number'}
-          aria-label="WhatsApp mobile number"
-          className="w-40 rounded-lg border border-white/10 bg-canvas px-3 py-1.5 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
-        />
-        {phone.trim() && (
-          <button type="button" className={buttonClass} disabled={busy} onClick={() => saveWhatsApp(true)}>
-            Save
-          </button>
-        )}
-        <Switch
-          label="WhatsApp alerts"
-          checked={Boolean(settings?.whatsappOptIn)}
-          disabled={busy || !settings}
-          onChange={saveWhatsApp}
         />
       </SettingsRow>
 

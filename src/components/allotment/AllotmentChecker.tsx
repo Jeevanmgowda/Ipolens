@@ -15,7 +15,6 @@ import {
   Loader2,
   AlertTriangle,
   Smartphone,
-  MessageCircle,
   NotebookPen,
   BellRing,
   Trash2,
@@ -90,10 +89,7 @@ interface FamilySummary {
 }
 
 interface AlertSettings {
-  phoneMasked: string | null;
-  whatsappOptIn: boolean;
   pushDevices: number;
-  whatsappConfigured: boolean;
   pushConfigured: boolean;
   accountInDatabase: boolean;
 }
@@ -211,7 +207,7 @@ function RegistrarButton({ href, label = 'Open registrar site' }: { href: string
 }
 
 function followToast(ipo: IpoOption | null, today: string | null): string {
-  const outside = ' Turn on push or WhatsApp in Alerts to get it outside IPOLENS.';
+  const outside = ' Turn on push in Alerts to get it outside IPOLENS.';
   if (!ipo || ipo.phase === 'unknown') return `Alert on. We'll alert you on allotment day and when the registrar link opens.${outside}`;
   if (ipo.phase === 'live') return 'Alert on. The registrar link is already open; you will get an alert with the link shortly.';
   if (ipo.phase === 'due') return `Alert on. We'll alert you as soon as the registrar link opens.${outside}`;
@@ -251,9 +247,6 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
 
   // alerts
   const [alerts, setAlerts] = useState<AlertSettings | null>(null);
-  const [phone, setPhone] = useState('');
-  const [whatsappOptIn, setWhatsappOptIn] = useState(false);
-  const [savingAlerts, setSavingAlerts] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   /** Whether this browser has a push subscription (null until checked or when unsupported). */
   const [pushHere, setPushHere] = useState<boolean | null>(null);
@@ -300,10 +293,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
     fetch('/api/user/notification-settings')
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
-        if (json?.success) {
-          setAlerts(json.data);
-          setWhatsappOptIn(Boolean(json.data.whatsappOptIn));
-        }
+        if (json?.success) setAlerts(json.data);
       })
       .catch(() => {});
   }, []);
@@ -526,30 +516,6 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
       setFamilyError('Could not reach the server. Use the registrar link instead.');
     } finally {
       setFamilyLoading(false);
-    }
-  };
-
-  const saveWhatsApp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingAlerts(true);
-    try {
-      const res = await fetch('/api/user/notification-settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: phone.trim() || undefined, whatsappOptIn }),
-      });
-      const json = await res.json();
-      if (res.ok && json.success) {
-        toast.success(whatsappOptIn ? 'WhatsApp alerts are on.' : 'WhatsApp alerts are off.');
-        setPhone('');
-        loadAlerts();
-      } else {
-        toast.error(json.error || 'Could not save your alert settings.');
-      }
-    } catch {
-      toast.error('Could not reach the server.');
-    } finally {
-      setSavingAlerts(false);
     }
   };
 
@@ -1152,12 +1118,12 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
             For every IPO you applied to or chose &ldquo;Alert me when link opens&rdquo; for, you get an alert on the
             morning of allotment day, and another with the registrar link as soon as the registrar opens its results
             (or by 6 PM if the opening can&rsquo;t be seen). Recorded applications also get one alert once their
-            result is known. Alerts appear in the bell menu; turn on push or WhatsApp to get them anywhere.
+            result is known. Alerts appear in the bell menu; turn on push to get them anywhere.
           </p>
           {authLoading ? null : !isAuthenticated ? (
             signInPrompt
           ) : (
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="max-w-xl">
               <div className="space-y-3 rounded-2xl border border-white/10 bg-slate-900/70 p-4">
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
                   <Smartphone className="h-4 w-4 text-cyan-400" aria-hidden="true" /> Browser push
@@ -1190,39 +1156,6 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
                 )}
               </div>
 
-              <form onSubmit={saveWhatsApp} className="space-y-3 rounded-2xl border border-white/10 bg-slate-900/70 p-4">
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
-                  <MessageCircle className="h-4 w-4 text-emerald-400" aria-hidden="true" /> WhatsApp
-                </h3>
-                <p className="text-xs text-slate-400">
-                  {alerts?.phoneMasked ? `Number on file: ${alerts.phoneMasked}.` : 'No number on file.'}
-                  {alerts && !alerts.whatsappConfigured && ' WhatsApp sending is not set up on this server yet; your preference is saved for when it is.'}
-                </p>
-                <label htmlFor="wa-phone" className="sr-only">
-                  Mobile number
-                </label>
-                <input
-                  id="wa-phone"
-                  type="tel"
-                  inputMode="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder={alerts?.phoneMasked ? 'Change number (optional)' : 'Mobile number (10 digits)'}
-                  className="w-full rounded-lg border border-white/10 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
-                />
-                <label className="flex items-center gap-2 text-xs text-slate-300">
-                  <input type="checkbox" checked={whatsappOptIn} onChange={(e) => setWhatsappOptIn(e.target.checked)} />
-                  Send me allotment alerts on WhatsApp
-                </label>
-                <button
-                  type="submit"
-                  disabled={savingAlerts}
-                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-black hover:bg-emerald-400 disabled:opacity-50"
-                >
-                  {savingAlerts && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-                  Save WhatsApp preference
-                </button>
-              </form>
             </div>
           )}
         </section>

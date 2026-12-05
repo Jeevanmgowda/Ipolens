@@ -60,7 +60,7 @@ curl.exe -H "Authorization: Bearer $env:CRON_SECRET" https://<site>/api/cron/all
 
 **Registrar format changed** (registrar health success rate drops, `PARSE_ERROR` codes). Users still get the deep link. Set `REGISTRAR_DIRECT_QUERY=false` until the adapter and `tests/fixtures/registrars.ts` are updated from a real response.
 
-**Push or WhatsApp alerts not arriving.** Check `/api/user/notification-settings` flags (`pushConfigured`, `whatsappConfigured`), VAPID keys, Twilio credentials and template approval. `notification_log` records each attempt with its status and error.
+**Push alerts not arriving.** Check the `/api/user/notification-settings` `pushConfigured` flag and the VAPID keys. `notification_log` records each attempt with its status and error.
 
 **Leaked secret.** Rotate it at the provider, update Vercel environment variables, redeploy. For `PAN_ENCRYPTION_KEY`, stored PANs must be re-encrypted with the new key before the old one is removed; do not rotate it without a migration plan.
 

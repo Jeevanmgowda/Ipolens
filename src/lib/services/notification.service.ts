@@ -2,13 +2,12 @@ import { and, eq, sql } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 
 /**
- * Allotment notifications over three channels: in-app, Web Push (VAPID) and WhatsApp (Twilio).
+ * Allotment notifications over two channels: in-app and Web Push (VAPID).
  * notification_log (unique on application, channel, outcome) guarantees one message per outcome
  * per channel, and channels run with Promise.allSettled so one failure never blocks another.
- * Ported from the overhaul branch; WhatsApp uses Twilio's REST API directly (no SDK).
  */
 
-export type Channel = 'IN_APP' | 'WEB_PUSH' | 'WHATSAPP';
+export type Channel = 'IN_APP' | 'WEB_PUSH';
 
 /**
  * IPO-level notices sent before any result:
@@ -46,17 +45,6 @@ const istTime = (d: Date) =>
 const isIpoLevel = (o: NoticeOutcome) => o === 'ALLOTMENT_OUT' || o === 'ALLOTMENT_LINK_LIVE';
 
 const safeHttpsUrl = (u?: string) => (u && /^https:\/\/[^\s]+$/.test(u) ? u : undefined);
-
-/** Adds +91 when a 10-digit Indian mobile number is given without a country code. */
-export function formatIndianWhatsApp(phone: string): string | null {
-  const digits = phone.replace(/[^\d+]/g, '');
-  if (/^\+\d{10,15}$/.test(digits)) return digits;
-  const bare = digits.replace(/^\+/, '');
-  if (/^[6-9]\d{9}$/.test(bare)) return `+91${bare}`;
-  if (/^91[6-9]\d{9}$/.test(bare)) return `+${bare}`;
-  if (/^0[6-9]\d{9}$/.test(bare)) return `+91${bare.slice(1)}`;
-  return null;
-}
 
 export function messageFor(n: AllotmentNotice): { title: string; body: string } {
   if (isIpoLevel(n.outcome)) {
@@ -130,15 +118,10 @@ async function finish(n: AllotmentNotice, channel: Channel, status: 'SENT' | 'FA
 
 export interface ChannelSenders {
   webPush: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }, payload: string) => Promise<void>;
-  whatsapp: (to: string, body: string, n: AllotmentNotice) => Promise<void>;
 }
 
 export function isWebPushConfigured(): boolean {
   return Boolean(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
-}
-
-export function isWhatsAppConfigured(): boolean {
-  return Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_WHATSAPP_FROM);
 }
 
 /** Production senders (web-push is lazy-loaded so unconfigured environments never import it). */
@@ -153,49 +136,6 @@ export const defaultSenders: ChannelSenders = {
     );
     await webpush.sendNotification(sub, payload, { TTL: 24 * 3600 });
   },
-  async whatsapp(to, body, n) {
-    if (!isWhatsAppConfigured()) throw new Error('Twilio WhatsApp is not configured.');
-    const sid = process.env.TWILIO_ACCOUNT_SID as string;
-    const token = process.env.TWILIO_AUTH_TOKEN as string;
-    const fromRaw = process.env.TWILIO_WHATSAPP_FROM as string;
-    const from = fromRaw.startsWith('whatsapp:') ? fromRaw : `whatsapp:${fromRaw}`;
-    const templateSid =
-      n.outcome === 'ALLOTTED'
-        ? process.env.TWILIO_TEMPLATE_ALLOTTED_SID
-        : n.outcome === 'NOT_ALLOTTED'
-          ? process.env.TWILIO_TEMPLATE_NOT_ALLOTTED_SID
-          : n.outcome === 'ALLOTMENT_LINK_LIVE'
-            ? process.env.TWILIO_TEMPLATE_LINK_LIVE_SID
-            : process.env.TWILIO_TEMPLATE_ALLOTMENT_OUT_SID;
-    const form = new URLSearchParams({ From: from, To: `whatsapp:${to}` });
-    if (templateSid) {
-      form.set('ContentSid', templateSid);
-      form.set(
-        'ContentVariables',
-        JSON.stringify(
-          isIpoLevel(n.outcome)
-            ? { 1: n.companyName, 2: n.registrarName || 'the registrar', 3: safeHttpsUrl(n.registrarUrl) || '' }
-            : { 1: n.holderName, 2: n.companyName, 3: String(n.sharesAllotted), 4: n.refundAmount.toLocaleString('en-IN') }
-        )
-      );
-    } else {
-      // Free-form text only works inside WhatsApp's 24-hour session window; templates are needed otherwise.
-      form.set('Body', body);
-    }
-    const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString('base64')}`,
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: form,
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!res.ok) {
-      const detail = await res.text().catch(() => '');
-      throw new Error(`Twilio HTTP ${res.status}: ${detail.slice(0, 200)}`);
-    }
-  },
 };
 
 export async function notifyAllotmentOutcome(
@@ -206,7 +146,6 @@ export async function notifyAllotmentOutcome(
   // Injected senders (tests, alternative transports) are trusted to be configured.
   const custom = senders !== defaultSenders;
   const { title, body } = messageFor(n);
-  const [user] = await db.select().from(schema.usersTable).where(eq(schema.usersTable.id, n.userId)).limit(1);
 
   const run = async (channel: Channel, send: () => Promise<'SENT' | 'SKIPPED'>) => {
     if (!(await claim(n, channel))) return 'DUPLICATE' as const;
@@ -269,17 +208,6 @@ export async function notifyAllotmentOutcome(
             }
           }
           return delivered ? 'SENT' : 'SKIPPED';
-        }),
-    ],
-    [
-      'WHATSAPP',
-      () =>
-        run('WHATSAPP', async () => {
-          if ((!custom && !isWhatsAppConfigured()) || !user?.whatsappOptIn || !user.phone) return 'SKIPPED';
-          const to = formatIndianWhatsApp(user.phone);
-          if (!to) return 'SKIPPED';
-          await senders.whatsapp(to, body, n);
-          return 'SENT';
         }),
     ],
   ];
