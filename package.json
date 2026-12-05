@@ -9,6 +9,7 @@
     "start": "next start",
     "lint": "eslint",
     "check:links": "node scripts/check-links.mjs",
+    "whatsapp:test": "node scripts/sendTestWhatsApp.mjs",
     "test": "vitest run",
     "test:backend": "vitest run tests/backendDecoupling.test.ts tests/",
     "upstox:token": "node scripts/getUpstoxToken.mjs",
