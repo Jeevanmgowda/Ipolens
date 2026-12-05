@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { LiveIpoDetail } from '@/types/ipo';
 import { IpoSubscriptionDetails, LiveMarketIpoItem } from '@/types/liveMarket';
 import { LiveBiddingChart } from './LiveBiddingChart';
@@ -197,6 +197,22 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
     };
   }, [symbol, isOpen, listedNow]);
 
+  // Close on Escape, like the close button.
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  }, [onClose]);
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      closeRef.current();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isOpen]);
+
   if (!isOpen || !symbol) return null;
 
   // Derive dates & values
@@ -271,7 +287,12 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
   const financialSummary = detail?.financialSummary;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${detail?.companyName || symbol} details`}
+    >
       <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl bg-surface border border-white/10 shadow-2xl overflow-hidden my-auto sm:my-4">
         {/* Modal Header */}
         <div className="p-5 sm:p-6 border-b border-white/10 flex items-start justify-between bg-slate-950/60 shrink-0">
@@ -328,6 +349,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
 
           <button
             onClick={onClose}
+            aria-label="Close details"
             className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition cursor-pointer"
           >
             <X className="w-5 h-5" />
