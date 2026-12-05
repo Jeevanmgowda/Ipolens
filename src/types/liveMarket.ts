@@ -62,6 +62,8 @@ export interface LiveMarketIpoItem {
   quoteUpdatedAt?: string;
   dataSource?: string;
   registrarSlug?: string;
+  /** Exchanges the issue lists on, as stored (for example "BSE, NSE", "NSE SME", "BSE SME"). */
+  exchange?: string;
   rhpUrl?: string;
   drhpUrl?: string;
   freshIssueCr?: number;
