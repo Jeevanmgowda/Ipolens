@@ -221,6 +221,7 @@ export function viewToLiveItem(v: IpoDbView, quote?: Quote, now = new Date()): L
     quoteUpdatedAt: isListed && quote ? quote.timestamp : undefined,
     dataSource: v.source ?? undefined,
     registrarSlug: v.registrarSlug ?? undefined,
+    exchange: v.exchange ?? undefined,
     rhpUrl: v.rhpUrl ?? undefined,
     drhpUrl: v.drhpUrl ?? undefined,
     freshIssueCr: v.freshIssueCr ?? undefined,

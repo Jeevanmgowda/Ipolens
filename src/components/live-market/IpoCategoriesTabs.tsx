@@ -1,5 +1,6 @@
 'use client';
 
+import { ipoExchangeLabel, ipoExchanges, type IpoExchange } from '@/lib/utils/ipoExchange';
 import React, { useState, useMemo } from 'react';
 import { isBeforeIssueCloseTime, isBiddingClosed } from '@/lib/utils/ipoDateUtils';
 import Link from 'next/link';
@@ -366,12 +367,13 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
   const [activeTab, setActiveTab] = useState<IpoCategoryTab>('open');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [seriesFilter, setSeriesFilter] = useState<'all' | 'EQ' | 'SME' | 'DEBT'>('all');
+  const [exchangeFilter, setExchangeFilter] = useState<'all' | IpoExchange>('all');
   const [watchlistOnly, setWatchlistOnly] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<'gmp' | 'subscription' | 'issuesize' | 'listingdate' | 'price' | 'change' | 'drhp'>('gmp');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   // Render cards in pages: drawing all ~360 listed IPOs at once froze the page on every update.
   const PAGE_SIZE = 24;
-  const filterKey = [activeTab, searchQuery, seriesFilter, watchlistOnly, sortBy, viewMode].join('|');
+  const filterKey = [activeTab, searchQuery, seriesFilter, exchangeFilter, watchlistOnly, sortBy, viewMode].join('|');
   const [shown, setShown] = useState<{ key: string; count: number }>({ key: filterKey, count: PAGE_SIZE });
   const visibleCount = shown.key === filterKey ? shown.count : PAGE_SIZE;
 
@@ -408,6 +410,9 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
         // Series matching
         if (seriesFilter !== 'all' && ipo.series !== seriesFilter) return false;
 
+        // Exchange matching (an issue on both lists under NSE and BSE)
+        if (exchangeFilter !== 'all' && !ipoExchanges(ipo.exchange).includes(exchangeFilter)) return false;
+
         // Watchlist filter
         if (watchlistOnly && !watchlist.includes(ipo.symbol.toUpperCase())) return false;
 
@@ -430,7 +435,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
         if (sortBy === 'issuesize') return b.priceHigh * b.lotSize - a.priceHigh * a.lotSize;
         return 0;
       });
-  }, [deduplicatedIpos, activeTab, seriesFilter, watchlistOnly, searchQuery, sortBy, watchlist]);
+  }, [deduplicatedIpos, activeTab, seriesFilter, exchangeFilter, watchlistOnly, searchQuery, sortBy, watchlist]);
   const visibleIpos = useMemo(() => filteredIpos.slice(0, visibleCount), [filteredIpos, visibleCount]);
 
   return (
@@ -516,6 +521,22 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
               >
                 Debt
               </button>
+            </div>
+
+            {/* Exchange Selector (NSE vs BSE) */}
+            <div className="flex items-center p-1 rounded-xl bg-slate-900 border border-white/10 text-xs" role="group" aria-label="Exchange">
+              {(['all', 'NSE', 'BSE'] as const).map((ex) => (
+                <button
+                  key={ex}
+                  onClick={() => setExchangeFilter(ex)}
+                  aria-pressed={exchangeFilter === ex}
+                  className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
+                    exchangeFilter === ex ? 'bg-white/15 text-white font-semibold' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {ex === 'all' ? 'NSE + BSE' : ex}
+                </button>
+              ))}
             </div>
 
             {/* View Mode Toggle */}
@@ -612,6 +633,12 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                           {ipo.companyName || ipo.symbol}
                         </h4>
                         <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-slate-400">
+                          {ipoExchangeLabel(ipo.exchange) && (
+                            <>
+                              <span>{ipoExchangeLabel(ipo.exchange)}</span>
+                              <span aria-hidden="true">·</span>
+                            </>
+                          )}
                           <span>{ipo.series === 'EQ' ? 'Mainboard' : ipo.series === 'DEBT' ? 'Debt' : ipo.series}</span>
                           {ipo.drhpRating && <span aria-hidden="true">·</span>}
                           <DrhpRatingBadge rating={ipo.drhpRating} />
@@ -1004,6 +1031,9 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
                             >
                               {ipo.series}
                             </span>{' '}
+                            {ipoExchangeLabel(ipo.exchange) && (
+                              <span className="text-[11px] text-slate-400">{ipoExchangeLabel(ipo.exchange)}</span>
+                            )}{' '}
                             <DrhpRatingBadge rating={ipo.drhpRating} compact />
                           </div>
                         </div>

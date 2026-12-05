@@ -10,10 +10,11 @@ import {
   ForensicRiskCategory,
   LiveIpoTelemetry,
 } from '@/types/ai';
-import { getEffectiveIpoStatus } from '@/components/live-market/IpoCategoriesTabs';
+import { deduplicateAndEnrichIpos, getEffectiveIpoStatus } from '@/components/live-market/IpoCategoriesTabs';
 import { LiveMarketIpoItem, IpoCategoryTab } from '@/types/liveMarket';
 import { isListingDatePast, isBiddingClosed, isBiddingStarted } from '@/lib/utils/ipoDateUtils';
 import { isSameIpo } from '@/lib/utils/ipoDeduplication';
+import { mergeIpoFeeds } from '@/lib/utils/mergeIpoFeeds';
 import { IpoLogo } from '@/components/ui/IpoLogo';
 import {
   ScanSearch,
@@ -155,49 +156,19 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
   useEffect(() => {
     async function loadLiveRadarIpos() {
       try {
-        const [liveMarketRes, openRes, upcomingRes, closedRes, listedRes] = await Promise.allSettled([
-          fetch('/api/live-market'),
-          fetch('/api/ipos/open'),
-          fetch('/api/ipos/upcoming'),
-          fetch('/api/ipos/closed'),
-          fetch('/api/ipos/listed'),
-        ]);
-
-        const allRadarItems: LiveMarketIpoItem[] = [];
-        if (liveMarketRes.status === 'fulfilled') {
-          const lm = await liveMarketRes.value.json();
-          if (lm.success && Array.isArray(lm.data?.ipos)) {
-            allRadarItems.push(...lm.data.ipos);
-          }
-        }
-        if (openRes.status === 'fulfilled') {
-          const j = await openRes.value.json();
-          if (j.success && Array.isArray(j.data)) allRadarItems.push(...j.data);
-        }
-        if (upcomingRes.status === 'fulfilled') {
-          const j = await upcomingRes.value.json();
-          if (j.success && Array.isArray(j.data)) allRadarItems.push(...j.data);
-        }
-        if (closedRes.status === 'fulfilled') {
-          const j = await closedRes.value.json();
-          if (j.success && Array.isArray(j.data)) allRadarItems.push(...j.data);
-        }
-        if (listedRes.status === 'fulfilled') {
-          const j = await listedRes.value.json();
-          if (j.success && Array.isArray(j.data)) allRadarItems.push(...j.data);
-        }
+        // The same four category feeds, in the same order, as the IPO radar.
+        const feeds = await Promise.allSettled(
+          ['/api/ipos/upcoming', '/api/ipos/open', '/api/ipos/closed', '/api/ipos/listed'].map(async (url) => {
+            const j = await (await fetch(url)).json();
+            return j.success && Array.isArray(j.data) ? (j.data as LiveMarketIpoItem[]) : [];
+          })
+        );
+        const allRadarItems: LiveMarketIpoItem[] = feeds.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
 
         if (allRadarItems.length > 0) {
-          // Deduplicate by symbol and filter out DEBT
-          const uniqueMap = new Map<string, LiveMarketIpoItem>();
-          allRadarItems
-            .filter((item) => item.series !== 'DEBT')
-            .forEach((item) => {
-              if (!uniqueMap.has(item.symbol.toUpperCase())) {
-                uniqueMap.set(item.symbol.toUpperCase(), item);
-              }
-            });
-          setLiveIpos(Array.from(uniqueMap.values()));
+          // Same de-duplication and status rules as the IPO radar, so both show the same counts.
+          // Debt issues have no DRHP to analyse and are left out.
+          setLiveIpos(deduplicateAndEnrichIpos(mergeIpoFeeds(allRadarItems)).filter((item) => item.series !== 'DEBT'));
         }
       } catch (err) {
         console.warn('Failed to load live IPO radar issues:', err);

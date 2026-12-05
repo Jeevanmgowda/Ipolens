@@ -6,7 +6,8 @@ import { autoRefreshEnabled } from '@/lib/client/preferences';
 import { getNseMarketStatus } from '@/lib/marketHours';
 import { useLiveIpoQuotes } from '@/hooks/useLiveIpoQuotes';
 import { LiveIpoSummary } from '@/types/ipo';
-import { IpoDedupeIndex, isFalseOrDemoSymbol, isSameIpo } from '@/lib/utils/ipoDeduplication';
+import { isSameIpo } from '@/lib/utils/ipoDeduplication';
+import { mergeIpoFeeds } from '@/lib/utils/mergeIpoFeeds';
 import { ipoDataNotice, type IpoCategoryResponseMeta } from '@/lib/utils/ipoDataNotice';
 import {
   LiveMarketIpoItem,
@@ -133,52 +134,7 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
       if (dataNotice) setErrorNotice(dataNotice);
 
       // Multi-key deduplication and false-symbol purge across all market streams
-      const deduplicated: LiveMarketIpoItem[] = [];
-      const dedupeIndex = new IpoDedupeIndex();
-      allItems.forEach((item) => {
-        if (!item || !item.symbol || isFalseOrDemoSymbol(item.symbol)) return;
-
-        const existingIndex = dedupeIndex.findMatch(item.symbol, item.companyName);
-
-        if (existingIndex === -1) {
-          const idx = deduplicated.length;
-          deduplicated.push(item);
-          dedupeIndex.add(idx, item.symbol, item.companyName);
-        } else {
-          const existing = deduplicated[existingIndex];
-          const isIncomingListed = item.status === 'Listed' || item.isListed || (typeof item.currentPrice === 'number' && item.currentPrice > 0);
-          const isExistingListed = existing.status === 'Listed' || existing.isListed || (typeof existing.currentPrice === 'number' && existing.currentPrice > 0);
-
-          if (isIncomingListed) {
-            deduplicated[existingIndex] = {
-              ...existing,
-              ...item,
-              status: 'Listed',
-              isListed: true,
-              currentPrice: item.currentPrice ?? existing.currentPrice,
-              previousClose: item.previousClose ?? existing.previousClose,
-              dayChange: item.dayChange ?? existing.dayChange,
-              dayChangePercent: item.dayChangePercent ?? existing.dayChangePercent,
-              volume: item.volume ?? existing.volume,
-            };
-          } else if (isExistingListed) {
-            deduplicated[existingIndex] = {
-              ...item,
-              ...existing,
-              status: 'Listed',
-              isListed: true,
-              currentPrice: existing.currentPrice,
-              previousClose: existing.previousClose,
-              dayChange: existing.dayChange,
-              dayChangePercent: existing.dayChangePercent,
-              volume: existing.volume,
-            };
-          } else {
-            deduplicated[existingIndex] = { ...existing, ...item };
-          }
-          dedupeIndex.add(existingIndex, deduplicated[existingIndex].symbol, deduplicated[existingIndex].companyName);
-        }
-      });
+      const deduplicated = mergeIpoFeeds(allItems);
       setIpos(deduplicated);
       if (deduplicated.length > 0) {
         notifyIposLoaded(computeLiveMarketOverview(deduplicated).openCount);
