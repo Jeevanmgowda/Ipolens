@@ -899,32 +899,41 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
 
       {/* Analysis in progress on the server */}
       {pending && !loading && (
-        <div className="px-5 py-4 rounded-2xl bg-slate-900/40 border border-purple-500/20" role="status" aria-live="polite">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <div className="w-5 h-5 border-2 border-purple-500/30 border-t-purple-400 rounded-full animate-spin shrink-0" />
-            <p className="text-sm font-semibold text-white">
-              Analysing {pending.symbol} {pending.documentKind ?? 'offer document'}
-              {pending.pageCount ? <span className="font-normal text-slate-400"> · {pending.pageCount} pages</span> : null}
-            </p>
-            <ol className="flex items-center gap-3 text-xs sm:ml-auto">
-              {([
-                ['downloading', 'Fetch'],
-                ['indexing', 'Read'],
-                ['analysing', 'Score'],
-              ] as const).map(([key, label], i) => {
-                const order = ['downloading', 'indexing', 'analysing'];
-                const current = order.indexOf(pending.stage ?? 'downloading');
-                const done = i < current;
-                const active = i === current;
-                return (
-                  <li key={key} className={active ? 'text-white font-medium' : done ? 'text-emerald-300' : 'text-slate-500'}>
-                    {done ? '✓ ' : ''}
-                    {label}
-                  </li>
-                );
-              })}
-            </ol>
+        <div className="p-6 rounded-2xl bg-slate-900/40 border border-purple-500/20 space-y-4 shadow-xl" role="status" aria-live="polite">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 border-2 border-purple-500/30 border-t-purple-400 rounded-full animate-spin shrink-0" />
+            <div>
+              <p className="text-sm font-semibold text-white">
+                Analysing {pending.symbol}&apos;s {pending.documentKind ?? 'offer document'}
+                {pending.pageCount ? ` (${pending.pageCount} pages)` : ''}
+              </p>
+              <p className="text-xs text-slate-400">Usually ready in about a minute; updates automatically.</p>
+            </div>
           </div>
+          <ol className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            {([
+              ['downloading', 'Fetch the RHP/DRHP from SEBI/BSE/NSE'],
+              ['indexing', 'Read and index every page'],
+              ['analysing', 'Score the 4 checkpoints with page citations'],
+            ] as const).map(([key, label], i) => {
+              const order = ['downloading', 'indexing', 'analysing'];
+              const current = order.indexOf(pending.stage ?? 'downloading');
+              const done = i < current;
+              const active = i === current;
+              return (
+                <li
+                  key={key}
+                  className={`p-3 rounded-xl border ${active ? 'border-purple-400/50 bg-purple-500/10 text-white' : done ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-300' : 'border-white/5 bg-white/[0.02] text-slate-500'}`}
+                >
+                  <span className="font-mono mr-1">{done ? '✓' : `${i + 1}.`}</span>
+                  {label}
+                </li>
+              );
+            })}
+          </ol>
+          <p className="text-[11px] text-slate-500">
+            Checkpoints: 1. OFS vs fresh issue · 2. 3-year cash flow and P&amp;L · 3. valuation vs listed peers · 4. risks and growth.
+          </p>
         </div>
       )}
 
