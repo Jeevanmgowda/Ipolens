@@ -398,36 +398,6 @@ h2 {
   scroll-behavior: auto !important;
 }
 
-/* TradingView chart container */
-.tradingview-widget-container {
-  position: relative !important;
-  width: 100% !important;
-  min-height: 520px !important;
-}
-
-.tradingview-widget-container__widget {
-  width: 100% !important;
-  min-height: 520px !important;
-  height: 520px !important;
-}
-
-.tradingview-widget-container iframe {
-  width: 100% !important;
-  min-height: 520px !important;
-  height: 520px !important;
-  border: none !important;
-  border-radius: 0.75rem !important;
-}
-
-@media (max-width: 640px) {
-  .tradingview-widget-container,
-  .tradingview-widget-container__widget,
-  .tradingview-widget-container iframe {
-    min-height: 380px !important;
-    height: 380px !important;
-  }
-}
-
 /* Horizontally scrollable strips without a visible scrollbar */
 .no-scrollbar {
   scrollbar-width: none;

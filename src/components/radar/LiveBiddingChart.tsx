@@ -85,6 +85,7 @@ export const LiveBiddingChart: React.FC<LiveBiddingChartProps> = ({
               tickLine={false}
               axisLine={{ stroke: '#334155' }}
               interval="preserveStartEnd"
+              minTickGap={12}
             />
             <YAxis
               stroke="#64748b"

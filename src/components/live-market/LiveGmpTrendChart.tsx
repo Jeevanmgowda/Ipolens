@@ -197,10 +197,12 @@ export const LiveGmpTrendChart: React.FC<LiveGmpTrendChartProps> = ({
                 fontSize={10}
                 tickLine={false}
                 axisLine={false}
+                minTickGap={24}
               />
               <YAxis
                 stroke="#64748b"
                 fontSize={10}
+                width={48}
                 domain={[minGmp, maxGmp]}
                 tickLine={false}
                 axisLine={false}
