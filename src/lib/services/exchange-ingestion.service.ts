@@ -1,3 +1,4 @@
+import { IpoService } from '@/services/ipoService';
 import { getRedisClient } from '../redis';
 
 const redis = getRedisClient();
@@ -12,6 +13,8 @@ export interface SubscriptionSnapshot {
   totalMultiple: number;
   updatedAt: string;
   source?: string;
+  /** False when no bidding data exists yet (upcoming issue, or no source reachable): odds are unknown. */
+  available: boolean;
 }
 
 export interface CategoryAllotmentOdds {
@@ -22,72 +25,6 @@ export interface CategoryAllotmentOdds {
   minLotRule: string;
 }
 
-// Curated active market telemetry benchmarks for primary market issues
-const KNOWN_SUBSCRIPTION_BENCHMARKS: Record<string, Partial<SubscriptionSnapshot>> = {
-  NSE: {
-    symbol: 'NSE',
-    qibMultiple: 32.4,
-    niiMultiple: 8.6,
-    sNiiMultiple: 4.8,
-    bNiiMultiple: 10.5,
-    riiMultiple: 14.2,
-    totalMultiple: 19.8,
-  },
-  SONA: {
-    symbol: 'SONA',
-    qibMultiple: 4.2,
-    niiMultiple: 2.1,
-    sNiiMultiple: 1.6,
-    bNiiMultiple: 2.3,
-    riiMultiple: 3.4,
-    totalMultiple: 3.2,
-  },
-  AXIOMGAS: {
-    symbol: 'AXIOMGAS',
-    qibMultiple: 28.5,
-    niiMultiple: 11.4,
-    sNiiMultiple: 5.2,
-    bNiiMultiple: 14.5,
-    riiMultiple: 22.8,
-    totalMultiple: 21.0,
-  },
-  SPECTRAA: {
-    symbol: 'SPECTRAA',
-    qibMultiple: 22.1,
-    niiMultiple: 9.8,
-    sNiiMultiple: 4.5,
-    bNiiMultiple: 12.4,
-    riiMultiple: 18.2,
-    totalMultiple: 16.5,
-  },
-  SWIGGY: {
-    symbol: 'SWIGGY',
-    qibMultiple: 6.02,
-    niiMultiple: 1.24,
-    sNiiMultiple: 0.85,
-    bNiiMultiple: 1.44,
-    riiMultiple: 1.14,
-    totalMultiple: 3.59,
-  },
-  HYUNDAI: {
-    symbol: 'HYUNDAI',
-    qibMultiple: 6.97,
-    niiMultiple: 0.60,
-    sNiiMultiple: 0.50,
-    bNiiMultiple: 0.65,
-    riiMultiple: 0.50,
-    totalMultiple: 2.37,
-  },
-  BAJAJHFL: {
-    symbol: 'BAJAJHFL',
-    qibMultiple: 209.36,
-    niiMultiple: 41.51,
-    sNiiMultiple: 25.80,
-    bNiiMultiple: 49.36,
-    riiMultiple: 7.04,
-    totalMultiple: 63.61,
-  },
-};
 
 export class ExchangeIngestionService {
   private static NSE_BASE = 'https://www.nseindia.com';
@@ -166,13 +103,9 @@ export class ExchangeIngestionService {
         const qib = parseFloat(data.qibSubscriptionRate || '0') || 0;
         const total = parseFloat(data.totalSubscriptionRate || '0') || 0;
 
-        // Parse or extrapolate sNII vs bNII sub-category rates
-        const sNii = data.sniiSubscriptionRate
-          ? parseFloat(data.sniiSubscriptionRate)
-          : Number((nii * 0.88).toFixed(2));
-        const bNii = data.bniiSubscriptionRate
-          ? parseFloat(data.bniiSubscriptionRate)
-          : Number((nii * 1.06).toFixed(2));
+        // sNII / bNII split when NSE reports it; otherwise both use the overall NII figure.
+        const sNii = data.sniiSubscriptionRate ? parseFloat(data.sniiSubscriptionRate) : nii;
+        const bNii = data.bniiSubscriptionRate ? parseFloat(data.bniiSubscriptionRate) : nii;
 
         const snapshot: SubscriptionSnapshot = {
           symbol: cleanSymbol,
@@ -183,7 +116,8 @@ export class ExchangeIngestionService {
           riiMultiple: rii,
           totalMultiple: total,
           updatedAt: new Date().toISOString(),
-          source: 'Live Exchange Feed (NSE India)',
+          source: 'NSE bid data',
+          available: total > 0 || rii > 0 || nii > 0 || qib > 0,
         };
 
         // Cache volatile subscription state in Redis (5 min TTL)
@@ -194,18 +128,25 @@ export class ExchangeIngestionService {
       console.warn(`[ExchangeIngestion] Bid telemetry query notice for ${cleanSymbol}:`, (err as Error)?.message || 'offline');
     }
 
-    // 3. Fallback to known market benchmarks or baseline model
-    const known = KNOWN_SUBSCRIPTION_BENCHMARKS[cleanSymbol];
+    // 3. Fall back to the subscription recorded in the IPO database (from the scheduled sync).
+    //    With no figures anywhere, report that none exist: no benchmark or baseline is invented.
+    const ipo = await IpoService.getIpoDetails(cleanSymbol).catch(() => null);
+    const rii = ipo?.retailSubscription ?? 0;
+    const nii = ipo?.niiSubscription ?? 0;
+    const qib = ipo?.qibSubscription ?? 0;
+    const total = ipo?.currentSubscription ?? 0;
+    const available = rii > 0 || nii > 0 || qib > 0 || total > 0;
     const snapshot: SubscriptionSnapshot = {
       symbol: cleanSymbol,
-      qibMultiple: known?.qibMultiple ?? 1.0,
-      niiMultiple: known?.niiMultiple ?? 1.0,
-      sNiiMultiple: known?.sNiiMultiple ?? (known?.niiMultiple ? Number((known.niiMultiple * 0.88).toFixed(2)) : 1.0),
-      bNiiMultiple: known?.bNiiMultiple ?? (known?.niiMultiple ? Number((known.niiMultiple * 1.06).toFixed(2)) : 1.0),
-      riiMultiple: known?.riiMultiple ?? 1.0,
-      totalMultiple: known?.totalMultiple ?? 1.0,
-      updatedAt: new Date().toISOString(),
-      source: known ? 'IPOLENS Primary Market Telemetry Engine' : 'Exchange Gateway Fallback Baseline',
+      qibMultiple: qib,
+      niiMultiple: nii,
+      sNiiMultiple: nii,
+      bNiiMultiple: nii,
+      riiMultiple: rii,
+      totalMultiple: total,
+      updatedAt: available && ipo?.subscriptionUpdatedAt ? ipo.subscriptionUpdatedAt : new Date().toISOString(),
+      source: available ? 'IPOLENS database (exchange subscription data)' : 'No bidding data yet',
+      available,
     };
 
     await redis.set(`subscription:${cleanSymbol}`, JSON.stringify(snapshot), 'EX', 120);

@@ -211,8 +211,8 @@ export default function LiveMarketPage() {
         setApplyIpoData({
           symbol: firstOpen.symbol,
           companyName: firstOpen.companyName,
-          price: firstOpen.priceHigh || firstOpen.priceLow || 100,
-          lotSize: firstOpen.lotSize || 14,
+          price: firstOpen.priceHigh || firstOpen.priceLow || 0,
+          lotSize: firstOpen.lotSize || 0,
         });
       }
 
@@ -424,7 +424,7 @@ export default function LiveMarketPage() {
                 symbol={selectedIpoForGmp.symbol}
                 companyName={selectedIpoForGmp.companyName}
                 baseGmp={selectedIpoForGmp.gmp ?? 0}
-                issuePrice={selectedIpoForGmp.priceHigh || selectedIpoForGmp.priceLow || 100}
+                issuePrice={selectedIpoForGmp.priceHigh || selectedIpoForGmp.priceLow || 0}
               />
             </div>
           </div>

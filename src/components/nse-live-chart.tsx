@@ -153,7 +153,9 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
   // Computed latest price and change
   const latestCandle = candles.length > 0 ? candles[candles.length - 1] : null;
   const firstCandle = candles.length > 0 ? candles[0] : null;
-  const currentPrice = latestCandle?.close || initialPrice || 100;
+  // Null without candles or a known price: shown as a dash, never a made-up value.
+  const knownPrice: number | null = latestCandle?.close || initialPrice || null;
+  const currentPrice = knownPrice ?? 0;
   const previousPrice = firstCandle?.open || currentPrice;
   const priceChange = Number((currentPrice - previousPrice).toFixed(2));
   const priceChangePct = previousPrice > 0 ? Number(((priceChange / previousPrice) * 100).toFixed(2)) : 0;
@@ -254,8 +256,9 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
             </div>
             <div className="flex items-baseline gap-2.5">
               <span className="text-2xl sm:text-3xl font-mono font-semibold text-white">
-                ₹{currentPrice.toFixed(2)}
+                {knownPrice !== null ? `₹${knownPrice.toFixed(2)}` : '—'}
               </span>
+              {knownPrice !== null && (
               <div
                 className={`flex items-center gap-1 font-mono font-semibold text-xs px-2 py-0.5 rounded-lg ${
                   isPositive ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20' : 'bg-rose-500/15 text-rose-400 border border-rose-500/20'
@@ -267,6 +270,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
                   {priceChangePct}%)
                 </span>
               </div>
+              )}
             </div>
           </div>
 

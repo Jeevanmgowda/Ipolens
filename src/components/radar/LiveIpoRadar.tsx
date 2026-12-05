@@ -458,7 +458,7 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
                 symbol={selectedIpoForGmp.symbol}
                 companyName={selectedIpoForGmp.companyName}
                 baseGmp={selectedIpoForGmp.gmp ?? 0}
-                issuePrice={selectedIpoForGmp.priceHigh || selectedIpoForGmp.priceLow || 100}
+                issuePrice={selectedIpoForGmp.priceHigh || selectedIpoForGmp.priceLow || 0}
               />
             </div>
           </div>

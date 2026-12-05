@@ -4,8 +4,7 @@ import { z } from 'zod';
 import { MAX_PROMPT_DOCUMENT_CHARS, UNTRUSTED_DATA_RULE, wrapUntrusted } from '@/lib/security/promptSafety';
 import { drhpRagService } from '@/lib/services/drhp-rag.service';
 import { env as drhpEnv } from '@/lib/services/drhp/config';
-import { findMarketMetadata, resolveIpoLifecycleStatus, getRegistrarInfo } from './nseIpoService';
-import { LISTED_IPOS_REGISTRY } from './listedIpoService';
+import { resolveIpoLifecycleStatus } from './nseIpoService';
 import { IpoService } from './ipoService';
 
 /**
@@ -65,80 +64,6 @@ function geminiKey(): string | undefined {
 }
 
 /**
- * Builds real-time live telemetry snapshot for an IPO from registry / exchange feed
- */
-export function buildLiveTelemetry(symbol: string, companyName?: string): LiveIpoTelemetry | undefined {
-  const meta = findMarketMetadata(symbol) || (companyName ? findMarketMetadata(companyName) : undefined);
-  if (!meta) {
-    const cleanSym = symbol.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    const cleanName = (companyName || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    const listed = LISTED_IPOS_REGISTRY.find(
-      (l) =>
-        l.symbol.toUpperCase().replace(/[^A-Z0-9]/g, '') === cleanSym ||
-        (cleanName && l.companyName.toLowerCase().replace(/[^a-z0-9]/g, '').includes(cleanName))
-    );
-    if (listed) {
-      const reg = getRegistrarInfo(listed.symbol, listed.companyName);
-      const issuePrice = listed.issuePrice || 100;
-      const listingPrice = listed.listingPrice || issuePrice;
-      const listingGainPct = issuePrice > 0 ? Number((((listingPrice - issuePrice) / issuePrice) * 100).toFixed(1)) : 0;
-      return {
-        status: 'Listed',
-        priceBand: `₹${issuePrice}`,
-        issueSizeCr: 0,
-        lotSize: 1,
-        minInvestment: issuePrice,
-        subscriptionTotal: undefined,
-        gmpEstimate: Math.max(0, listingPrice - issuePrice),
-        expectedListingGainPct: listingGainPct,
-        registrarName: listed.allotmentRegistrar || reg.name,
-        registrarUrl: reg.url,
-        issueDates: listed.listingDate ? `Listed: ${listed.listingDate}` : undefined,
-        listingDate: listed.listingDate,
-        series: listed.series || 'EQ',
-        currentPrice: listed.currentPrice || listingPrice,
-        listingPrice,
-        issuePrice,
-        dayChange: listed.dayChange,
-        dayChangePercent: listed.dayChangePercent,
-        tradedVolume: listed.volume || listed.tradedVolume,
-      };
-    }
-    return undefined;
-  }
-
-  const resolvedStatus = resolveIpoLifecycleStatus(meta.openDate, meta.closeDate, false, meta.listingDate);
-
-  return {
-    status: resolvedStatus,
-    priceBand: meta.priceBand,
-    issueSizeCr: meta.issueSizeCr || 0,
-    lotSize: meta.lotSize,
-    minInvestment: meta.minInvestment || 0,
-    subscriptionTotal: meta.currentSubscription,
-    subscriptionRetail: meta.retailSubscription,
-    subscriptionNii: meta.niiSubscription,
-    subscriptionQib: meta.qibSubscription,
-    gmpEstimate: meta.gmp,
-    expectedListingGainPct: meta.gmpPercent,
-    registrarName: meta.registrar,
-    registrarUrl: meta.registrarUrl,
-    issueDates: meta.openDate && meta.closeDate ? `${meta.openDate} – ${meta.closeDate}` : undefined,
-    openDate: meta.openDate,
-    closeDate: meta.closeDate,
-    listingDate: meta.listingDate,
-    allotmentDate: meta.allotmentDate,
-    series: meta.series,
-    currentPrice: meta.currentPrice,
-    listingPrice: meta.listingPrice,
-    issuePrice: meta.priceHigh || meta.priceLow,
-    dayChange: meta.dayChange,
-    dayChangePercent: meta.dayChangePercent,
-    tradedVolume: meta.volume,
-  };
-}
-
-/**
  * Analyses a prospectus the caller supplied (pasted text or an uploaded file). Uses Gemini when
  * configured; otherwise returns only what can be read from the text itself. Figures that are not
  * in the document are reported as "Not found in document", never estimated.
@@ -150,16 +75,16 @@ export async function analyzeDrhpFiling(
   userId?: string
 ): Promise<DrhpAnalysisResult> {
   const sym = (symbol || '').trim().toUpperCase();
-  const meta = findMarketMetadata(sym) || (companyName ? findMarketMetadata(companyName) : undefined);
-  const resolvedSymbol = meta ? meta.symbol : sym;
-  const resolvedName = companyName || meta?.companyName || resolvedSymbol;
+  const resolvedSymbol = sym;
+  const resolvedName = companyName || resolvedSymbol;
 
   if (!customDrhpText || customDrhpText.trim().length <= MIN_DOCUMENT_CHARS) {
     throw new DrhpDocumentRequiredError(resolvedSymbol);
   }
 
-  let liveTelemetry = buildLiveTelemetry(resolvedSymbol, resolvedName);
-  if (!liveTelemetry) {
+  // Market figures come only from the live IPO feed (database or exchange), never a static registry.
+  let liveTelemetry: LiveIpoTelemetry | undefined;
+  {
     try {
       const allRadarIpos = await IpoService.getAllIpos();
       const match = allRadarIpos.find((item) => {

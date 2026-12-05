@@ -189,7 +189,8 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
   const cutoffPrice = priceNumbers && priceNumbers.length > 0
     ? parseFloat(priceNumbers[priceNumbers.length - 1])
     : 100;
-  const issueSizeInCr = detail?.issueSizeCr || 100;
+  // Null when the feed has no issue size; never assume one.
+  const issueSizeInCr = detail?.issueSizeCr && detail.issueSizeCr > 0 ? detail.issueSizeCr : null;
   const currentGmp = detail?.gmpEstimate ?? (detail?.expectedListingGainPct ? (cutoffPrice * detail.expectedListingGainPct) / 100 : 0);
 
   const isSme = detail?.series === 'SME';
@@ -203,7 +204,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
     niiSubscriptionMultiple: niiSub,
     retailSubscriptionMultiple: retailSub,
     totalSubscriptionMultiple: totalSub,
-    issueSizeCr: issueSizeInCr,
+    issueSizeCr: issueSizeInCr ?? 0,
     isSme,
     status: isListed ? 'listed' : isIssueOpen ? 'open' : isUpcoming ? 'upcoming' : 'closed',
     listingPrice:
@@ -214,41 +215,11 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
         : undefined,
   });
 
-  // Corporate Profile & Objectives Data (derived from statutory SEBI DRHP filing heads)
-  const objectsOfIssue = detail?.objectsOfIssue && detail.objectsOfIssue.length > 0
-    ? detail.objectsOfIssue
-    : isSme
-    ? [
-        `Funding working capital requirements for operational scale (₹${(issueSizeInCr * 0.45).toFixed(2)} Cr)`,
-        `Procurement of plant machinery & modern production infrastructure (₹${(issueSizeInCr * 0.30).toFixed(2)} Cr)`,
-        `General corporate purposes and issue related expenses (₹${(issueSizeInCr * 0.25).toFixed(2)} Cr)`,
-      ]
-    : [
-        `Funding capital expenditure towards capacity expansion (₹${(issueSizeInCr * 0.40).toFixed(2)} Cr)`,
-        `Prepayment or scheduled repayment of outstanding borrowings (₹${(issueSizeInCr * 0.30).toFixed(2)} Cr)`,
-        `Funding working capital requirements for enterprise operations (₹${(issueSizeInCr * 0.15).toFixed(2)} Cr)`,
-        `General corporate purposes and strategic growth initiatives (₹${(issueSizeInCr * 0.15).toFixed(2)} Cr)`,
-      ];
-
-  const leadManagers = detail?.leadManagers && detail.leadManagers.length > 0
-    ? detail.leadManagers
-    : [
-        `Registrar: ${detail?.registrarName || 'Designated SEBI Registrar'}`,
-        `Lead Merchant Banker: Disclosed in statutory SEBI Red Herring Prospectus (RHP)`,
-        `Exchange Monitoring: ${isSme ? 'NSE SME Emerge / BSE SME Platform' : 'National Stock Exchange (NSE Mainboard)'}`,
-      ];
-
-  const anchorDetails = detail?.anchorDetails || {
-    anchorPortionCr: isSme ? 0 : Math.round(issueSizeInCr * 0.3),
-    anchorCount: isSme ? 0 : 25,
-    keyAnchors: isSme
-      ? ['SME issues are exempt from mandatory anchor placement under SEBI ICDR Chapter IX']
-      : [
-          'Anchor tranche finalized on T-1 day prior to issue opening under SEBI ICDR regulations',
-          'Minimum 1/3rd portion reserved for domestic Mutual Funds',
-        ],
-    bidPrice: cutoffPrice,
-  };
+  // Offer details exactly as published in the IPO feed. Nothing is generated when the feed has
+  // none: the RHP is the source for these sections.
+  const objectsOfIssue: string[] = detail?.objectsOfIssue ?? [];
+  const leadManagers: string[] = detail?.leadManagers ?? [];
+  const anchorDetails = detail?.anchorDetails ?? null;
 
   const financialSummary = detail?.financialSummary;
 
@@ -695,6 +666,9 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     RHP Section VII
                   </span>
                 </div>
+                {objectsOfIssue.length === 0 && (
+                  <p className="text-xs text-slate-400">Not in the IPO feed yet. The RHP lists the objects of the issue.</p>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                   {objectsOfIssue.map((obj, idx) => (
                     <div key={idx} className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-950/40 border border-white/5 text-xs text-slate-300">
@@ -713,6 +687,11 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     <Building className="w-4 h-4 text-blue-400" />
                     <span>Book Running Lead Managers (BRLMs)</span>
                   </h4>
+                  {leadManagers.length === 0 && (
+                    <p className="text-xs text-slate-400">
+                      Not in the IPO feed yet.{detail?.registrarName ? ` Registrar: ${detail.registrarName}.` : ''}
+                    </p>
+                  )}
                   <ul className="space-y-2">
                     {leadManagers.map((lm, idx) => (
                       <li key={idx} className="flex items-center gap-2 text-xs text-slate-300 p-2 rounded-lg bg-slate-950/40 border border-white/5">
@@ -730,10 +709,18 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                       <Lock className="w-4 h-4 text-purple-400" />
                       <span>Anchor Allocation Snapshot</span>
                     </h4>
-                    <span className="text-xs font-mono font-semibold text-purple-300">
-                      ₹{anchorDetails.anchorPortionCr} Cr Book
-                    </span>
+                    {anchorDetails && (
+                      <span className="text-xs font-mono font-semibold text-purple-300">
+                        ₹{anchorDetails.anchorPortionCr} Cr Book
+                      </span>
+                    )}
                   </div>
+                  {!anchorDetails ? (
+                    <p className="text-xs text-slate-400">
+                      {isSme ? 'Many SME issues have no anchor portion.' : 'Anchor allocation is not in the IPO feed yet.'}
+                    </p>
+                  ) : (
+                  <>
                   <div className="text-xs text-slate-400 space-y-1">
                     <p><span className="text-slate-300 font-medium">Anchor Count:</span> {anchorDetails.anchorCount} institutional participants</p>
                     <p><span className="text-slate-300 font-medium">Anchor Allocation Price:</span> ₹{anchorDetails.bidPrice} per share</p>
@@ -748,6 +735,8 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                       ))}
                     </div>
                   </div>
+                  </>
+                  )}
                   <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-300 flex items-center gap-2">
                     <Info className="w-3.5 h-3.5 shrink-0 text-amber-400" />
                     <span>SEBI lock-in: 50% shares released at 30 days, 50% at 90 days post-listing.</span>
@@ -817,7 +806,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                       <div className="p-3 rounded-xl bg-slate-950/40 border border-white/5">
                         <span className="text-slate-400 block text-[11px]">Issue Size</span>
-                        <span className="font-mono font-semibold text-white text-sm">₹{issueSizeInCr.toLocaleString('en-IN')} Cr</span>
+                        <span className="font-mono font-semibold text-white text-sm">{issueSizeInCr ? `₹${issueSizeInCr.toLocaleString('en-IN')} Cr` : '—'}</span>
                       </div>
                       <div className="p-3 rounded-xl bg-slate-950/40 border border-white/5">
                         <span className="text-slate-400 block text-[11px]">Cutoff Price</span>
