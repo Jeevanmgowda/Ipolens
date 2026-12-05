@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { DbRepositoryService } from '@/lib/services/db-repository.service';
+import { getWatchlistDetails } from '@/lib/services/watchlist-details.service';
 import { WatchlistBodySchema, firstIssue } from '@/lib/security/schemas';
 import { getAuthenticatedUser, unauthorizedResponse } from '@/lib/security/session';
 import { publicErrorMessage } from '@/lib/security/apiError';
@@ -13,10 +14,15 @@ export async function GET(request: Request) {
 
   const symbols = await DbRepositoryService.getWatchlist(userId);
 
+  // ?details=1 adds each symbol's IPO record and live quote (used by the Watchlist tab).
+  const details = new URL(request.url).searchParams.get('details') === '1';
+  const items = details ? await getWatchlistDetails(symbols) : undefined;
+
   return NextResponse.json({
     success: true,
     data: symbols,
     symbols,
+    ...(items ? { items, asOf: new Date().toISOString() } : {}),
     userId,
   });
 }

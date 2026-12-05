@@ -1,238 +1,306 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import {
-  Star,
-  Trash2,
-  TrendingUp,
-  TrendingDown,
-  Bell,
-  Search,
-  ExternalLink,
-  Plus,
-  Flame,
-} from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { Star, Plus, RefreshCw } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
+import { useToast } from '@/components/ui/Toast';
+import { autoRefreshEnabled } from '@/lib/client/preferences';
+import type { WatchlistEntry } from '@/lib/services/watchlist-details.service';
 
-interface WatchlistItem {
-  symbol: string;
-  companyName: string;
-  currentPrice: number;
-  issuePrice?: number;
-  gmp?: number;
-  dayChangePercent: number;
-  status: 'Open' | 'Upcoming' | 'Listed' | 'Closed';
+const REFRESH_MS = 60_000;
+
+const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const signed = (n: number, suffix = '') => `${n >= 0 ? '+' : ''}${n.toFixed(2)}${suffix}`;
+
+/** "5 Dec, 3:29 PM" in IST. */
+const istTime = (iso: string | null | undefined) => {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+};
+
+const istDate = (ymd: string | null) =>
+  ymd ? new Date(`${ymd}T12:00:00+05:30`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : null;
+
+function StatusBadge({ status }: { status: string }) {
+  const tone =
+    status === 'Open'
+      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+      : status === 'Upcoming'
+      ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
+      : 'bg-white/5 text-slate-300 border-white/10';
+  return <span className={`text-[11px] px-2 py-0.5 rounded border ${tone}`}>{status}</span>;
 }
 
-const DEFAULT_WATCHLIST_DATA: WatchlistItem[] = [
-  {
-    symbol: 'SWIGGY',
-    companyName: 'Swiggy Limited',
-    currentPrice: 284.05,
-    issuePrice: 390,
-    gmp: 25,
-    dayChangePercent: 5.01,
-    status: 'Listed',
-  },
-  {
-    symbol: 'BAJAJHFL',
-    companyName: 'Bajaj Housing Finance Ltd',
-    currentPrice: 132.4,
-    issuePrice: 70,
-    gmp: 78,
-    dayChangePercent: -1.25,
-    status: 'Listed',
-  },
-  {
-    symbol: 'NSE',
-    companyName: 'National Stock Exchange of India Ltd',
-    currentPrice: 2450.0,
-    issuePrice: 1785,
-    gmp: 680,
-    dayChangePercent: 2.45,
-    status: 'Upcoming',
-  },
-  {
-    symbol: 'HYUNDAI',
-    companyName: 'Hyundai Motor India Ltd',
-    currentPrice: 1820.5,
-    issuePrice: 1960,
-    gmp: 45,
-    dayChangePercent: 0.85,
-    status: 'Listed',
-  },
-];
+function Metric({ label, value, sub, tone }: { label: string; value: string; sub?: string | null; tone?: string }) {
+  return (
+    <div>
+      <span className="block text-[11px] text-slate-400">{label}</span>
+      <span className={`text-sm font-semibold tabular-nums ${tone ?? 'text-white'}`}>{value}</span>
+      {sub && <div className="mt-0.5 text-[11px] text-slate-400">{sub}</div>}
+    </div>
+  );
+}
 
+function WatchlistCard({ item, onRemove }: { item: WatchlistEntry; onRemove: (symbol: string) => void }) {
+  const { ipo, quote } = item;
+  const changeTone = quote ? (quote.changePercent >= 0 ? 'text-emerald-400' : 'text-rose-400') : undefined;
+
+  let left: React.ReactNode;
+  let right: React.ReactNode;
+  if (quote) {
+    left = (
+      <Metric
+        label="Last price"
+        value={inr(quote.ltp)}
+        sub={`${signed(quote.change)} (${signed(quote.changePercent, '%')}) today`}
+        tone={undefined}
+      />
+    );
+    right =
+      ipo?.issuePrice && item.gainSinceIssuePct !== null ? (
+        <Metric
+          label="Since IPO"
+          value={signed(item.gainSinceIssuePct, '%')}
+          sub={`Issue price ${inr(ipo.issuePrice)}`}
+          tone={item.gainSinceIssuePct >= 0 ? 'text-emerald-400' : 'text-rose-400'}
+        />
+      ) : (
+        <Metric label="Day change" value={signed(quote.changePercent, '%')} tone={changeTone} />
+      );
+  } else if (ipo) {
+    left = (
+      <Metric
+        label="Price band"
+        value={ipo.priceBand || (ipo.issuePrice ? inr(ipo.issuePrice) : '—')}
+        sub={
+          ipo.status === 'Upcoming' && ipo.openDate
+            ? `Opens ${istDate(ipo.openDate)}`
+            : ipo.status === 'Open' && ipo.closeDate
+            ? `Closes ${istDate(ipo.closeDate)}`
+            : ipo.listingDate
+            ? `Lists ${istDate(ipo.listingDate)}`
+            : null
+        }
+      />
+    );
+    right =
+      ipo.gmp !== null ? (
+        <Metric
+          label={ipo.gmpIsEstimate ? 'GMP (model estimate)' : 'GMP (unofficial)'}
+          value={`${ipo.gmp >= 0 ? '+' : '−'}₹${Math.abs(ipo.gmp)}`}
+          sub={[
+            ipo.gmpPercent !== null ? `${signed(ipo.gmpPercent, '%')} on issue` : null,
+            istTime(ipo.gmpUpdatedAt),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+          tone={ipo.gmp >= 0 ? 'text-amber-400' : 'text-rose-400'}
+        />
+      ) : (
+        <Metric label="Subscription" value={ipo.subscription ? `${ipo.subscription.toFixed(2)}x` : '—'} />
+      );
+  } else {
+    left = <Metric label="Last price" value="—" sub="No market data for this symbol" />;
+    right = null;
+  }
+
+  return (
+    <div className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-surface p-5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="text-base font-semibold text-white">{item.symbol}</span>
+            {ipo && <StatusBadge status={ipo.status} />}
+          </div>
+          {item.companyName && <p className="mt-1 truncate text-xs text-slate-400">{item.companyName}</p>}
+        </div>
+        <button
+          onClick={() => onRemove(item.symbol)}
+          title="Remove from watchlist"
+          aria-label={`Remove ${item.symbol} from watchlist`}
+          className="rounded-lg p-1.5 text-amber-400 transition-colors hover:bg-white/5"
+        >
+          <Star className="h-4 w-4 fill-amber-400" />
+        </button>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 rounded-xl border border-white/5 bg-canvas p-3">
+        {left}
+        {right && <div className="border-l border-white/10 pl-3">{right}</div>}
+      </div>
+
+      {quote && (
+        <p className="text-[11px] text-slate-500">
+          {quote.provider === 'upstox' ? 'Upstox' : 'Yahoo Finance'} · {istTime(quote.asOf)} · may be delayed
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Saved symbols with their IPO record and a delayed exchange quote, refreshed every minute. */
 export const WatchlistView: React.FC = () => {
-  const [watchlistSymbols, setWatchlistSymbols] = useState<string[]>([]);
-  const [items, setItems] = useState<WatchlistItem[]>(DEFAULT_WATCHLIST_DATA);
-  const [newSymbolInput, setNewSymbolInput] = useState<string>('');
-  const [loading, setLoading] = useState<boolean>(true);
-  const [alertThresholds, setAlertThresholds] = useState<Record<string, number>>({
-    SWIGGY: 300,
-    NSE: 2600,
-  });
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const toast = useToast();
+  const [items, setItems] = useState<WatchlistEntry[]>([]);
+  const [asOf, setAsOf] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [newSymbol, setNewSymbol] = useState('');
+  const [adding, setAdding] = useState(false);
 
-  const fetchWatchlist = async () => {
+  const load = useCallback(async () => {
+    setRefreshing(true);
     try {
-      const res = await fetch('/api/market/watchlist');
+      const res = await fetch('/api/market/watchlist?details=1', { cache: 'no-store' });
       const json = await res.json();
-      if (json.success && Array.isArray(json.symbols)) {
-        setWatchlistSymbols(json.symbols);
+      if (json.success && Array.isArray(json.items)) {
+        setItems(json.items);
+        setAsOf(json.asOf ?? null);
       }
     } catch (err) {
-      console.error('Failed to fetch watchlist:', err);
+      console.error('Failed to load watchlist:', err);
     } finally {
-      setLoading(false);
+      setRefreshing(false);
+      setLoaded(true);
     }
-  };
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads server data / subscribes to the live stream when mounted; state is set by that external work
-    fetchWatchlist();
   }, []);
 
-  const handleToggle = async (symbol: string) => {
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads server data when mounted and refreshes it every minute
+    void load();
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible' && autoRefreshEnabled()) void load();
+    }, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [isAuthenticated, load]);
+
+  /** The API toggles membership, so it is only called to add a symbol that is not saved yet. */
+  const toggle = async (symbol: string) => {
+    const res = await fetch('/api/market/watchlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success) throw new Error(json.error || 'Request failed');
+    return json as { watchlisted: boolean };
+  };
+
+  const handleRemove = async (symbol: string) => {
+    const before = items;
+    setItems((prev) => prev.filter((i) => i.symbol !== symbol));
     try {
-      const res = await fetch('/api/market/watchlist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ symbol }),
-      });
-      const json = await res.json();
-      if (json.success) {
-        if (!json.watchlisted) {
-          setItems((prev) => prev.filter((i) => i.symbol !== symbol));
-          setWatchlistSymbols((prev) => prev.filter((s) => s !== symbol));
-        }
-      }
-    } catch (err) {
-      console.error(err);
+      await toggle(symbol);
+    } catch {
+      setItems(before);
+      toast.error(`Could not remove ${symbol}.`);
     }
   };
 
-  const handleAddSymbol = () => {
-    if (!newSymbolInput.trim()) return;
-    const sym = newSymbolInput.toUpperCase().trim();
-    if (!items.some((i) => i.symbol === sym)) {
-      const newItem: WatchlistItem = {
-        symbol: sym,
-        companyName: `${sym} Primary Equity`,
-        currentPrice: 485.5,
-        issuePrice: 450,
-        gmp: 65,
-        dayChangePercent: 2.1,
-        status: 'Open',
-      };
-      setItems([newItem, ...items]);
-      handleToggle(sym);
+  const handleAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const sym = newSymbol.trim().toUpperCase();
+    if (!sym) return;
+    if (!/^[A-Z0-9&._-]{1,20}$/.test(sym)) {
+      toast.error('Enter an NSE symbol, for example SWIGGY.');
+      return;
     }
-    setNewSymbolInput('');
+    if (items.some((i) => i.symbol === sym)) {
+      toast.info(`${sym} is already on your watchlist.`);
+      setNewSymbol('');
+      return;
+    }
+    setAdding(true);
+    try {
+      await toggle(sym);
+      setNewSymbol('');
+      await load();
+    } catch (err) {
+      toast.error((err as Error).message || `Could not add ${sym}.`);
+    } finally {
+      setAdding(false);
+    }
   };
+
+  if (!authLoading && !isAuthenticated) {
+    return (
+      <div className="rounded-2xl border border-white/10 bg-surface p-8 text-center">
+        <Star className="mx-auto h-6 w-6 text-slate-500" aria-hidden="true" />
+        <h3 className="mt-3 text-base font-semibold text-white">Watchlist</h3>
+        <p className="mt-1 text-sm text-slate-400">Sign in to follow IPOs and listed stocks.</p>
+        <Link href="/signin" className="mt-4 inline-block rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-black hover:bg-cyan-400">
+          Sign in
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="p-5 rounded-2xl bg-slate-900/60 border border-white/10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-white/10 bg-surface p-5 md:flex-row md:items-center">
         <div>
-          <h3 className="text-base font-semibold text-white flex items-center gap-2">
-            <Star className="w-5 h-5 text-amber-400 fill-amber-400/20" />
+          <h3 className="flex items-center gap-2 text-base font-semibold text-white">
+            <Star className="h-5 w-5 text-amber-400" aria-hidden="true" />
             Watchlist
           </h3>
-          <p className="text-xs text-slate-400 mt-1">
-            IPOs and stocks you follow, with optional price alerts.
+          <p className="mt-1 text-xs text-slate-400">
+            {asOf ? `Updated ${istTime(asOf)}` : 'IPOs and listed stocks you follow'}
+            {asOf && ' · refreshes every minute'}
           </p>
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <form onSubmit={handleAdd} className="flex w-full items-center gap-2 sm:w-auto">
           <input
             type="text"
-            placeholder="Add symbol (e.g. ZOMATO, TATA)"
-            value={newSymbolInput}
-            onChange={(e) => setNewSymbolInput(e.target.value)}
-            className="px-3 py-1.5 rounded-xl bg-slate-950 border border-white/15 text-xs text-white font-mono placeholder:normal-case placeholder:font-sans focus:outline-none focus:border-cyan-500 w-full sm:w-48"
+            placeholder="NSE symbol"
+            aria-label="NSE symbol to add"
+            value={newSymbol}
+            onChange={(e) => setNewSymbol(e.target.value)}
+            className="w-full rounded-lg border border-white/15 bg-canvas px-3 py-1.5 font-mono text-xs text-white placeholder:font-sans focus:border-cyan-500 focus:outline-none sm:w-44"
           />
           <button
-            onClick={handleAddSymbol}
-            className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs transition cursor-pointer shrink-0"
+            type="submit"
+            disabled={adding}
+            className="flex shrink-0 items-center gap-1 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-black transition-colors hover:bg-cyan-400 disabled:opacity-50"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Track</span>
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            Add
           </button>
+          <button
+            type="button"
+            onClick={() => void load()}
+            disabled={refreshing}
+            title="Refresh"
+            aria-label="Refresh watchlist"
+            className="rounded-lg border border-white/10 p-1.5 text-slate-300 transition-colors hover:bg-white/5 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          </button>
+        </form>
+      </div>
+
+      {!loaded ? (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="h-40 animate-pulse rounded-2xl border border-white/5 bg-surface" />
+          ))}
         </div>
-      </div>
-
-      {/* Watchlist Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {items.map((item) => {
-          const isPositive = item.dayChangePercent >= 0;
-          return (
-            <div
-              key={item.symbol}
-              className="p-5 rounded-2xl glass-card border border-white/10 hover:border-white/20 transition flex flex-col justify-between space-y-4"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-white text-base">{item.symbol}</span>
-                    <span
-                      className={`text-[11px] px-2 py-0.5 rounded font-semibold ${
-                        item.status === 'Open'
-                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                          : item.status === 'Upcoming'
-                          ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
-                          : 'bg-white/5 text-slate-300 border border-white/10'
-                      }`}
-                    >
-                      {item.status}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-400 mt-1 truncate max-w-[200px]">{item.companyName}</p>
-                </div>
-
-                <button
-                  onClick={() => handleToggle(item.symbol)}
-                  title="Remove from watchlist"
-                  className="p-1.5 rounded-lg text-amber-400 hover:bg-white/5 transition cursor-pointer"
-                >
-                  <Star className="w-4 h-4 fill-amber-400" />
-                </button>
-              </div>
-
-              {/* Price & GMP Metrics */}
-              <div className="grid grid-cols-2 gap-2 p-3 rounded-xl bg-slate-950/60 border border-white/5 text-xs font-mono">
-                <div>
-                  <span className="text-[11px] text-slate-400 font-sans block">Current Price</span>
-                  <span className="text-sm font-semibold text-white">₹{item.currentPrice.toFixed(2)}</span>
-                  <div className={`text-[11px] font-semibold mt-0.5 ${isPositive ? 'text-emerald-400' : 'text-rose-400'}`}>
-                    {isPositive ? '+' : ''}{item.dayChangePercent.toFixed(2)}%
-                  </div>
-                </div>
-
-                <div className="border-l border-white/10 pl-2">
-                  <span className="text-[11px] text-slate-400 font-sans block flex items-center gap-1">
-                    <Flame className="w-3 h-3 text-amber-400" /> GMP Rate
-                  </span>
-                  <span className="text-sm font-semibold text-amber-400">
-                    {item.gmp ? `+₹${item.gmp}` : 'N/A'}
-                  </span>
-                  <div className="text-[11px] text-slate-400 font-sans mt-0.5">
-                    Est. {item.gmp && item.issuePrice ? `${((item.gmp / item.issuePrice) * 100).toFixed(0)}% gain` : 'Live'}
-                  </div>
-                </div>
-              </div>
-
-              {/* Alert Hook Trigger */}
-              <div className="flex items-center justify-between pt-2 border-t border-white/5 text-[11px] text-slate-400">
-                <div className="flex items-center gap-1.5">
-                  <Bell className="w-3 h-3 text-cyan-400" />
-                  <span>Alert: &gt; ₹{alertThresholds[item.symbol] || Math.round(item.currentPrice * 1.15)}</span>
-                </div>
-                <span className="text-emerald-400 font-medium">Tracking Active</span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      ) : items.length === 0 ? (
+        <div className="rounded-2xl border border-white/10 bg-surface p-8 text-center text-sm text-slate-400">
+          Your watchlist is empty. Add a symbol above, or star an IPO on the radar.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {items.map((item) => (
+            <WatchlistCard key={item.symbol} item={item} onRemove={handleRemove} />
+          ))}
+        </div>
+      )}
     </div>
   );
 };
