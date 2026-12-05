@@ -101,6 +101,9 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
     institutionalAnalysis,
     engineModel,
   } = prediction;
+  const macd = technicalTelemetry.macd;
+  // Older cached responses may not carry dataQuality.
+  const quality = technicalTelemetry.dataQuality;
 
   const isBuy = signal === 'BUY' || signal === 'STRONG BUY';
   const isSell = signal === 'SELL / AVOID' || signal === 'TRIM / TAKE PROFIT';
@@ -118,6 +121,20 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
 
   return (
     <div className="w-full rounded-2xl bg-canvas border border-cyan-500/30 p-4 sm:p-5 shadow-2xl space-y-4">
+      {quality?.level === 'Limited' && (
+        <div role="note" className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-400" />
+          <div>
+            <p className="font-semibold">Limited data ({quality.bars} bars): treat this as a rough read.</p>
+            <ul className="mt-0.5 list-disc pl-4 text-amber-200/80">
+              {quality.notes.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
       {/* Top Bar: Engine Status & Quick Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -324,17 +341,15 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
           <div className="p-2 rounded-lg bg-black/40 border border-white/5 space-y-0.5">
             <div className="flex justify-between text-[11px] text-slate-400">
               <span>MACD</span>
-              <span
-                className={`font-semibold ${
-                  technicalTelemetry.macd.histogram >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                }`}
-              >
-                {technicalTelemetry.macd.histogram >= 0 ? '+' : ''}
-                {technicalTelemetry.macd.histogram}
-              </span>
+              {macd && (
+                <span className={`font-semibold ${macd.histogram >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {macd.histogram >= 0 ? '+' : ''}
+                  {macd.histogram}
+                </span>
+              )}
             </div>
-            <p className="text-xs font-semibold text-slate-200 truncate">
-              {technicalTelemetry.macd.trend}
+            <p className={`text-xs font-semibold truncate ${macd ? 'text-slate-200' : 'text-slate-500'}`}>
+              {macd ? macd.trend : 'Not enough bars'}
             </p>
           </div>
 
@@ -342,7 +357,7 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
           <div className="p-2 rounded-lg bg-black/40 border border-white/5 space-y-0.5">
             <div className="flex justify-between text-[11px] text-slate-400">
               <span>EMA Trend</span>
-              <span className="text-slate-300">9/21/50</span>
+              <span className="text-slate-300">9/21</span>
             </div>
             <p
               className={`text-xs font-semibold truncate ${
@@ -360,18 +375,22 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
           {/* Volume */}
           <div className="p-2 rounded-lg bg-black/40 border border-white/5 space-y-0.5">
             <div className="flex justify-between text-[11px] text-slate-400">
-              <span>Volume Spike</span>
-              <span className="text-cyan-400 font-semibold">{technicalTelemetry.volumeRatio}x Avg</span>
+              <span>Volume</span>
+              {technicalTelemetry.volumeRatio !== null && (
+                <span className="text-cyan-400 font-semibold">{technicalTelemetry.volumeRatio}x Avg</span>
+              )}
             </div>
-            <p className="text-xs font-semibold text-slate-200 truncate">
+            <p className={`text-xs font-semibold truncate ${technicalTelemetry.volumeRatio !== null ? 'text-slate-200' : 'text-slate-500'}`}>
               {technicalTelemetry.volumeTrend}
             </p>
           </div>
         </div>
 
-        {/* Dynamic Horizontal Pivots */}
+        {/* Levels from the last 20 bars' high/low and the current price */}
         <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-mono text-slate-400">
-          <span className="text-slate-500">Key Levels:</span>
+          <span className="text-slate-500" title="Floor-pivot formula on the last 20 bars' high and low and the current price">
+            20-bar range levels:
+          </span>
           <span className="px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-400 border border-rose-500/20">
             S1: ₹{technicalTelemetry.supportLevels[0]}
           </span>

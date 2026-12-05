@@ -17,24 +17,39 @@ export interface KeyPriceLevel {
 export interface TechnicalTelemetry {
   rsi14: number;
   rsiCondition: 'Oversold' | 'Neutral' | 'Overbought';
+  /** MACD(12, 26, 9); null when there are too few bars for a real signal line. */
   macd: {
     macdLine: number;
     signalLine: number;
     histogram: number;
     trend: 'Bullish Crossover' | 'Bearish Crossover' | 'Bullish Expansion' | 'Bearish Expansion' | 'Neutral';
-  };
+  } | null;
   emaStructure: {
     ema9: number;
     ema21: number;
-    sma50: number;
+    /** Null with fewer than 50 bars. */
+    sma50: number | null;
     alignment: 'Bullish Stack' | 'Bearish Stack' | 'Mean Reverting' | 'Neutral';
   };
-  volumeRatio: number; // e.g. 1.34 = +34% above 20-period avg
-  volumeTrend: 'Heavy Accumulation' | 'Normal' | 'Distribution Surge' | 'Low Volume Squeeze';
+  /** Latest volume vs its recent average (1.34 = 34% above); null when the chart has no volume. */
+  volumeRatio: number | null;
+  volumeTrend: 'Heavy Accumulation' | 'Normal' | 'Distribution Surge' | 'Low Volume Squeeze' | 'No volume data';
+  /** Floor-pivot style levels from the last 20 bars' high and low and the current price. */
   supportLevels: number[];
   resistanceLevels: number[];
   pivotPoint: number;
   detectedPattern: string;
+  dataQuality: DataQuality;
+}
+
+export interface DataQuality {
+  bars: number;
+  /** The chart sent closing prices only (high = low = close), so ranges and candle shapes are unknown. */
+  closeOnly: boolean;
+  hasVolume: boolean;
+  level: 'Good' | 'Limited';
+  /** Plain-language reasons the reading is limited. */
+  notes: string[];
 }
 
 export interface TradeSetup {

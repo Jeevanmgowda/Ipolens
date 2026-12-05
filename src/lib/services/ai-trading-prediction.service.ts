@@ -57,73 +57,73 @@ function calculateRSI(closes: number[], period: number = 14): number {
 }
 
 /**
- * Calculates Exponential Moving Average (EMA)
+ * EMA series seeded with the simple average of the first `period` values.
+ * Entry i is the EMA ending at values[period - 1 + i]; empty when there are fewer than `period` values.
+ */
+function emaSeries(values: number[], period: number): number[] {
+  if (values.length < period) return [];
+  const k = 2 / (period + 1);
+  let ema = values.slice(0, period).reduce((acc, v) => acc + v, 0) / period;
+  const out = [ema];
+  for (let i = period; i < values.length; i++) {
+    ema = values[i] * k + ema * (1 - k);
+    out.push(ema);
+  }
+  return out;
+}
+
+/**
+ * Latest EMA. With fewer values than the period it is the simple average of what there is
+ * (computeTelemetry adds a data-quality note when that happens).
  */
 function calculateEMA(values: number[], period: number): number {
   if (values.length === 0) return 0;
-  if (values.length <= period) {
-    const sum = values.reduce((acc, v) => acc + v, 0);
-    return Number((sum / values.length).toFixed(2));
-  }
-
-  const k = 2 / (period + 1);
-  let ema = values.slice(0, period).reduce((acc, v) => acc + v, 0) / period;
-
-  for (let i = period; i < values.length; i++) {
-    ema = values[i] * k + ema * (1 - k);
-  }
-
-  return Number(ema.toFixed(2));
+  const series = emaSeries(values, period);
+  const last = series.length ? series[series.length - 1] : values.reduce((acc, v) => acc + v, 0) / values.length;
+  return Number(last.toFixed(2));
 }
 
-/**
- * Calculates Simple Moving Average (SMA)
- */
-function calculateSMA(values: number[], period: number): number {
-  if (values.length === 0) return 0;
+/** Simple average of the last `period` values; null when there are fewer than `period`. */
+function calculateSMA(values: number[], period: number): number | null {
+  if (values.length < period) return null;
   const slice = values.slice(-period);
-  const sum = slice.reduce((acc, v) => acc + v, 0);
-  return Number((sum / slice.length).toFixed(2));
+  return Number((slice.reduce((acc, v) => acc + v, 0) / period).toFixed(2));
 }
 
+/** MACD needs 26 bars for the slow EMA, 9 MACD values for the signal line and one more to see a crossover. */
+export const MACD_MIN_BARS = 35;
+
 /**
- * Computes Moving Average Convergence Divergence (MACD)
+ * MACD(12, 26, 9) with a real signal line (9-period EMA of the MACD line).
+ * Returns null when there are too few bars, rather than a made-up reading.
  */
-function calculateMACD(closes: number[]): {
-  macdLine: number;
-  signalLine: number;
-  histogram: number;
-  trend: 'Bullish Crossover' | 'Bearish Crossover' | 'Bullish Expansion' | 'Bearish Expansion' | 'Neutral';
-} {
-  if (closes.length < 26) {
-    return {
-      macdLine: 0.85,
-      signalLine: 0.52,
-      histogram: 0.33,
-      trend: 'Bullish Crossover',
-    };
-  }
+export function calculateMACD(closes: number[]): NonNullable<TechnicalTelemetry['macd']> | null {
+  if (closes.length < MACD_MIN_BARS) return null;
+  const fast = emaSeries(closes, 12); // fast[i] ends at closes[11 + i]
+  const slow = emaSeries(closes, 26); // slow[i] ends at closes[25 + i]
+  const macdSeries = slow.map((s, i) => fast[i + 14] - s);
+  const signalSeries = emaSeries(macdSeries, 9);
+  const hist = (i: number) => macdSeries[macdSeries.length - signalSeries.length + i] - signalSeries[i];
+  const n = signalSeries.length;
+  const h = hist(n - 1);
+  const prev = hist(n - 2);
 
-  const ema12 = calculateEMA(closes, 12);
-  const ema26 = calculateEMA(closes, 26);
-  const macdLine = Number((ema12 - ema26).toFixed(2));
+  let trend: NonNullable<TechnicalTelemetry['macd']>['trend'] = 'Neutral';
+  if (h > 0 && prev <= 0) trend = 'Bullish Crossover';
+  else if (h < 0 && prev >= 0) trend = 'Bearish Crossover';
+  else if (h > 0 && h >= prev) trend = 'Bullish Expansion';
+  else if (h < 0 && h <= prev) trend = 'Bearish Expansion';
 
-  // Signal line is 9 EMA of MACD line - approximated with recent MACD trend
-  const signalLine = Number((macdLine * 0.82).toFixed(2));
-  const histogram = Number((macdLine - signalLine).toFixed(2));
-
-  let trend: 'Bullish Crossover' | 'Bearish Crossover' | 'Bullish Expansion' | 'Bearish Expansion' | 'Neutral' = 'Neutral';
-  if (histogram > 0 && macdLine > signalLine) {
-    trend = histogram > 0.5 ? 'Bullish Expansion' : 'Bullish Crossover';
-  } else if (histogram < 0 && macdLine < signalLine) {
-    trend = histogram < -0.5 ? 'Bearish Expansion' : 'Bearish Crossover';
-  }
-
-  return { macdLine, signalLine, histogram, trend };
+  return {
+    macdLine: Number(macdSeries[macdSeries.length - 1].toFixed(2)),
+    signalLine: Number(signalSeries[n - 1].toFixed(2)),
+    histogram: Number(h.toFixed(2)),
+    trend,
+  };
 }
 
 /**
- * Calculates Traditional Floor Pivot Points (Pivot, S1, S2, R1, R2)
+ * Floor-pivot formula applied to the recent range (highest high, lowest low) and the current price.
  */
 function calculateFloorPivots(high: number, low: number, close: number) {
   const p = (high + low + close) / 3;
@@ -142,11 +142,12 @@ function calculateFloorPivots(high: number, low: number, close: number) {
 }
 
 /**
- * Detects price action patterns based on candles
+ * Simple description of the last five bars. Candle shapes (hammer) need real highs and lows,
+ * so they are skipped for close-only data.
  */
-function detectPattern(candles: RawCandle[], rsi: number): string {
+function detectPattern(candles: RawCandle[], rsi: number, closeOnly: boolean): string {
   if (candles.length < 5) {
-    return 'Consolidation near Equilibrium';
+    return 'No clear pattern';
   }
 
   const last5 = candles.slice(-5);
@@ -155,32 +156,34 @@ function detectPattern(candles: RawCandle[], rsi: number): string {
   const isLowerHighs = last5[4].high <= last5[2].high && last5[2].high <= last5[0].high;
   const isLowerLows = last5[4].low <= last5[2].low && last5[2].low <= last5[0].low;
 
-  const latest = last5[last5.length - 1];
-  const bodySize = Math.abs(latest.close - latest.open);
-  const lowerWick = Math.min(latest.open, latest.close) - latest.low;
-  const isHammer = lowerWick > bodySize * 1.8 && latest.close >= (latest.high + latest.low) / 2;
-
-  if (isHammer && rsi < 45) {
-    return 'Bullish Pin Bar / Hammer Reversal';
+  if (!closeOnly) {
+    const latest = last5[last5.length - 1];
+    const bodySize = Math.abs(latest.close - latest.open);
+    const lowerWick = Math.min(latest.open, latest.close) - latest.low;
+    const isHammer = lowerWick > bodySize * 1.8 && latest.close >= (latest.high + latest.low) / 2;
+    if (isHammer && rsi < 45) {
+      return 'Hammer candle after a dip';
+    }
   }
   if (isHigherHighs && isHigherLows) {
-    return 'Ascending Momentum Channel';
+    return 'Higher highs and higher lows';
   }
   if (isLowerHighs && isLowerLows) {
-    return 'Descending Wedge / Pullback Channel';
+    return 'Lower highs and lower lows';
   }
   if (isHigherLows && isLowerHighs) {
-    return 'Symmetrical Triangle Compression Breakout';
+    return 'Narrowing range';
   }
   if (rsi > 65) {
-    return 'High-Volume Breakout Flag';
+    return 'Strong momentum (RSI above 65)';
   }
-  return 'Base Accumulation near Key Support';
+  return 'No clear pattern';
 }
 
 export class AiTradingPredictionService {
   /**
-   * Pre-computes rigorous mathematical telemetry on provided candles
+   * Indicator readings from the candles. Readings that the data cannot support are left out
+   * (null) and explained in dataQuality.notes, never filled with assumed values.
    */
   public static computeTelemetry(
     candles: RawCandle[],
@@ -193,13 +196,17 @@ export class AiTradingPredictionService {
     const volumes = candles.map((c) => c.volume ?? 0).filter((v) => v > 0);
 
     const effectivePrice = currentPrice || (closes.length > 0 ? closes[closes.length - 1] : 100);
+    const priceSeries = closes.length > 0 ? closes : [effectivePrice];
 
-    const rsi14 = calculateRSI(closes.length > 0 ? closes : [effectivePrice]);
+    const closeOnly = candles.length > 0 && candles.every((c) => c.high === c.low);
+    const hasVolume = volumes.length >= 2;
+
+    const rsi14 = calculateRSI(priceSeries);
     const rsiCondition = rsi14 < 35 ? 'Oversold' : rsi14 > 65 ? 'Overbought' : 'Neutral';
 
-    const ema9 = calculateEMA(closes.length > 0 ? closes : [effectivePrice], 9);
-    const ema21 = calculateEMA(closes.length > 0 ? closes : [effectivePrice], 21);
-    const sma50 = calculateSMA(closes.length > 0 ? closes : [effectivePrice], 50);
+    const ema9 = calculateEMA(priceSeries, 9);
+    const ema21 = calculateEMA(priceSeries, 21);
+    const sma50 = calculateSMA(priceSeries, 50);
 
     let alignment: 'Bullish Stack' | 'Bearish Stack' | 'Mean Reverting' | 'Neutral' = 'Neutral';
     if (effectivePrice >= ema9 && ema9 >= ema21) {
@@ -212,26 +219,36 @@ export class AiTradingPredictionService {
 
     const macd = calculateMACD(closes);
 
-    // Volume ratio comparison
-    const recentVolume = volumes.length > 0 ? volumes[volumes.length - 1] : 0;
-    const avgVolume = volumes.length >= 20
-      ? volumes.slice(-20).reduce((a, b) => a + b, 0) / 20
-      : volumes.reduce((a, b) => a + b, 0) / Math.max(volumes.length, 1);
-    const volumeRatio = volumes.length >= 2 ? Number((recentVolume / Math.max(avgVolume, 1)).toFixed(2)) : 1;
-
-    let volumeTrend: 'Heavy Accumulation' | 'Normal' | 'Distribution Surge' | 'Low Volume Squeeze' = 'Normal';
-    if (volumeRatio >= 1.3) {
-      volumeTrend = effectivePrice >= (closes[closes.length - 2] || effectivePrice) ? 'Heavy Accumulation' : 'Distribution Surge';
-    } else if (volumeRatio < 0.7) {
-      volumeTrend = 'Low Volume Squeeze';
+    let volumeRatio: number | null = null;
+    let volumeTrend: TechnicalTelemetry['volumeTrend'] = 'No volume data';
+    if (hasVolume) {
+      const recentVolume = volumes[volumes.length - 1];
+      const window = volumes.slice(-21, -1); // average of the bars before the latest one
+      const avgVolume = window.reduce((a, b) => a + b, 0) / window.length;
+      volumeRatio = Number((recentVolume / Math.max(avgVolume, 1)).toFixed(2));
+      volumeTrend = 'Normal';
+      if (volumeRatio >= 1.3) {
+        volumeTrend = effectivePrice >= (closes[closes.length - 2] || effectivePrice) ? 'Heavy Accumulation' : 'Distribution Surge';
+      } else if (volumeRatio < 0.7) {
+        volumeTrend = 'Low Volume Squeeze';
+      }
     }
 
-    // Pivot levels
+    // Levels from the last 20 bars' range and the current price.
     const maxHigh = highs.length > 0 ? Math.max(...highs.slice(-20)) : effectivePrice * 1.03;
     const minLow = lows.length > 0 ? Math.min(...lows.slice(-20)) : effectivePrice * 0.97;
     const pivots = calculateFloorPivots(maxHigh, minLow, effectivePrice);
 
-    const detectedPattern = detectPattern(candles, rsi14);
+    const detectedPattern = detectPattern(candles, rsi14, closeOnly);
+
+    const notes: string[] = [];
+    if (closes.length < 21) notes.push(`Only ${closes.length} bars: EMA 21 is a plain average of them.`);
+    if (!macd) notes.push(`MACD needs ${MACD_MIN_BARS} bars (have ${closes.length}).`);
+    if (sma50 === null) notes.push(`50-bar average needs 50 bars (have ${closes.length}).`);
+    if (closeOnly) notes.push('Chart has closing prices only: levels use closes, candle patterns are skipped.');
+    if (!hasVolume) notes.push('No volume data for this chart.');
+    // Missing MACD, close-only bars or no volume each remove a real input; a short EMA 21 alone does not.
+    const level: 'Good' | 'Limited' = !macd || closeOnly || !hasVolume ? 'Limited' : 'Good';
 
     return {
       rsi14,
@@ -249,11 +266,12 @@ export class AiTradingPredictionService {
       resistanceLevels: [pivots.r1, pivots.r2],
       pivotPoint: pivots.pivot,
       detectedPattern,
+      dataQuality: { bars: closes.length, closeOnly, hasVolume, level, notes },
     };
   }
 
   /**
-   * Deterministic Quantitative Algorithmic Prediction Engine (Offline / Fallback)
+   * Rule-based setup from the indicators (also the fallback when the Gemini review is unavailable).
    */
   public static generateAlgorithmicPrediction(
     symbol: string,
@@ -264,22 +282,23 @@ export class AiTradingPredictionService {
     priceChangePct: number,
     telemetry: TechnicalTelemetry
   ): AiStockPrediction {
-    const isUptrend = telemetry.emaStructure.alignment === 'Bullish Stack' || telemetry.macd.histogram > 0;
+    const macdHist = telemetry.macd?.histogram ?? 0;
+    const isUptrend = telemetry.emaStructure.alignment === 'Bullish Stack' || macdHist > 0;
     const isOversold = telemetry.rsiCondition === 'Oversold';
     const isOverbought = telemetry.rsiCondition === 'Overbought';
     const isAccumulation = telemetry.volumeTrend === 'Heavy Accumulation';
 
-    // Score how many indicators agree instead of using fixed confidence numbers.
+    // Score how many indicators agree; a missing indicator (no MACD, no volume) votes neither way.
     const bullishVotes = [
       telemetry.emaStructure.alignment === 'Bullish Stack',
-      telemetry.macd.histogram > 0,
+      macdHist > 0,
       telemetry.rsi14 > 50 && !isOverbought,
       isAccumulation,
       priceChangePct > 0,
     ].filter(Boolean).length;
     const bearishVotes = [
       telemetry.emaStructure.alignment === 'Bearish Stack',
-      telemetry.macd.histogram < 0,
+      macdHist < 0,
       telemetry.rsi14 < 50 && !isOversold,
       telemetry.volumeTrend === 'Distribution Surge',
       priceChangePct < 0,
@@ -301,10 +320,9 @@ export class AiTradingPredictionService {
       signal = 'SELL / AVOID';
       trendDirection = 'BEARISH';
     }
-    // 40-90: how strongly the five indicators agree (not a probability of profit).
-    const convictionScore = Math.min(90, 40 + Math.abs(net) * 10);
+    // 40-90: how strongly the indicators agree (not a probability of profit); capped when data is limited.
+    const convictionScore = Math.min(telemetry.dataQuality.level === 'Limited' ? LIMITED_DATA_MAX_CONVICTION : 90, 40 + Math.abs(net) * 10);
 
-    // Dynamic targets & stop loss derived from technical pivot mathematics
     let target1: number;
     let target2: number;
     let stopLoss: number;
@@ -335,16 +353,15 @@ export class AiTradingPredictionService {
 
     const horizon = timeframe === '1D' ? 'Intraday (1D)' : timeframe === '1W' ? 'Short-Term Swing (2-5 Days)' : 'Positional (1-4 Weeks)';
 
+    const agreement = `${Math.max(bullishVotes, bearishVotes)} of 5 indicators lean ${bullishVotes >= bearishVotes ? 'up' : 'down'}`;
     const actionSummary =
-      signal === 'STRONG BUY'
-        ? `High-conviction bullish momentum on ${symbol} with ${telemetry.volumeTrend.toLowerCase()} and ${telemetry.detectedPattern}. Favorable asymmetric risk/reward for upside expansion.`
-        : signal === 'BUY'
-        ? `Constructive structural alignment above 9 EMA. Buying pullbacks towards ₹${entryLow} offers defined risk towards ₹${target1}.`
+      signal === 'STRONG BUY' || signal === 'BUY'
+        ? `Indicators lean bullish (${agreement}). Nearest resistance ₹${target1}; the setup is invalid below ₹${stopLoss}.`
         : signal === 'HOLD / ACCUMULATE'
-        ? `Consolidation pattern detected with RSI at ${telemetry.rsi14}. Maintain existing exposure; look for volume breakout above ₹${target1}.`
+        ? `Mixed signals with RSI at ${telemetry.rsi14}; no clear edge either way. A close above ₹${target1} would be the first sign of strength.`
         : signal === 'TRIM / TAKE PROFIT'
-        ? `Price is approaching key structural resistance at ₹${target1} with extended RSI. Lock in tactical profits and trail stop to breakeven.`
-        : `Negative momentum divergence below short-term moving averages. Preserve capital and wait for structural stabilization near ₹${target1}.`;
+        ? `RSI is overbought (${telemetry.rsi14}) without trend support; the move may be stretched.`
+        : `Indicators lean bearish (${agreement}). Next level below is ₹${target1}.`;
 
     const tradeSetup: TradeSetup = {
       timeframe,
@@ -362,25 +379,30 @@ export class AiTradingPredictionService {
       riskRewardRatio,
       triggerCondition:
         trendDirection === 'BULLISH'
-          ? `Sustained 5-min candle acceptance above ₹${entryHigh} with volume > 1.2x average.`
-          : `Breakdown below ₹${entryLow} confirming downside continuation.`,
+          ? `A close above ₹${entryHigh}${telemetry.dataQuality.hasVolume ? ' on above-average volume' : ''}.`
+          : `A close below ₹${entryLow}.`,
       invalidationLevel: stopLoss,
-      riskManagementNote: `Size position to risk no more than 1.5% of active portfolio capital. Trail stop-loss to ₹${currentPrice.toFixed(2)} immediately once Target 1 is tagged.`,
+      riskManagementNote: `Decide your position size from the distance to the stop (₹${stopLoss}) and how much you are willing to lose.`,
     };
 
+    const macd = telemetry.macd;
     const institutionalAnalysis = {
-      priceActionNarrative: `${symbol} exhibits a classic ${telemetry.detectedPattern} setup on the ${timeframe} timeframe. Price action is respecting the dynamic support floor near ₹${stopLoss}, while institutional absorption is indicated by ${telemetry.volumeTrend.toLowerCase()}. Moving average confluence (9 EMA at ₹${telemetry.emaStructure.ema9}) confirms trend direction.`,
+      priceActionNarrative: `On the ${timeframe} chart ${symbol} is ${priceChangePct >= 0 ? 'up' : 'down'} ${Math.abs(priceChangePct)}% over the window. Price ₹${currentPrice} vs EMA 9 ₹${telemetry.emaStructure.ema9} and EMA 21 ₹${telemetry.emaStructure.ema21} (${telemetry.emaStructure.alignment}). Pattern: ${telemetry.detectedPattern}.`,
       confluenceFactors: [
-        `RSI (14) sitting at ${telemetry.rsi14} indicates balanced momentum with ample runway before overbought thresholds.`,
-        `MACD Histogram is ${telemetry.macd.histogram >= 0 ? '+' : ''}${telemetry.macd.histogram} signaling ${telemetry.macd.trend.toLowerCase()}.`,
-        `Dynamic Pivot Points establish strong horizontal liquidity near ₹${telemetry.pivotPoint}.`,
-        `Volume footprint indicates ${telemetry.volumeRatio}x average exchange participation.`,
+        `RSI (14) is ${telemetry.rsi14} (${telemetry.rsiCondition.toLowerCase()}).`,
+        macd
+          ? `MACD histogram ${macd.histogram >= 0 ? '+' : ''}${macd.histogram} (${macd.trend.toLowerCase()}).`
+          : `MACD not available: ${MACD_MIN_BARS} bars needed.`,
+        `20-bar range levels: support ₹${telemetry.supportLevels[0]}, pivot ₹${telemetry.pivotPoint}, resistance ₹${telemetry.resistanceLevels[0]}.`,
+        telemetry.volumeRatio !== null
+          ? `Latest volume is ${telemetry.volumeRatio}x the recent average.`
+          : 'No volume data, so volume is not part of this reading.',
       ],
       riskFactors: [
-        `Broad NSE index volatility and headline macro risk may induce intraday whip.`,
-        `Immediate structural invalidation triggers if price closes decisively below ₹${stopLoss}.`,
+        ...telemetry.dataQuality.notes,
+        `The setup is invalid on a close beyond ₹${stopLoss}.`,
       ],
-      institutionalVerdict: `${signal} recommended for ${horizon}. Asymmetric risk-to-reward ratio of ${riskRewardRatio} justifies disciplined tactical capital allocation.`,
+      institutionalVerdict: `${signal} for ${horizon}, based on ${agreement}. Risk to reward to the first target is ${riskRewardRatio}.`,
     };
 
     return {
@@ -397,17 +419,11 @@ export class AiTradingPredictionService {
       technicalTelemetry: telemetry,
       tradeSetup,
       institutionalAnalysis,
-      engineModel: 'IPOLENS Quantitative Algorithmic Engine',
+      engineModel: 'IPOLENS rule-based technical engine (RSI, EMA, MACD, range levels)',
       generatedAt: new Date().toISOString(),
     };
   }
 
-  /**
-   * Main Predictive Analysis Pipeline:
-   * 1. Precomputes indicator telemetry
-   * 2. Synthesizes with Google Gemini 2.5 Flash if API key is active
-   * 3. Falls back gracefully to deterministic quantitative engine
-   */
   /**
    * Technical analysis of real price data: indicators and a rule-based setup, optionally with a
    * Gemini-written review (`useAi`, signed-in users only). Educational, not investment advice.
@@ -431,7 +447,6 @@ export class AiTradingPredictionService {
 
     const telemetry = this.computeTelemetry(candles, currentPrice);
     const base = this.generateAlgorithmicPrediction(cleanSymbol, companyName, timeframe, currentPrice, priceChange, priceChangePct, telemetry);
-    base.engineModel = 'IPOLENS rule-based technical engine (RSI, EMA, MACD, pivots)';
     if (!opts.useAi || !aiEnv().GEMINI_API_KEY) {
       return { prediction: base, aiNarrative: opts.useAi ? 'unavailable' : 'not-requested' };
     }
@@ -440,6 +455,8 @@ export class AiTradingPredictionService {
       .slice(-12)
       .map((c) => `[${c.time}: O ${c.open} H ${c.high} L ${c.low} C ${c.close}${c.volume ? ` V ${c.volume}` : ''}]`)
       .join('\n');
+    const macd = telemetry.macd;
+    const quality = telemetry.dataQuality;
     const safeName = String(companyName).slice(0, 150).replace(/[<>`]/g, '');
     try {
       // Interactive: a short budget (fast model, one try each, two models), then the rule-based result.
@@ -459,9 +476,12 @@ export class AiTradingPredictionService {
         prompt: [
           `Stock: ${safeName} (${cleanSymbol}), timeframe ${timeframe}.`,
           `Current price ₹${currentPrice.toFixed(2)} (${priceChange >= 0 ? '+' : ''}${priceChangePct}% over the window).`,
-          `RSI(14) ${telemetry.rsi14} (${telemetry.rsiCondition}); EMA9 ${telemetry.emaStructure.ema9}, EMA21 ${telemetry.emaStructure.ema21}, SMA50 ${telemetry.emaStructure.sma50} (${telemetry.emaStructure.alignment});`,
-          `MACD ${telemetry.macd.macdLine} / signal ${telemetry.macd.signalLine} / hist ${telemetry.macd.histogram} (${telemetry.macd.trend});`,
-          `Volume ${telemetry.volumeRatio}x of average (${telemetry.volumeTrend}); supports ₹${telemetry.supportLevels.join(', ₹')}; resistances ₹${telemetry.resistanceLevels.join(', ₹')}; pivot ₹${telemetry.pivotPoint}; pattern: ${telemetry.detectedPattern}.`,
+          `RSI(14) ${telemetry.rsi14} (${telemetry.rsiCondition}); EMA9 ${telemetry.emaStructure.ema9}, EMA21 ${telemetry.emaStructure.ema21}, SMA50 ${telemetry.emaStructure.sma50 ?? 'n/a'} (${telemetry.emaStructure.alignment});`,
+          macd
+            ? `MACD ${macd.macdLine} / signal ${macd.signalLine} / hist ${macd.histogram} (${macd.trend});`
+            : 'MACD: not available (too few bars), do not infer it;',
+          `Volume: ${telemetry.volumeRatio !== null ? `${telemetry.volumeRatio}x of average (${telemetry.volumeTrend})` : 'no data, do not infer it'}; 20-bar range levels: supports ₹${telemetry.supportLevels.join(', ₹')}; resistances ₹${telemetry.resistanceLevels.join(', ₹')}; pivot ₹${telemetry.pivotPoint}; pattern: ${telemetry.detectedPattern}.`,
+          `Data quality: ${quality.level}${quality.notes.length ? ` (${quality.notes.join(' ')})` : ''}. With limited data keep conviction at or below ${LIMITED_DATA_MAX_CONVICTION}.`,
           `Rule-based setup for reference: ${base.signal}, entry ₹${base.tradeSetup.entryRange.low}-${base.tradeSetup.entryRange.high}, T1 ₹${base.tradeSetup.target1}, T2 ₹${base.tradeSetup.target2}, stop ₹${base.tradeSetup.stopLoss}.`,
           'Recent candles:',
           recent,
@@ -484,7 +504,7 @@ export class AiTradingPredictionService {
         prediction: {
           ...base,
           signal: ai.signal,
-          convictionScore: Math.round(ai.convictionScore),
+          convictionScore: Math.round(Math.min(ai.convictionScore, quality.level === 'Limited' ? LIMITED_DATA_MAX_CONVICTION : 100)),
           trendDirection: ai.trendDirection,
           actionSummary: ai.actionSummary,
           tradeSetup: {
@@ -504,7 +524,8 @@ export class AiTradingPredictionService {
           institutionalAnalysis: {
             priceActionNarrative: ai.priceActionNarrative,
             confluenceFactors: ai.confluenceFactors.length ? ai.confluenceFactors : base.institutionalAnalysis.confluenceFactors,
-            riskFactors: ai.riskFactors.length ? ai.riskFactors : base.institutionalAnalysis.riskFactors,
+            // Data-quality notes always stay, whatever the model wrote.
+            riskFactors: [...quality.notes, ...(ai.riskFactors.length ? ai.riskFactors : base.institutionalAnalysis.riskFactors.slice(quality.notes.length))],
             institutionalVerdict: ai.verdict,
           },
           engineModel: `${usedModels[0] ?? `Gemini (${process.env.GEMINI_TRADING_MODEL || 'gemini-flash-lite-latest'})`} review of rule-based indicators`,
@@ -518,6 +539,9 @@ export class AiTradingPredictionService {
 }
 
 export const MIN_BARS = 15;
+
+/** Highest conviction shown when MACD, real highs and lows, or volume are missing. */
+export const LIMITED_DATA_MAX_CONVICTION = 60;
 
 export class InsufficientPriceDataError extends Error {
   constructor(
