@@ -342,7 +342,7 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
                               issuePrice: item.issuePrice,
                               listingPrice: item.listingPrice,
                             })}
-                            title="Open Real-Time Interactive Chart (TradingView & Native)"
+                            title="Open live chart"
                             className="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500 text-cyan-300 hover:text-black font-semibold text-xs border border-cyan-500/30 transition cursor-pointer flex items-center gap-1.5 shadow-sm"
                           >
                             <BarChart2 className="w-3.5 h-3.5" />

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -18,16 +18,15 @@ import {
   Clock,
   ArrowUpRight,
   ArrowDownRight,
-  Zap,
   ScanSearch,
   Activity,
 } from 'lucide-react';
 import { CandleData } from '@/types/ipo';
-import { TradingViewChart } from './radar/TradingViewChart';
 import { AiStockPrediction } from '@/types/ai-prediction';
 import { AiStockPredictionPanel } from './charts/AiStockPredictionPanel';
 import { requestAiPrediction } from '@/lib/client/aiPrediction';
 import { cachedJson, radarCandlesUrl, TTL } from '@/lib/client/marketPrefetch';
+import { useElementWidth } from '@/hooks/useElementWidth';
 
 interface NseLiveChartProps {
   instrumentKey: string;
@@ -56,7 +55,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
   const [activeDisplaySymbol, setActiveDisplaySymbol] = useState<string>(initialDisplaySymbol);
   const displaySymbol = activeDisplaySymbol;
   const [selectedTf, setSelectedTf] = useState<string>('1D');
-  const [chartMode, setChartMode] = useState<'candle' | 'line' | 'tradingview'>('candle');
+  const [chartMode, setChartMode] = useState<'candle' | 'line'>('candle');
   const [candles, setCandles] = useState<CandleData[]>([]);
 
   // New instrument from the parent: reset to it (adjusting state during render, not in an effect).
@@ -72,7 +71,6 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
   const [loading, setLoading] = useState<boolean>(true);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [mousePos, setMousePos] = useState<{ x: number; y: number } | null>(null);
-  const [dimensions, setDimensions] = useState<{ width: number; height: number }>({ width: 700, height });
 
   // AI Stock Trading & Prediction state
   const [showAiPrediction, setShowAiPrediction] = useState<boolean>(true);
@@ -81,22 +79,11 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
   const [aiError, setAiError] = useState<string | null>(null);
   const [showOverlayLines, setShowOverlayLines] = useState<boolean>(true);
 
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  // Resize handler
-  useEffect(() => {
-    const handleResize = () => {
-      if (containerRef.current) {
-        setDimensions({
-          width: Math.max(containerRef.current.clientWidth, 320),
-          height,
-        });
-      }
-    };
-    handleResize();
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, [height]);
+  // Content-box width of the chart canvas (its padding excluded, so the price axis is never clipped).
+  const [containerRef, measuredWidth] = useElementWidth<HTMLDivElement>();
+  // Phones get a shorter chart and a slimmer price axis so the candles keep most of the width.
+  const isNarrow = measuredWidth > 0 && measuredWidth < 480;
+  const dimensions = { width: measuredWidth, height: isNarrow ? Math.min(height, 340) : height };
 
   // Fetch AI Trading Prediction
   const fetchAiPrediction = async (currentCandles: CandleData[] = candles, force: boolean = false) => {
@@ -161,13 +148,19 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
   const priceChangePct = previousPrice > 0 ? Number(((priceChange / previousPrice) * 100).toFixed(2)) : 0;
   const isPositive = priceChange >= 0;
 
+  // SVG layout metrics
+  const paddingLeft = isNarrow ? 4 : 14;
+  const paddingRight = isNarrow ? 62 : 75; // Room for the right-side price axis and AI level badges
+  const badgeW = paddingRight - 7;
+  const chartWidth = Math.max(dimensions.width - paddingLeft - paddingRight, 100);
+  // Keep candles at least ~6px apart: on a narrow screen show only the most recent ones.
+  const maxVisibleCandles = Math.max(20, Math.floor(chartWidth / 6));
+
   // Windowed candles for crisp SVG rendering (limit to 55 for 1D for bold readable candles)
   const displayCandles = useMemo(() => {
-    if (selectedTf === '1D' && candles.length > 55) {
-      return candles.slice(-55);
-    }
-    return candles;
-  }, [candles, selectedTf]);
+    const limit = selectedTf === '1D' ? Math.min(55, maxVisibleCandles) : maxVisibleCandles;
+    return candles.length > limit ? candles.slice(-limit) : candles;
+  }, [candles, selectedTf, maxVisibleCandles]);
 
   // Price scale
   const { minPrice, maxPrice, maxVolume, priceRange } = useMemo(() => {
@@ -195,18 +188,14 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
     };
   }, [displayCandles]);
 
-  // SVG layout metrics
-  const paddingLeft = 14;
-  const paddingRight = 75; // Ample room for right-side price axis and AI level badges
   const priceTop = 20;
   const priceHeight = dimensions.height - 145;
   const volTop = dimensions.height - 105;
   const volHeight = 60;
-  const chartWidth = Math.max(dimensions.width - paddingLeft - paddingRight, 100);
 
   const candleCount = displayCandles.length;
   const barWidth = candleCount > 0 ? chartWidth / candleCount : 10;
-  const bodyWidth = Math.max(4, Math.min(14, barWidth * 0.72));
+  const bodyWidth = Math.max(2, Math.min(14, barWidth * 0.72));
 
   const getY = (val: number) => priceTop + ((maxPrice - val) / priceRange) * priceHeight;
   const getPriceAtY = (y: number) => maxPrice - ((y - priceTop) / priceHeight) * priceRange;
@@ -219,11 +208,12 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
       levels.push({ price: p, y: getY(p) });
     }
     return levels;
-  }, [minPrice, priceRange, maxPrice]);
+  }, [minPrice, priceRange, maxPrice, priceHeight]);
 
   const activeCandle = hoverIndex !== null && displayCandles[hoverIndex] ? displayCandles[hoverIndex] : null;
 
-  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+  // Pointer events cover mouse hover and touch/pen scrubbing alike.
+  const handleMouseMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
@@ -299,17 +289,6 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
               <span>Line</span>
             </button>
             <button
-              onClick={() => setChartMode('tradingview')}
-              className={`px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer flex items-center gap-1 ${
-                chartMode === 'tradingview'
-                  ? 'bg-purple-500 text-white'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Zap className="w-3 h-3" />
-              <span>TradingView Live</span>
-            </button>
-            <button
               onClick={() => setShowAiPrediction(!showAiPrediction)}
               className={`px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer flex items-center gap-1.5 ${
                 showAiPrediction
@@ -324,47 +303,41 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
         </div>
 
         {/* Sub-strip: Timeframe Pills & Refresh */}
-        {chartMode !== 'tradingview' && (
-          <div className="flex items-center justify-between border-t border-white/5 pt-2 text-xs">
-            <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-900 border border-white/5">
-              {TIMEFRAMES.map((tf) => (
-                <button
-                  key={tf.value}
-                  onClick={() => setSelectedTf(tf.value)}
-                  className={`px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer ${
-                    selectedTf === tf.value
-                      ? 'bg-white/20 text-white shadow-sm'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {tf.label}
-                </button>
-              ))}
-            </div>
-
-            <button
-              onClick={() => fetchCandles(selectedTf, true)}
-              disabled={loading}
-              title="Refresh Candles"
-              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white border border-white/10 transition cursor-pointer flex items-center gap-1.5 text-xs font-mono"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-cyan-400' : ''}`} />
-              <span className="hidden sm:inline">Refresh</span>
-            </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/5 pt-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1 p-0.5 rounded-lg bg-slate-900 border border-white/5">
+            {TIMEFRAMES.map((tf) => (
+              <button
+                key={tf.value}
+                onClick={() => setSelectedTf(tf.value)}
+                className={`px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer ${
+                  selectedTf === tf.value
+                    ? 'bg-white/20 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {tf.label}
+              </button>
+            ))}
           </div>
-        )}
+
+          <button
+            onClick={() => fetchCandles(selectedTf, true)}
+            disabled={loading}
+            title="Refresh Candles"
+            className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white border border-white/10 transition cursor-pointer flex items-center gap-1.5 text-xs font-mono"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-cyan-400' : ''}`} />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>
+        </div>
       </div>
 
       {/* Chart Canvas */}
       <div
         ref={containerRef}
-        className="relative rounded-2xl overflow-hidden bg-canvas border border-white/10 p-3 sm:p-4 shadow-xl min-h-[360px] flex items-center justify-center"
+        className="relative rounded-2xl overflow-hidden bg-canvas border border-white/10 p-2 sm:p-4 shadow-xl min-h-[300px] sm:min-h-[360px] flex items-center justify-center"
       >
-        {chartMode === 'tradingview' ? (
-          <div className="w-full h-full min-h-[420px]">
-            <TradingViewChart symbol={displaySymbol} height={dimensions.height || 420} />
-          </div>
-        ) : loading && candles.length === 0 ? (
+        {loading && candles.length === 0 ? (
           /* Loading Skeleton */
           <div className="w-full h-80 flex flex-col items-center justify-center gap-3">
             <RefreshCw className="w-6 h-6 text-cyan-400 animate-spin" />
@@ -387,13 +360,6 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setChartMode('tradingview')}
-                className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 text-xs font-semibold transition cursor-pointer"
-              >
-                Switch to TradingView Live
-              </button>
               <button
                 type="button"
                 onClick={() => fetchCandles(selectedTf, true)}
@@ -419,15 +385,19 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
               </div>
             )}
 
+            {dimensions.width === 0 ? (
+              <div style={{ height: dimensions.height }} />
+            ) : (
             <svg
               width={dimensions.width}
               height={dimensions.height}
-              onMouseMove={handleMouseMove}
-              onMouseLeave={() => {
+              onPointerMove={handleMouseMove}
+              onPointerDown={handleMouseMove}
+              onPointerLeave={() => {
                 setHoverIndex(null);
                 setMousePos(null);
               }}
-              className="overflow-visible block cursor-crosshair"
+              className="overflow-visible block cursor-crosshair touch-pan-y"
             >
               {/* Price Grid Lines */}
               {priceGridLevels.map((lvl, i) => (
@@ -471,7 +441,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
                       <rect
                         x={paddingLeft + chartWidth + 4}
                         y={getY(aiPrediction.tradeSetup.target2) - 8}
-                        width={68}
+                        width={badgeW}
                         height={16}
                         fill="#083344"
                         rx={3}
@@ -479,7 +449,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
                         strokeWidth={0.75}
                       />
                       <text
-                        x={paddingLeft + chartWidth + 38}
+                        x={paddingLeft + chartWidth + 4 + badgeW / 2}
                         y={getY(aiPrediction.tradeSetup.target2) + 4}
                         fill="#cffafe"
                         fontSize={8.5}
@@ -508,7 +478,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
                       <rect
                         x={paddingLeft + chartWidth + 4}
                         y={getY(aiPrediction.tradeSetup.target1) - 8}
-                        width={68}
+                        width={badgeW}
                         height={16}
                         fill="#064e3b"
                         rx={3}
@@ -516,7 +486,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
                         strokeWidth={0.75}
                       />
                       <text
-                        x={paddingLeft + chartWidth + 38}
+                        x={paddingLeft + chartWidth + 4 + badgeW / 2}
                         y={getY(aiPrediction.tradeSetup.target1) + 4}
                         fill="#a7f3d0"
                         fontSize={8.5}
@@ -545,7 +515,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
                       <rect
                         x={paddingLeft + chartWidth + 4}
                         y={getY(aiPrediction.tradeSetup.stopLoss) - 8}
-                        width={68}
+                        width={badgeW}
                         height={16}
                         fill="#881337"
                         rx={3}
@@ -553,7 +523,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
                         strokeWidth={0.75}
                       />
                       <text
-                        x={paddingLeft + chartWidth + 38}
+                        x={paddingLeft + chartWidth + 4 + badgeW / 2}
                         y={getY(aiPrediction.tradeSetup.stopLoss) + 4}
                         fill="#fecdd3"
                         fontSize={8.5}
@@ -643,13 +613,14 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
 
               {/* Time Labels */}
               {displayCandles.map((c, i) => {
-                const step = Math.max(6, Math.floor(candleCount / 6));
-                if (i % step !== 0 && i !== candleCount - 1) return null;
+                // About one label per 64px, so times never run together on a phone.
+                const step = Math.max(6, Math.ceil(candleCount / Math.max(2, Math.floor(chartWidth / 64))));
+                if (i % step !== 0) return null;
                 const centerX = paddingLeft + i * barWidth + barWidth / 2;
                 return (
                   <text
                     key={`time-${i}`}
-                    x={centerX}
+                    x={Math.min(Math.max(centerX, paddingLeft + 22), paddingLeft + chartWidth - 22)}
                     y={dimensions.height - 10}
                     textAnchor="middle"
                     fill="#64748b"
@@ -704,10 +675,11 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
                 </g>
               )}
             </svg>
+            )}
           </div>
         ) : (
           /* Area Line View */
-          <div className="w-full h-80 pt-2">
+          <div className="w-full h-64 sm:h-80 pt-2">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={candles}>
                 <defs>
@@ -717,10 +689,11 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="time" stroke="#64748b" fontSize={10} tickLine={false} axisLine={false} />
+                <XAxis dataKey="time" stroke="#64748b" fontSize={10} tickLine={false} axisLine={false} minTickGap={24} />
                 <YAxis
                   stroke="#64748b"
                   fontSize={10}
+                  width={52}
                   domain={[minPrice, maxPrice]}
                   tickLine={false}
                   axisLine={false}

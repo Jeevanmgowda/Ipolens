@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -12,7 +12,6 @@ import {
   ReferenceLine,
 } from 'recharts';
 import {
-  Activity,
   BarChart2,
   TrendingUp,
   RefreshCw,
@@ -25,9 +24,9 @@ import {
   Zap,
 } from 'lucide-react';
 import { MarketQuoteData, MarketOhlcCandle } from '@/types/liveMarket';
-import { TradingViewChart } from '../radar/TradingViewChart';
 import { AiStockPrediction } from '@/types/ai-prediction';
 import { AiStockPredictionPanel } from '../charts/AiStockPredictionPanel';
+import { useElementWidth } from '@/hooks/useElementWidth';
 import { requestAiPrediction } from '@/lib/client/aiPrediction';
 import { cachedJson, stockOhlcUrl, stockQuoteUrl, TTL } from '@/lib/client/marketPrefetch';
 
@@ -58,34 +57,26 @@ interface CandlestickViewProps {
 }
 
 const CandlestickView: React.FC<CandlestickViewProps> = ({ candles, quote, timeframe }) => {
-  const containerRef = useRef<HTMLDivElement>(null);
+  const [containerRef, measuredWidth] = useElementWidth<HTMLDivElement>();
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [mousePos, setMousePos] = useState<{ x: number; y: number } | null>(null);
-  const [dimensions, setDimensions] = useState<{ width: number; height: number }>({ width: 700, height: 400 });
+  // Phones get a shorter chart and a slimmer price axis so the candles keep most of the width.
+  const isNarrow = measuredWidth > 0 && measuredWidth < 480;
+  const dimensions = { width: measuredWidth, height: isNarrow ? 320 : 400 };
 
-  useEffect(() => {
-    const handleResize = () => {
-      if (containerRef.current) {
-        const { clientWidth } = containerRef.current;
-        setDimensions({
-          width: Math.max(clientWidth, 320),
-          height: 400,
-        });
-      }
-    };
-    handleResize();
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
+  // Layout boundaries
+  const paddingLeft = isNarrow ? 4 : 12;
+  const paddingRight = isNarrow ? 56 : 65; // Right price axis
+  const chartWidth = Math.max(dimensions.width - paddingLeft - paddingRight, 100);
+  // Keep candles at least ~6px apart: on a narrow screen show only the most recent ones.
+  const maxVisibleCandles = Math.max(20, Math.floor(chartWidth / 6));
 
   // Limit dense intraday candles to a visible window for optimal readability
   const displayCandles = useMemo(() => {
     if (!candles || candles.length === 0) return [];
-    if (candles.length > 70 && timeframe === '1m') {
-      return candles.slice(-70);
-    }
-    return candles;
-  }, [candles, timeframe]);
+    const limit = timeframe === '1m' ? Math.min(70, maxVisibleCandles) : maxVisibleCandles;
+    return candles.length > limit ? candles.slice(-limit) : candles;
+  }, [candles, timeframe, maxVisibleCandles]);
 
   const { minPrice, maxPrice, maxVolume, priceRange } = useMemo(() => {
     if (displayCandles.length === 0) {
@@ -110,14 +101,10 @@ const CandlestickView: React.FC<CandlestickViewProps> = ({ candles, quote, timef
     };
   }, [displayCandles]);
 
-  // Layout boundaries
-  const paddingLeft = 12;
-  const paddingRight = 65; // Right price axis
   const priceTop = 16;
-  const priceHeight = 260;
-  const volTop = 290;
-  const volHeight = 75;
-  const chartWidth = Math.max(dimensions.width - paddingLeft - paddingRight, 100);
+  const priceHeight = dimensions.height - 140;
+  const volTop = dimensions.height - 110;
+  const volHeight = isNarrow ? 60 : 75;
 
   const candleCount = displayCandles.length;
   const barWidth = candleCount > 0 ? chartWidth / candleCount : 10;
@@ -137,11 +124,12 @@ const CandlestickView: React.FC<CandlestickViewProps> = ({ candles, quote, timef
       levels.push({ price: p, y: getY(p) });
     }
     return levels;
-  }, [minPrice, priceRange, maxPrice]);
+  }, [minPrice, priceRange, maxPrice, priceHeight]);
 
   const activeCandle = hoverIndex !== null && displayCandles[hoverIndex] ? displayCandles[hoverIndex] : null;
 
-  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+  // Pointer events cover mouse hover and touch/pen scrubbing alike.
+  const handleMouseMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
@@ -214,13 +202,17 @@ const CandlestickView: React.FC<CandlestickViewProps> = ({ candles, quote, timef
         </div>
       )}
 
-      {/* SVG Canvas for High-Performance Chart Rendering */}
+      {/* SVG Canvas for High-Performance Chart Rendering (drawn once the width is known) */}
+      {dimensions.width === 0 ? (
+        <div style={{ height: dimensions.height }} />
+      ) : (
       <svg
         width={dimensions.width}
         height={dimensions.height}
-        onMouseMove={handleMouseMove}
-        onMouseLeave={handleMouseLeave}
-        className="overflow-visible block cursor-crosshair"
+        onPointerMove={handleMouseMove}
+        onPointerDown={handleMouseMove}
+        onPointerLeave={handleMouseLeave}
+        className="overflow-visible block cursor-crosshair touch-pan-y"
       >
         <defs>
           <linearGradient id="gridDashes" x1="0" y1="0" x2="1" y2="0">
@@ -368,13 +360,14 @@ const CandlestickView: React.FC<CandlestickViewProps> = ({ candles, quote, timef
 
         {/* 5. Time X-Axis Ticks (spaced every ~8-12 candles) */}
         {displayCandles.map((c, i) => {
-          const step = Math.max(6, Math.floor(candleCount / 7));
-          if (i % step !== 0 && i !== candleCount - 1) return null;
+          // About one label per 64px, so times never run together on a phone.
+          const step = Math.max(6, Math.ceil(candleCount / Math.max(2, Math.floor(chartWidth / 64))));
+          if (i % step !== 0) return null;
           const centerX = paddingLeft + i * barWidth + barWidth / 2;
           return (
             <text
               key={`label-${i}`}
-              x={centerX}
+              x={Math.min(Math.max(centerX, paddingLeft + 22), paddingLeft + chartWidth - 22)}
               y={dimensions.height - 12}
               textAnchor="middle"
               fill="#64748b"
@@ -432,6 +425,7 @@ const CandlestickView: React.FC<CandlestickViewProps> = ({ candles, quote, timef
           </g>
         )}
       </svg>
+      )}
     </div>
   );
 };
@@ -441,7 +435,7 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
   companyName = symbol,
   initialPrice,
 }) => {
-  const [chartType, setChartType] = useState<'candle' | 'line' | 'tradingview'>('candle');
+  const [chartType, setChartType] = useState<'candle' | 'line'>('candle');
   const [timeframe, setTimeframe] = useState<string>('1m');
   const [quote, setQuote] = useState<MarketQuoteData | null>(null);
   const [candles, setCandles] = useState<MarketOhlcCandle[]>([]);
@@ -687,7 +681,7 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
           </div>
         </div>
 
-        {/* View Switcher: Upstox Candles vs Upstox Line vs TradingView Interactive */}
+        {/* View Switcher: Upstox Candles vs Upstox Line */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center p-1 rounded-xl bg-slate-900 border border-white/10 text-xs">
             <button
@@ -714,17 +708,6 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
               <span>Line</span>
             </button>
 
-            <button
-              onClick={() => setChartType('tradingview')}
-              className={`px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer flex items-center gap-1.5 ${
-                chartType === 'tradingview'
-                  ? 'bg-purple-500 text-white'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Activity className="w-3.5 h-3.5" />
-              <span>TradingView Live</span>
-            </button>
 
             <button
               onClick={() => setShowAiPrediction(!showAiPrediction)}
@@ -751,70 +734,66 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
       </div>
 
       {/* Timeframe Selector & 24h Metrics Strip (Only for Native Upstox Chart Modes) */}
-      {chartType !== 'tradingview' && (
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-2">
-          {/* Timeframe Buttons */}
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-900/80 border border-white/10 text-xs overflow-x-auto">
-            {TIMEFRAMES.map((tf) => (
-              <button
-                key={tf.value}
-                onClick={() => setTimeframe(tf.value)}
-                className={`px-3 py-1 rounded-lg font-semibold whitespace-nowrap transition cursor-pointer ${
-                  timeframe === tf.value
-                    ? 'bg-white/20 text-white shadow-sm'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                {tf.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Real-time OHLC & Day Range Telemetry */}
-          {quote && (
-            <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
-              <div className="flex items-center gap-3 text-slate-400 bg-white/5 px-3 py-1.5 rounded-xl border border-white/5">
-                <span>
-                  O: <strong className="text-white">₹{quote.open}</strong>
-                </span>
-                <span>
-                  H: <strong className="text-emerald-400">₹{quote.high}</strong>
-                </span>
-                <span>
-                  L: <strong className="text-rose-400">₹{quote.low}</strong>
-                </span>
-                <span>
-                  Prev: <strong className="text-slate-300">₹{quote.previousClose}</strong>
-                </span>
-                <span>
-                  Vol: <strong className="text-cyan-300">{quote.volume.toLocaleString('en-IN')}</strong>
-                </span>
-              </div>
-
-              {/* Day Range Bar */}
-              {hasDayRange && (
-              <div className="hidden sm:flex items-center gap-2 bg-white/5 px-3 py-1.5 rounded-xl border border-white/5 text-[11px]">
-                <span className="text-slate-400">Day:</span>
-                <span className="text-slate-300">₹{dayLow.toFixed(1)}</span>
-                <div className="w-16 h-1.5 bg-slate-800 rounded-full overflow-hidden relative">
-                  <div
-                    className="h-full bg-slate-300 rounded-full"
-                    style={{ width: `${dayPercent}%` }}
-                  />
-                </div>
-                <span className="text-slate-300">₹{dayHigh.toFixed(1)}</span>
-              </div>
-              )}
-            </div>
-          )}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-2">
+        {/* Timeframe Buttons */}
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-900/80 border border-white/10 text-xs overflow-x-auto">
+          {TIMEFRAMES.map((tf) => (
+            <button
+              key={tf.value}
+              onClick={() => setTimeframe(tf.value)}
+              className={`px-3 py-1 rounded-lg font-semibold whitespace-nowrap transition cursor-pointer ${
+                timeframe === tf.value
+                  ? 'bg-white/20 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {tf.label}
+            </button>
+          ))}
         </div>
-      )}
+
+        {/* Real-time OHLC & Day Range Telemetry */}
+        {quote && (
+          <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
+            <div className="flex items-center gap-3 text-slate-400 bg-white/5 px-3 py-1.5 rounded-xl border border-white/5">
+              <span>
+                O: <strong className="text-white">₹{quote.open}</strong>
+              </span>
+              <span>
+                H: <strong className="text-emerald-400">₹{quote.high}</strong>
+              </span>
+              <span>
+                L: <strong className="text-rose-400">₹{quote.low}</strong>
+              </span>
+              <span>
+                Prev: <strong className="text-slate-300">₹{quote.previousClose}</strong>
+              </span>
+              <span>
+                Vol: <strong className="text-cyan-300">{quote.volume.toLocaleString('en-IN')}</strong>
+              </span>
+            </div>
+
+            {/* Day Range Bar */}
+            {hasDayRange && (
+            <div className="hidden sm:flex items-center gap-2 bg-white/5 px-3 py-1.5 rounded-xl border border-white/5 text-[11px]">
+              <span className="text-slate-400">Day:</span>
+              <span className="text-slate-300">₹{dayLow.toFixed(1)}</span>
+              <div className="w-16 h-1.5 bg-slate-800 rounded-full overflow-hidden relative">
+                <div
+                  className="h-full bg-slate-300 rounded-full"
+                  style={{ width: `${dayPercent}%` }}
+                />
+              </div>
+              <span className="text-slate-300">₹{dayHigh.toFixed(1)}</span>
+            </div>
+            )}
+          </div>
+        )}
+      </div>
 
       {/* Chart Canvas Container */}
-      <div className="rounded-2xl overflow-hidden bg-canvas border border-white/10 p-3 sm:p-4 shadow-2xl relative min-h-[420px]">
-        {chartType === 'tradingview' ? (
-          <TradingViewChart symbol={cleanSymbol} height={480} />
-        ) : loading && candles.length === 0 ? (
+      <div className="rounded-2xl overflow-hidden bg-canvas border border-white/10 p-2 sm:p-4 shadow-2xl relative min-h-[340px] sm:min-h-[420px]">
+        {loading && candles.length === 0 ? (
           <div className="h-96 flex flex-col items-center justify-center gap-2.5">
             <RefreshCw className="w-6 h-6 text-cyan-400 animate-spin" />
             <span className="text-xs text-slate-400 font-mono">Fetching exchange candles...</span>
@@ -836,7 +815,7 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
           <CandlestickView candles={candles} quote={quote} timeframe={timeframe} />
         ) : (
           /* Upstox Real-Time Area Line Chart */
-          <div className="h-96 w-full pt-2">
+          <div className="h-72 sm:h-96 w-full pt-2">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={candles}>
                 <defs>
@@ -846,10 +825,11 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="time" stroke="#64748b" fontSize={10} tickLine={false} axisLine={false} />
+                <XAxis dataKey="time" stroke="#64748b" fontSize={10} tickLine={false} axisLine={false} minTickGap={24} />
                 <YAxis
                   stroke="#64748b"
                   fontSize={10}
+                  width={52}
                   domain={[minPrice, maxPrice]}
                   tickLine={false}
                   axisLine={false}

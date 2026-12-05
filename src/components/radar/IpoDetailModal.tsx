@@ -288,14 +288,14 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-start justify-center p-0 sm:p-6 bg-black/80 backdrop-blur-md overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label={`${detail?.companyName || symbol} details`}
     >
-      <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl bg-surface border border-white/10 shadow-2xl overflow-hidden my-auto sm:my-4">
+      <div className="relative w-full max-w-4xl h-dvh sm:h-auto sm:max-h-[92vh] flex flex-col rounded-none sm:rounded-2xl bg-surface border-0 sm:border border-white/10 shadow-2xl overflow-hidden my-0 sm:my-4">
         {/* Modal Header */}
-        <div className="p-5 sm:p-6 border-b border-white/10 flex items-start justify-between bg-slate-950/60 shrink-0">
+        <div className="p-4 sm:p-6 border-b border-white/10 flex items-start justify-between bg-slate-950/60 shrink-0">
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-2">
               <span className="px-2.5 py-0.5 rounded text-xs font-mono font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
@@ -1148,7 +1148,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
         </div>
 
         {/* Modal Footer Actions */}
-        <div className="p-4 border-t border-white/10 bg-slate-950/70 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="p-3 sm:p-4 border-t border-white/10 bg-slate-950/70 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="text-xs text-slate-400">
             {isListed ? 'Listed on NSE/BSE • Quotes may be delayed' : 'Primary market issue • Figures from public sources'}
           </div>

@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect } from 'react';
 import { IpoChartResponse, IpoChartPoint } from '@/types/listedIpo';
-import { TradingViewChart } from './TradingViewChart';
 import {
   X,
   TrendingUp,
@@ -15,7 +14,6 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   BarChart2,
-  Activity,
   Layers,
   ExternalLink,
   ShieldCheck,
@@ -65,13 +63,11 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  const [chartMode, setChartMode] = useState<'tradingview' | 'native'>('tradingview');
   const [range, setRange] = useState<string>('1mo');
   const [chartData, setChartData] = useState<IpoChartResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [hoveredPoint, setHoveredPoint] = useState<{ price: number; date: string } | null>(null);
-  const [useBenchmark, setUseBenchmark] = useState<boolean>(false);
 
   // AI Stock Trading & Prediction state
   const [showAiPrediction, setShowAiPrediction] = useState<boolean>(true);
@@ -143,9 +139,6 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
   // Determine if this is an unlisted primary market IPO
   const isUnlisted = !loading && !chartData;
 
-  // Symbol to pass to TradingView
-  // If unlisted on secondary market, default to NIFTY benchmark so TradingView doesn't show "Symbol doesn't exist"
-  const tvSymbolToUse = isUnlisted || useBenchmark ? 'NIFTY' : cleanSymbol;
 
   const isPositive = (chartData?.change ?? 0) >= 0;
   const strokeColor = isPositive ? '#10b981' : '#f43f5e';
@@ -169,11 +162,11 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
       : null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/85 backdrop-blur-md p-3 sm:p-6 flex items-start justify-center">
-      {/* Modal Container: Starts at the top, max-h-[92vh] to fit gracefully inside viewport */}
-      <div className="relative w-full max-w-5xl rounded-2xl bg-surface border border-white/10 shadow-2xl overflow-hidden my-4 sm:my-6 flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/85 backdrop-blur-md p-0 sm:p-6 flex items-start justify-center">
+      {/* Modal Container: full screen on phones; on larger screens starts at the top, max-h-[92vh] to fit inside the viewport */}
+      <div className="relative w-full max-w-5xl rounded-none sm:rounded-2xl bg-surface border-0 sm:border border-white/10 shadow-2xl overflow-hidden my-0 sm:my-6 flex flex-col h-dvh sm:h-auto sm:max-h-[92vh]">
         {/* Sticky Header: Locked at the top of the modal, never pushed off-screen */}
-        <div className="shrink-0 p-4 sm:p-5 border-b border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-surface z-20">
+        <div className="shrink-0 p-3 sm:p-5 border-b border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 bg-surface z-20">
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="px-2.5 py-0.5 rounded text-xs font-mono font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
@@ -229,29 +222,7 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
           {/* Right Action Bar */}
           <div className="flex flex-wrap items-center gap-2">
             {/* Chart Engine Switcher */}
-            <div className="flex items-center bg-slate-900 p-1 rounded-xl border border-white/10 text-xs">
-              <button
-                onClick={() => setChartMode('tradingview')}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer flex items-center gap-1.5 ${
-                  chartMode === 'tradingview'
-                    ? 'bg-purple-500 text-white'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Activity className="w-3.5 h-3.5" />
-                <span>TradingView Live</span>
-              </button>
-              <button
-                onClick={() => setChartMode('native')}
-                className={`px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer flex items-center gap-1.5 ${
-                  chartMode === 'native'
-                    ? 'bg-cyan-500 text-black'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <BarChart2 className="w-3.5 h-3.5" />
-                <span>Technical Stream</span>
-              </button>
+            <div className="flex flex-wrap items-center bg-slate-900 p-1 rounded-xl border border-white/10 text-xs">
               <button
                 onClick={() => setShowAiPrediction(!showAiPrediction)}
                 className={`px-3 py-1.5 rounded-lg font-semibold transition cursor-pointer flex items-center gap-1.5 ${
@@ -342,180 +313,160 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
           )}
 
           {/* Timeframe Selector Bar (when Native Stream is active) */}
-          {chartMode === 'native' && (
-            <div className="px-4 sm:px-6 py-2.5 bg-slate-950/40 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center bg-slate-900 p-1 rounded-xl border border-white/10 text-xs">
-                {TIMEFRAMES.map((tf) => (
-                  <button
-                    key={tf.value}
-                    onClick={() => setRange(tf.value)}
-                    className={`px-3 py-1 rounded-lg font-semibold transition cursor-pointer ${
-                      range === tf.value
-                        ? 'bg-cyan-500 text-black'
-                        : 'text-slate-400 hover:text-white hover:bg-white/5'
-                    }`}
-                  >
-                    {tf.label}
-                  </button>
-                ))}
-              </div>
+          <div className="px-4 sm:px-6 py-2.5 bg-slate-950/40 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center bg-slate-900 p-1 rounded-xl border border-white/10 text-xs">
+              {TIMEFRAMES.map((tf) => (
+                <button
+                  key={tf.value}
+                  onClick={() => setRange(tf.value)}
+                  className={`px-3 py-1 rounded-lg font-semibold transition cursor-pointer ${
+                    range === tf.value
+                      ? 'bg-cyan-500 text-black'
+                      : 'text-slate-400 hover:text-white hover:bg-white/5'
+                  }`}
+                >
+                  {tf.label}
+                </button>
+              ))}
+            </div>
 
-              {chartData && (
-                <div className="flex items-center gap-4 text-xs font-mono">
-                  <div className="flex items-center gap-1.5 text-slate-400">
-                    <span>Prev Close:</span>
-                    <span className="text-white font-semibold">₹{chartData.previousClose.toFixed(2)}</span>
+            {chartData && (
+              <div className="flex items-center gap-4 text-xs font-mono">
+                <div className="flex items-center gap-1.5 text-slate-400">
+                  <span>Prev Close:</span>
+                  <span className="text-white font-semibold">₹{chartData.previousClose.toFixed(2)}</span>
+                </div>
+                <div className="hidden sm:flex items-center gap-1.5 text-slate-400">
+                  <span>Day Range:</span>
+                  <span className="text-white font-semibold">
+                    ₹{chartData.dayLow.toFixed(2)} – ₹{chartData.dayHigh.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Main Chart Canvas Area */}
+          <div className="p-2 sm:p-6 bg-canvas">
+            <div>
+              {loading && !chartData ? (
+                <div className="h-[300px] sm:h-[420px] flex flex-col items-center justify-center gap-3">
+                  <RefreshCw className="w-6 h-6 animate-spin text-cyan-400" />
+                  <span className="text-xs text-slate-400 font-mono">Loading real-time candle points from exchange...</span>
+                </div>
+              ) : error ? (
+                <div className="p-6 text-center text-rose-400 text-xs bg-rose-500/10 border border-rose-500/20 rounded-xl">
+                  {error}
+                </div>
+              ) : chartData && chartData.points.length > 0 ? (
+                <div className="w-full h-[300px] sm:h-[420px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart
+                      data={chartData.points}
+                      onMouseMove={(state) => {
+                        // Recharts 3 reports the hovered index (activePayload no longer exists).
+                        const p = chartData.points[Number(state?.activeTooltipIndex)];
+                        if (p) setHoveredPoint({ price: p.price, date: p.date });
+                      }}
+                      onMouseLeave={() => setHoveredPoint(null)}
+                    >
+                      <defs>
+                        <linearGradient id="colorPrice" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor={strokeColor} stopOpacity={0.4} />
+                          <stop offset="95%" stopColor={strokeColor} stopOpacity={0.0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
+                      <XAxis
+                        dataKey="date"
+                        stroke="#64748b"
+                        fontSize={10}
+                        tickLine={false}
+                        axisLine={false}
+                        interval="preserveStartEnd"
+                        minTickGap={24}
+                      />
+                      <YAxis
+                        stroke="#64748b"
+                        fontSize={10}
+                        domain={[minPrice, maxPrice]}
+                        tickLine={false}
+                        axisLine={false}
+                        tickFormatter={(v) => `₹${v}`}
+                        orientation="right"
+                      />
+                      <Tooltip
+                        content={({ active, payload }) => {
+                          if (active && payload && payload.length) {
+                            const data = payload[0].payload;
+                            return (
+                              <div className="glass-panel p-2.5 rounded-xl border border-white/20 shadow-2xl text-xs space-y-1">
+                                <p className="text-[11px] text-slate-400 font-mono">{data.date} {data.time || ''}</p>
+                                <p className="text-sm font-mono font-semibold text-white">₹{data.price.toFixed(2)}</p>
+                                {data.volume > 0 && (
+                                  <p className="text-[11px] text-slate-400 font-mono">
+                                    Vol: {Number(data.volume).toLocaleString('en-IN')}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          }
+                          return null;
+                        }}
+                      />
+                      {chartData.previousClose && (
+                        <ReferenceLine
+                          y={chartData.previousClose}
+                          stroke="#94a3b8"
+                          strokeDasharray="3 3"
+                          strokeOpacity={0.4}
+                          label={{
+                            value: 'Prev Close',
+                            fill: '#94a3b8',
+                            fontSize: 9,
+                            position: 'insideBottomRight',
+                          }}
+                        />
+                      )}
+                      {chartData.issuePrice && (
+                        <ReferenceLine
+                          y={chartData.issuePrice}
+                          stroke="#06b6d4"
+                          strokeDasharray="4 4"
+                          strokeOpacity={0.6}
+                          label={{
+                            value: `IPO: ₹${chartData.issuePrice}`,
+                            fill: '#06b6d4',
+                            fontSize: 9,
+                            position: 'insideTopLeft',
+                          }}
+                        />
+                      )}
+                      <Area
+                        type="monotone"
+                        dataKey="price"
+                        stroke={strokeColor}
+                        strokeWidth={2}
+                        fillOpacity={1}
+                        fill="url(#colorPrice)"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <div className="h-[300px] sm:h-[420px] flex flex-col items-center justify-center text-center p-6 gap-3">
+                  <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 text-slate-400">
+                    <BarChart2 className="w-8 h-8 text-slate-500" />
                   </div>
-                  <div className="hidden sm:flex items-center gap-1.5 text-slate-400">
-                    <span>Day Range:</span>
-                    <span className="text-white font-semibold">
-                      ₹{chartData.dayLow.toFixed(2)} – ₹{chartData.dayHigh.toFixed(2)}
-                    </span>
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-slate-300">Exchange Chart Unavailable</p>
+                    <p className="text-xs text-slate-500 max-w-sm">
+                      Live historical candles for {cleanSymbol} are not currently published by the exchange feed.
+                    </p>
                   </div>
                 </div>
               )}
             </div>
-          )}
-
-          {/* Main Chart Canvas Area */}
-          <div className="p-4 sm:p-6 bg-canvas">
-            {chartMode === 'tradingview' ? (
-              /* Mode 1: Official TradingView Interactive Live Real-Time Chart */
-              <div className="space-y-2">
-                <TradingViewChart symbol={tvSymbolToUse} height={500} />
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between text-[11px] text-slate-500 px-1 pt-1 gap-1">
-                  <span>
-                    {isUnlisted
-                      ? 'Displaying NSE:NIFTY 50 Indian Market Benchmark. Switch symbols or search any listed ticker using the search bar.'
-                      : 'Official TradingView real-time feed for NSE India. Switch timeframes & technical indicators above.'}
-                  </span>
-                  <span className="flex items-center gap-1 text-emerald-400 shrink-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                    Live Tick Stream Active
-                  </span>
-                </div>
-              </div>
-            ) : (
-              /* Mode 2: Native Stream Chart */
-              <div>
-                {loading && !chartData ? (
-                  <div className="h-[420px] flex flex-col items-center justify-center gap-3">
-                    <RefreshCw className="w-6 h-6 animate-spin text-cyan-400" />
-                    <span className="text-xs text-slate-400 font-mono">Loading real-time candle points from exchange...</span>
-                  </div>
-                ) : error ? (
-                  <div className="p-6 text-center text-rose-400 text-xs bg-rose-500/10 border border-rose-500/20 rounded-xl">
-                    {error}
-                  </div>
-                ) : chartData && chartData.points.length > 0 ? (
-                  <div className="w-full h-[420px]">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart
-                        data={chartData.points}
-                        onMouseMove={(state) => {
-                          // Recharts 3 reports the hovered index (activePayload no longer exists).
-                          const p = chartData.points[Number(state?.activeTooltipIndex)];
-                          if (p) setHoveredPoint({ price: p.price, date: p.date });
-                        }}
-                        onMouseLeave={() => setHoveredPoint(null)}
-                      >
-                        <defs>
-                          <linearGradient id="colorPrice" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor={strokeColor} stopOpacity={0.4} />
-                            <stop offset="95%" stopColor={strokeColor} stopOpacity={0.0} />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
-                        <XAxis
-                          dataKey="date"
-                          stroke="#64748b"
-                          fontSize={10}
-                          tickLine={false}
-                          axisLine={false}
-                          interval="preserveStartEnd"
-                        />
-                        <YAxis
-                          stroke="#64748b"
-                          fontSize={10}
-                          domain={[minPrice, maxPrice]}
-                          tickLine={false}
-                          axisLine={false}
-                          tickFormatter={(v) => `₹${v}`}
-                          orientation="right"
-                        />
-                        <Tooltip
-                          content={({ active, payload }) => {
-                            if (active && payload && payload.length) {
-                              const data = payload[0].payload;
-                              return (
-                                <div className="glass-panel p-2.5 rounded-xl border border-white/20 shadow-2xl text-xs space-y-1">
-                                  <p className="text-[11px] text-slate-400 font-mono">{data.date} {data.time || ''}</p>
-                                  <p className="text-sm font-mono font-semibold text-white">₹{data.price.toFixed(2)}</p>
-                                  {data.volume > 0 && (
-                                    <p className="text-[11px] text-slate-400 font-mono">
-                                      Vol: {Number(data.volume).toLocaleString('en-IN')}
-                                    </p>
-                                  )}
-                                </div>
-                              );
-                            }
-                            return null;
-                          }}
-                        />
-                        {chartData.previousClose && (
-                          <ReferenceLine
-                            y={chartData.previousClose}
-                            stroke="#94a3b8"
-                            strokeDasharray="3 3"
-                            strokeOpacity={0.4}
-                            label={{
-                              value: 'Prev Close',
-                              fill: '#94a3b8',
-                              fontSize: 9,
-                              position: 'insideBottomRight',
-                            }}
-                          />
-                        )}
-                        {chartData.issuePrice && (
-                          <ReferenceLine
-                            y={chartData.issuePrice}
-                            stroke="#06b6d4"
-                            strokeDasharray="4 4"
-                            strokeOpacity={0.6}
-                            label={{
-                              value: `IPO: ₹${chartData.issuePrice}`,
-                              fill: '#06b6d4',
-                              fontSize: 9,
-                              position: 'insideTopLeft',
-                            }}
-                          />
-                        )}
-                        <Area
-                          type="monotone"
-                          dataKey="price"
-                          stroke={strokeColor}
-                          strokeWidth={2}
-                          fillOpacity={1}
-                          fill="url(#colorPrice)"
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  </div>
-                ) : (
-                  <div className="h-[420px] flex flex-col items-center justify-center text-center p-6 gap-3">
-                    <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 text-slate-400">
-                      <BarChart2 className="w-8 h-8 text-slate-500" />
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-sm font-semibold text-slate-300">Exchange Chart Unavailable</p>
-                      <p className="text-xs text-slate-500 max-w-sm">
-                        Live historical candles for {cleanSymbol} are not currently published by the exchange feed. Switch to TradingView Live above to view the market benchmark.
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
           </div>
 
           {/* AI Stock Trading & Prediction Model Panel */}

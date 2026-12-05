@@ -17,6 +17,8 @@ export const metadata: Metadata = {
   },
   description: SITE_DESCRIPTION,
   applicationName: SITE_NAME,
+  // "Add to Home Screen" on iPhone opens the site full screen like an app (Android uses app/manifest.ts).
+  appleWebApp: { capable: true, title: SITE_NAME, statusBarStyle: 'default' },
   alternates: { canonical: '/' },
   openGraph: {
     type: 'website',

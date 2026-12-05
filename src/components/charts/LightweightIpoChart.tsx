@@ -97,9 +97,10 @@ export const LightweightIpoChart: React.FC<LightweightIpoChartProps> = ({
     if (isPreListing || !containerRef.current || candles.length === 0) return;
 
     const el = containerRef.current;
+    // Height follows the container (shorter on phones via its CSS classes).
     const chart = createChart(el, {
       width: el.clientWidth,
-      height: 360,
+      height: el.clientHeight || 360,
       layout: {
         background: { type: ColorType.Solid, color: '#060a14' },
         textColor: '#94a3b8',
@@ -155,7 +156,7 @@ export const LightweightIpoChart: React.FC<LightweightIpoChartProps> = ({
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
         if (entry.contentRect.width > 0) {
-          chart.applyOptions({ width: entry.contentRect.width });
+          chart.applyOptions({ width: entry.contentRect.width, height: entry.contentRect.height || 360 });
         }
       }
     });
@@ -205,9 +206,9 @@ export const LightweightIpoChart: React.FC<LightweightIpoChartProps> = ({
   }
 
   return (
-    <div className="rounded-2xl bg-canvas border border-white/10 p-4 space-y-3">
+    <div className="rounded-2xl bg-canvas border border-white/10 p-2 sm:p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {ltp !== null && (
             <span className="font-mono font-semibold text-lg text-white">
               ₹{ltp.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -225,7 +226,7 @@ export const LightweightIpoChart: React.FC<LightweightIpoChartProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center bg-slate-900 p-0.5 rounded-lg border border-white/10">
             {TIMEFRAMES.map((tf) => (
               <button
@@ -266,16 +267,16 @@ export const LightweightIpoChart: React.FC<LightweightIpoChartProps> = ({
       </div>
 
       {loading ? (
-        <div className="h-[360px] flex items-center justify-center text-xs font-mono text-slate-400 gap-2">
+        <div className="h-[280px] sm:h-[360px] flex items-center justify-center text-xs font-mono text-slate-400 gap-2">
           <RefreshCw className="w-4 h-4 animate-spin text-cyan-400" />
           <span>Loading live OHLCV chart for {symbol}...</span>
         </div>
       ) : candles.length === 0 ? (
-        <div className="h-[360px] flex items-center justify-center text-xs font-mono text-slate-500">
+        <div className="h-[280px] sm:h-[360px] flex items-center justify-center text-xs font-mono text-slate-500">
           No OHLCV data available for {symbol} ({timeframe}).
         </div>
       ) : (
-        <div ref={containerRef} className="w-full h-[360px]" />
+        <div ref={containerRef} className="w-full h-[280px] sm:h-[360px]" />
       )}
     </div>
   );
