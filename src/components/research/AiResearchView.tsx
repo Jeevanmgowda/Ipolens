@@ -16,7 +16,7 @@ import { isListingDatePast, isBiddingClosed, isBiddingStarted } from '@/lib/util
 import { isSameIpo } from '@/lib/utils/ipoDeduplication';
 import { IpoLogo } from '@/components/ui/IpoLogo';
 import {
-  Sparkles,
+  ScanSearch,
   TrendingUp,
   AlertTriangle,
   ShieldCheck,
@@ -79,7 +79,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
 
-  const [result, setResult] = useState<DrhpAnalysisResult | null>(null);
+  const [rawResult, setResult] = useState<DrhpAnalysisResult | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   // RHP/DRHP analysis in progress on the server (started by clicking an IPO): polled until ready.
@@ -207,21 +207,14 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
     loadLiveRadarIpos();
   }, []);
 
-  // Auto-fetch analysis on mount or when initialSymbol changes
-  useEffect(() => {
-    if (initialSymbol) {
-      setSymbol(initialSymbol);
-      if (initialCompanyName) setCompanyName(initialCompanyName);
-      fetchAnalysis(initialSymbol, initialCompanyName);
-    }
-  }, [initialSymbol, initialCompanyName]);
-
   /** Polls the IPO's analysis status until the 4-checkpoint result is ready, then loads it. */
   const pollUntilReady = async (sym: string, name?: string) => {
     const token = ++pollToken.current;
+    // eslint-disable-next-line react-hooks/purity -- runs inside an async handler, not during render
     const started = Date.now();
+    // eslint-disable-next-line react-hooks/purity -- runs inside an async handler, not during render
     while (pollToken.current === token && Date.now() - started < 15 * 60_000) {
-      await new Promise((r) => setTimeout(r, 5000));
+      await new Promise((r) => setTimeout(r, 3000));
       if (pollToken.current !== token) return;
       try {
         const res = await fetch(`/api/ipos/${encodeURIComponent(sym)}/drhp`);
@@ -245,7 +238,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
     }
     if (pollToken.current === token) {
       setPending(null);
-      setError('This is taking longer than expected. The analysis keeps running; click the IPO again in a few minutes.');
+      setError('Still running. Check back shortly.');
     }
   };
 
@@ -282,6 +275,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
           stage: json.stage ?? 'downloading',
           documentKind: json.documentKind ?? null,
           pageCount: json.pageCount ?? null,
+          // eslint-disable-next-line react-hooks/purity -- runs inside an async handler, not during render
           startedAt: Date.now(),
         });
         void pollUntilReady(symToFetch, nameToFetch);
@@ -337,58 +331,66 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
       } else {
         setError(json.error || 'Failed to synthesize DRHP analysis');
       }
-    } catch (err: any) {
-      setError(err.message || 'Error communicating with analysis service');
+    } catch (err) {
+      setError((err as Error).message || 'Error communicating with analysis service');
     } finally {
       setLoading(false);
     }
   };
 
-  // Re-hydrate live telemetry when liveIpos loads in the background
-  useEffect(() => {
-    if (!result || liveIpos.length === 0) return;
-    const symToMatch = (result.symbol || symbol).trim().toUpperCase();
-    const nameToMatch = result.companyName || companyName;
-    const match = liveIpos.find((c) =>
-      isSameIpo(c.symbol, c.companyName, symToMatch, nameToMatch)
-    );
-    if (!match) return;
+  // The analysis shown, with live market figures (subscription, GMP, price) merged in from the
+  // radar feed. Derived during render, so it follows both the analysis and the feed.
+  const result = useMemo(() => {
+    const prev = rawResult;
+    if (!prev || liveIpos.length === 0) return prev;
+    const symToMatch = (prev.symbol || symbol).trim().toUpperCase();
+    const nameToMatch = prev.companyName || companyName;
+    const match = liveIpos.find((c) => isSameIpo(c.symbol, c.companyName, symToMatch, nameToMatch));
+    if (!match) return prev;
+    return {
+      ...prev,
+      liveTelemetry: {
+        ...prev.liveTelemetry,
+        status: match.status || prev.liveTelemetry?.status,
+        priceBand: match.priceBand || prev.liveTelemetry?.priceBand || 'TBD',
+        issueSizeCr: match.issueSizeCr || prev.liveTelemetry?.issueSizeCr || 0,
+        lotSize: match.lotSize || prev.liveTelemetry?.lotSize || 0,
+        minInvestment: match.minInvestment || prev.liveTelemetry?.minInvestment || 0,
+        subscriptionTotal: match.currentSubscription ?? prev.liveTelemetry?.subscriptionTotal,
+        subscriptionRetail: match.retailSubscription ?? prev.liveTelemetry?.subscriptionRetail,
+        subscriptionNii: match.niiSubscription ?? prev.liveTelemetry?.subscriptionNii,
+        subscriptionQib: match.qibSubscription ?? prev.liveTelemetry?.subscriptionQib,
+        gmpEstimate: match.gmp ?? prev.liveTelemetry?.gmpEstimate,
+        expectedListingGainPct: match.gmpPercent ?? prev.liveTelemetry?.expectedListingGainPct,
+        registrarName: match.registrar || prev.liveTelemetry?.registrarName,
+        registrarUrl: match.registrarUrl || prev.liveTelemetry?.registrarUrl,
+        issueDates: match.openDate && match.closeDate ? `${match.openDate} – ${match.closeDate}` : prev.liveTelemetry?.issueDates,
+        openDate: match.openDate || prev.liveTelemetry?.openDate,
+        closeDate: match.closeDate || prev.liveTelemetry?.closeDate,
+        listingDate: match.listingDate || prev.liveTelemetry?.listingDate,
+        allotmentDate: match.allotmentDate || prev.liveTelemetry?.allotmentDate,
+        series: match.series || prev.liveTelemetry?.series,
+        currentPrice: match.currentPrice ?? prev.liveTelemetry?.currentPrice,
+        listingPrice: match.listingPrice ?? prev.liveTelemetry?.listingPrice,
+        issuePrice: match.issuePrice ?? prev.liveTelemetry?.issuePrice,
+        dayChange: match.dayChange ?? prev.liveTelemetry?.dayChange,
+        dayChangePercent: match.dayChangePercent ?? prev.liveTelemetry?.dayChangePercent,
+        tradedVolume: match.volume ?? prev.liveTelemetry?.tradedVolume,
+      },
+    };
+  }, [rawResult, liveIpos, symbol, companyName]);
 
-    setResult((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        liveTelemetry: {
-          ...prev.liveTelemetry,
-          status: match.status || prev.liveTelemetry?.status,
-          priceBand: match.priceBand || prev.liveTelemetry?.priceBand || 'TBD',
-          issueSizeCr: match.issueSizeCr || prev.liveTelemetry?.issueSizeCr || 0,
-          lotSize: match.lotSize || prev.liveTelemetry?.lotSize || 0,
-          minInvestment: match.minInvestment || prev.liveTelemetry?.minInvestment || 0,
-          subscriptionTotal: match.currentSubscription ?? prev.liveTelemetry?.subscriptionTotal,
-          subscriptionRetail: match.retailSubscription ?? prev.liveTelemetry?.subscriptionRetail,
-          subscriptionNii: match.niiSubscription ?? prev.liveTelemetry?.subscriptionNii,
-          subscriptionQib: match.qibSubscription ?? prev.liveTelemetry?.subscriptionQib,
-          gmpEstimate: match.gmp ?? prev.liveTelemetry?.gmpEstimate,
-          expectedListingGainPct: match.gmpPercent ?? prev.liveTelemetry?.expectedListingGainPct,
-          registrarName: match.registrar || prev.liveTelemetry?.registrarName,
-          registrarUrl: match.registrarUrl || prev.liveTelemetry?.registrarUrl,
-          issueDates: match.openDate && match.closeDate ? `${match.openDate} – ${match.closeDate}` : prev.liveTelemetry?.issueDates,
-          openDate: match.openDate || prev.liveTelemetry?.openDate,
-          closeDate: match.closeDate || prev.liveTelemetry?.closeDate,
-          listingDate: match.listingDate || prev.liveTelemetry?.listingDate,
-          allotmentDate: match.allotmentDate || prev.liveTelemetry?.allotmentDate,
-          series: match.series || prev.liveTelemetry?.series,
-          currentPrice: match.currentPrice ?? prev.liveTelemetry?.currentPrice,
-          listingPrice: match.listingPrice ?? prev.liveTelemetry?.listingPrice,
-          issuePrice: match.issuePrice ?? prev.liveTelemetry?.issuePrice,
-          dayChange: match.dayChange ?? prev.liveTelemetry?.dayChange,
-          dayChangePercent: match.dayChangePercent ?? prev.liveTelemetry?.dayChangePercent,
-          tradedVolume: match.volume ?? prev.liveTelemetry?.tradedVolume,
-        },
-      };
-    });
-  }, [liveIpos, symbol, companyName]);
+  // Load the analysis when the parent opens this view for an IPO (starts a server request).
+  useEffect(() => {
+    if (initialSymbol) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- loads server data / subscribes to the live stream when mounted; state is set by that external work
+      setSymbol(initialSymbol);
+      if (initialCompanyName) setCompanyName(initialCompanyName);
+      fetchAnalysis(initialSymbol, initialCompanyName);
+    }
+    // fetchAnalysis is recreated each render; re-run only when the requested IPO changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSymbol, initialCompanyName]);
 
   const handleFileUpload = async (file: File) => {
     const MAX_SIZE = 25 * 1024 * 1024;
@@ -422,8 +424,8 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
       } else {
         setError(json.error || 'Failed to parse and analyze uploaded DRHP prospectus');
       }
-    } catch (err: any) {
-      setError(err.message || 'Error uploading prospectus document');
+    } catch (err) {
+      setError((err as Error).message || 'Error uploading prospectus document');
     } finally {
       setLoading(false);
     }
@@ -466,8 +468,8 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
       } else {
         setQaError(json.error || 'Failed to retrieve answer from prospectus copilot');
       }
-    } catch (err: any) {
-      setQaError(err.message || 'Error querying prospectus copilot');
+    } catch (err) {
+      setQaError((err as Error).message || 'Error querying prospectus copilot');
     } finally {
       setIsAskingQuestion(false);
     }
@@ -490,7 +492,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
   const handleCopyReport = () => {
     if (!result) return;
     const text =
-      `📊 IPOLENS AI DRHP Report: ${result.companyName} (${result.symbol})\n` +
+      `IPOLENS DRHP report: ${result.companyName} (${result.symbol})\n` +
       `Verdict: ${result.verdict} | Conviction: ${result.confidenceScore}%\n` +
       `Executive Summary: ${result.verdictReason}\n` +
       `Business Moat: ${result.businessMoat}\n` +
@@ -502,28 +504,6 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const loadSampleDrhp = (type: 'tech' | 'fintech' | 'manufacturing') => {
-    if (type === 'tech') {
-      setSymbol('TECHCORP');
-      setCompanyName('TechCorp Infrastructure Limited');
-      setCustomDrhpText(
-        'Draft Red Herring Prospectus extract:\nTechCorp delivers mission-critical enterprise Kubernetes infrastructure and AI cloud platforms across 14 countries. Total revenue grew at 42.5% CAGR from FY22 (₹280 Cr) to FY24 (₹570 Cr). EBITDA margin expanded from 18% to 26.5% with positive free cash flows. Working capital cycle is negative 18 days. The company has zero bank debt. Top 5 customers account for 38% of total revenue.'
-      );
-    } else if (type === 'fintech') {
-      setSymbol('FINPAY');
-      setCompanyName('FinPay Technologies Limited');
-      setCustomDrhpText(
-        'Draft Red Herring Prospectus extract:\nFinPay is a digital payment aggregator and UPI terminal provider for tier-2/3 retail merchants. Payment volume reached ₹1.2 lakh crore in FY24. Revenue grew 65% YoY but operating EBITDA remains negative (-6.2%) due to customer acquisition cashbacks. Net cash on balance sheet is ₹850 Cr. Regulatory risk: subject to RBI Payment Aggregator licensing guidelines.'
-      );
-    } else {
-      setSymbol('AEROPREC');
-      setCompanyName('AeroPrecision Aerospace Limited');
-      setCustomDrhpText(
-        'Draft Red Herring Prospectus extract:\nAeroPrecision is a tier-1 supplier of titanium machined assemblies for global defense and commercial aerospace aircraft. Order book stands at ₹1,450 Cr (3.8x FY24 revenue). Operating margin is steady at 19.4% with RoCE of 21.2%. Debt-to-equity ratio is 0.45. Key risk: long lead times for specialized imported alloys and customer qualification cycles exceeding 18 months.'
-      );
-    }
-  };
-
   return (
     <div className="space-y-6">
             <div className="p-4 sm:p-6 rounded-2xl border border-white/10 bg-surface">
@@ -532,7 +512,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
             {onBackToRadar && (
               <button
                 onClick={onBackToRadar}
-                className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white/5 hover:bg-white/10 text-cyan-300 border border-white/10 flex items-center gap-1 transition cursor-pointer"
+                className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/5 hover:bg-white/10 text-cyan-300 border border-white/10 flex items-center gap-1 transition cursor-pointer"
               >
                 <ArrowLeft className="w-3 h-3" />
                 <span>Back to IPO radar</span>
@@ -546,9 +526,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
             <h2 className="text-2xl font-semibold text-white tracking-tight">
               DRHP analyst
             </h2>
-            <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-              Pick an IPO, upload its DRHP/RHP, or paste text to get a summary of the business, financials and risks. AI-generated; check the source document.
-            </p>
+            <p className="text-xs text-slate-400 mt-1 max-w-2xl">AI summary of an IPO&apos;s offer document.</p>
           </div>
 
           {/* Input Mode Selector */}
@@ -614,20 +592,20 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                     }}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-2 ${
                       radarCategory === tab.id
-                        ? 'bg-cyan-500 text-slate-950 font-extrabold'
+                        ? 'bg-cyan-500 text-slate-950 font-semibold'
                         : 'text-slate-400 hover:text-white hover:bg-white/5'
                     }`}
                   >
                     {tab.live && (
                       <span
                         className={`w-2 h-2 rounded-full ${
-                          radarCategory === tab.id ? 'bg-slate-950 animate-ping' : 'bg-emerald-400 animate-pulse'
+                          radarCategory === tab.id ? 'bg-slate-950' : 'bg-emerald-400'
                         }`}
                       />
                     )}
                     <span>{tab.label}</span>
                     <span
-                      className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${
+                      className={`px-1.5 py-0.2 rounded text-[11px] font-mono ${
                         radarCategory === tab.id ? 'bg-slate-950/20 text-slate-950' : 'bg-white/5 text-slate-400'
                       }`}
                     >
@@ -666,7 +644,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                       type="button"
                       onClick={() => setSeriesFilter(s)}
                       className={`px-2.5 py-1 rounded-lg font-mono text-[11px] transition cursor-pointer ${
-                        seriesFilter === s ? 'bg-purple-600 text-white font-bold' : 'text-slate-400 hover:text-slate-200'
+                        seriesFilter === s ? 'bg-purple-600 text-white font-semibold' : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
                       {s === 'all' ? 'All Series' : s === 'EQ' ? 'Mainboard' : 'SME'}
@@ -714,7 +692,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                         key={chip.symbol}
                         type="button"
                         onClick={() => handleQuickSelect(chip)}
-                        className={`px-3 py-1.5 rounded-xl font-mono text-[11px] font-bold cursor-pointer transition flex items-center gap-1.5 shrink-0 ${
+                        className={`px-3 py-1.5 rounded-xl font-mono text-[11px] font-semibold cursor-pointer transition flex items-center gap-1.5 shrink-0 ${
                           isSelected
                             ? 'bg-purple-600 text-white border border-purple-400 ring-1 ring-purple-400'
                             : 'bg-slate-900/90 hover:bg-slate-800 text-slate-300 border border-white/5 hover:border-purple-500/40'
@@ -724,14 +702,14 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                         <IpoLogo symbol={chip.symbol} companyName={chip.companyName} size="xs" />
                         <span className="font-sans font-semibold max-w-[180px] truncate">{chip.companyName || chip.symbol}</span>
                         {chip.series === 'SME' && (
-                          <span className="px-1 py-0.2 rounded text-[9px] bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                          <span className="px-1 py-0.2 rounded text-[11px] bg-purple-500/20 text-purple-300 border border-purple-500/30">
                             SME
                           </span>
                         )}
                         <span
                           className={`w-1.5 h-1.5 rounded-full ${
                             isOpen
-                              ? 'bg-emerald-400 animate-pulse'
+                              ? 'bg-emerald-400'
                               : isUpcoming
                               ? 'bg-blue-400'
                               : isListed
@@ -741,18 +719,18 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                         />
                         {isListed && dayChangePct !== undefined ? (
                           <span
-                            className={`text-[10px] font-sans font-semibold ${
+                            className={`text-[11px] font-sans font-semibold ${
                               isSelected ? 'text-white' : dayChangePct >= 0 ? 'text-emerald-400' : 'text-rose-400'
                             }`}
                           >
                             {dayChangePct >= 0 ? '+' : ''}{dayChangePct}%
                           </span>
                         ) : gmpPct > 0 ? (
-                          <span className={`text-[10px] font-sans font-semibold ${isSelected ? 'text-white' : 'text-emerald-400'}`}>
+                          <span className={`text-[11px] font-sans font-semibold ${isSelected ? 'text-white' : 'text-emerald-400'}`}>
                             +{gmpPct.toFixed(0)}%
                           </span>
                         ) : gmpVal > 0 ? (
-                          <span className={`text-[10px] font-sans font-semibold ${isSelected ? 'text-white' : 'text-emerald-400'}`}>
+                          <span className={`text-[11px] font-sans font-semibold ${isSelected ? 'text-white' : 'text-emerald-400'}`}>
                             +₹{gmpVal}
                           </span>
                         ) : null}
@@ -790,9 +768,9 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
             <button
               type="submit"
               disabled={loading || !symbol.trim()}
-              className="px-6 py-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs cursor-pointer transition disabled:opacity-50 flex items-center gap-2"
+              className="px-6 py-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-semibold text-xs cursor-pointer transition disabled:opacity-50 flex items-center gap-2"
             >
-              <Sparkles className="w-4 h-4" />
+              <ScanSearch className="w-4 h-4" />
               <span>{loading ? 'Analyzing...' : 'Analyze DRHP'}</span>
             </button>
           </form>
@@ -805,7 +783,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <FileUp className="w-4 h-4 text-purple-400" />
-              <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+              <h4 className="text-xs font-semibold text-white">
                 Upload Draft Red Herring Prospectus (PDF / Text up to 25 MB)
               </h4>
             </div>
@@ -826,7 +804,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                 if (f) handleFileUpload(f);
               }}
             />
-            <div className="w-12 h-12 rounded-xl bg-purple-500/10 border border-purple-500/30 flex items-center justify-center text-purple-400 group-hover:scale-110 transition mb-3">
+            <div className="w-12 h-12 rounded-xl bg-purple-500/10 border border-purple-500/30 flex items-center justify-center text-purple-400 transition mb-3">
               <Upload className="w-6 h-6" />
             </div>
             <p className="text-sm font-semibold text-white">
@@ -850,38 +828,14 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
       {inputMode === 'paste' && (
         <div className="p-6 rounded-2xl bg-slate-900/60 border border-white/10 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+            <h4 className="text-xs font-semibold text-white">
               Direct DRHP Excerpt Input
             </h4>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] text-slate-400">Load Benchmark DRHP:</span>
-              <button
-                type="button"
-                onClick={() => loadSampleDrhp('tech')}
-                className="px-2 py-0.5 rounded text-[10px] font-mono bg-white/5 hover:bg-white/10 text-cyan-300 border border-white/10"
-              >
-                Tech
-              </button>
-              <button
-                type="button"
-                onClick={() => loadSampleDrhp('fintech')}
-                className="px-2 py-0.5 rounded text-[10px] font-mono bg-white/5 hover:bg-white/10 text-purple-300 border border-white/10"
-              >
-                Fintech
-              </button>
-              <button
-                type="button"
-                onClick={() => loadSampleDrhp('manufacturing')}
-                className="px-2 py-0.5 rounded text-[10px] font-mono bg-white/5 hover:bg-white/10 text-amber-300 border border-white/10"
-              >
-                Defense
-              </button>
-            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="text-[10px] font-medium text-slate-400 block mb-1">Company / Issuer Name</label>
+              <label className="text-[11px] font-medium text-slate-400 block mb-1">Company / Issuer Name</label>
               <input
                 type="text"
                 value={companyName}
@@ -891,7 +845,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
               />
             </div>
             <div>
-              <label className="text-[10px] font-medium text-slate-400 block mb-1">Ticker / Symbol</label>
+              <label className="text-[11px] font-medium text-slate-400 block mb-1">Ticker / Symbol</label>
               <input
                 type="text"
                 value={symbol}
@@ -920,7 +874,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
               )
             }
             disabled={loading || !customDrhpText.trim()}
-            className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs cursor-pointer transition disabled:opacity-50"
+            className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-semibold text-xs cursor-pointer transition disabled:opacity-50"
           >
             {loading ? 'Analyzing with RAG...' : 'Index & Analyze DRHP'}
           </button>
@@ -932,10 +886,10 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
         <div className="p-12 text-center rounded-2xl bg-slate-900/40 border border-purple-500/20 space-y-4 shadow-xl">
           <div className="relative w-12 h-12 mx-auto">
             <div className="w-12 h-12 border-2 border-purple-500/30 border-t-purple-400 rounded-full animate-spin" />
-            <Sparkles className="w-5 h-5 text-purple-400 absolute inset-0 m-auto animate-pulse" />
+            <ScanSearch className="w-5 h-5 text-purple-400 absolute inset-0 m-auto" />
           </div>
           <div>
-            <p className="text-sm font-bold text-white">Loading the analysis...</p>
+            <p className="text-sm font-semibold text-white">Loading the analysis...</p>
             <p className="text-xs text-slate-400 max-w-md mx-auto mt-1">
               Fetching the stored RHP/DRHP analysis for this IPO.
             </p>
@@ -945,41 +899,32 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
 
       {/* Analysis in progress on the server */}
       {pending && !loading && (
-        <div className="p-6 rounded-2xl bg-slate-900/40 border border-purple-500/20 space-y-4 shadow-xl" role="status" aria-live="polite">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 border-2 border-purple-500/30 border-t-purple-400 rounded-full animate-spin shrink-0" />
-            <div>
-              <p className="text-sm font-bold text-white">
-                Analysing {pending.symbol}&apos;s {pending.documentKind ?? 'offer document'}
-                {pending.pageCount ? ` (${pending.pageCount} pages)` : ''}
-              </p>
-              <p className="text-xs text-slate-400">Ready in a few minutes; updates automatically.</p>
-            </div>
+        <div className="px-5 py-4 rounded-2xl bg-slate-900/40 border border-purple-500/20" role="status" aria-live="polite">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="w-5 h-5 border-2 border-purple-500/30 border-t-purple-400 rounded-full animate-spin shrink-0" />
+            <p className="text-sm font-semibold text-white">
+              Analysing {pending.symbol} {pending.documentKind ?? 'offer document'}
+              {pending.pageCount ? <span className="font-normal text-slate-400"> · {pending.pageCount} pages</span> : null}
+            </p>
+            <ol className="flex items-center gap-3 text-xs sm:ml-auto">
+              {([
+                ['downloading', 'Fetch'],
+                ['indexing', 'Read'],
+                ['analysing', 'Score'],
+              ] as const).map(([key, label], i) => {
+                const order = ['downloading', 'indexing', 'analysing'];
+                const current = order.indexOf(pending.stage ?? 'downloading');
+                const done = i < current;
+                const active = i === current;
+                return (
+                  <li key={key} className={active ? 'text-white font-medium' : done ? 'text-emerald-300' : 'text-slate-500'}>
+                    {done ? '✓ ' : ''}
+                    {label}
+                  </li>
+                );
+              })}
+            </ol>
           </div>
-          <ol className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-            {([
-              ['downloading', 'Fetch the RHP/DRHP from SEBI/BSE/NSE'],
-              ['indexing', 'Read and index every page'],
-              ['analysing', 'Score the 4 checkpoints with page citations'],
-            ] as const).map(([key, label], i) => {
-              const order = ['downloading', 'indexing', 'analysing'];
-              const current = order.indexOf(pending.stage ?? 'downloading');
-              const done = i < current;
-              const active = i === current;
-              return (
-                <li
-                  key={key}
-                  className={`p-3 rounded-xl border ${active ? 'border-purple-400/50 bg-purple-500/10 text-white' : done ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-300' : 'border-white/5 bg-white/[0.02] text-slate-500'}`}
-                >
-                  <span className="font-mono mr-1">{done ? '✓' : `${i + 1}.`}</span>
-                  {label}
-                </li>
-              );
-            })}
-          </ol>
-          <p className="text-[11px] text-slate-500">
-            Checkpoints: 1. OFS vs fresh issue · 2. 3-year cash flow and P&amp;L · 3. valuation vs listed peers · 4. risks and growth.
-          </p>
         </div>
       )}
 
@@ -999,24 +944,24 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                  <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                  <span className="font-mono text-xs font-semibold px-2.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30">
                     NSE/BSE:{result.symbol}
                   </span>
                   <span className="text-xs text-slate-400 font-medium flex items-center gap-1">
-                    <Sparkles className="w-3 h-3 text-purple-400" />
+                    <ScanSearch className="w-3 h-3 text-purple-400" />
                     {result.source}
                   </span>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="text-[11px] px-2 py-0.5 rounded-full font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                     RAG Grounded Model
                   </span>
                   {result.pageCount && (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full font-mono bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                    <span className="text-[11px] px-2 py-0.5 rounded-full font-mono bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
                       {result.pageCount} Pages Ingested
                     </span>
                   )}
                 </div>
-                <h3 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+                <h3 className="text-xl sm:text-2xl font-semibold text-white tracking-tight">
                   {result.companyName}
                 </h3>
               </div>
@@ -1029,7 +974,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                   title="Copy executive brief"
                 >
                   {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span className="hidden sm:inline">{copied ? 'Copied!' : 'Copy Brief'}</span>
+                  <span className="hidden sm:inline">{copied ? 'Copied' : 'Copy brief'}</span>
                 </button>
 
                 {/* Institutional Conviction Meter */}
@@ -1039,31 +984,26 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                     scoreVal >= 80 ? 'High Conviction' : scoreVal >= 65 ? 'Moderate' : 'Cautious';
                   const tierColor =
                     scoreVal >= 80 ? 'text-emerald-400' : scoreVal >= 65 ? 'text-amber-400' : 'text-rose-400';
-                  const barGradient =
-                    scoreVal >= 80
-                      ? 'from-emerald-500 to-teal-400'
-                      : scoreVal >= 65
-                      ? 'from-amber-500 to-yellow-400'
-                      : 'from-rose-500 to-red-400';
+                  const barColor = scoreVal >= 80 ? 'bg-emerald-400' : scoreVal >= 65 ? 'bg-amber-400' : 'bg-rose-400';
 
                   return (
                     <div className="hidden sm:flex flex-col items-end px-3.5 py-2 rounded-xl bg-slate-950/80 border border-white/10 shadow-inner">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                        <span className="text-[11px] text-slate-400 font-semibold">
                           Conviction Score
                         </span>
-                        <span className={`text-[10px] font-bold ${tierColor}`}>
+                        <span className={`text-[11px] font-semibold ${tierColor}`}>
                           ({tierLabel})
                         </span>
                       </div>
                       <div className="flex items-center gap-2.5 mt-1">
                         <div className="w-20 h-2 rounded-full bg-slate-800 overflow-hidden p-0.5 border border-white/5">
                           <div
-                            className={`h-full rounded-full bg-gradient-to-r ${barGradient} transition-all duration-500`}
+                            className={`h-full rounded-full ${barColor}`}
                             style={{ width: `${scoreVal}%` }}
                           />
                         </div>
-                        <span className="text-sm font-mono font-extrabold text-white">
+                        <span className="text-sm font-mono font-semibold text-white">
                           {scoreVal}%
                         </span>
                       </div>
@@ -1072,7 +1012,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                 })()}
 
                 <div
-                  className={`px-5 py-2.5 rounded-xl font-extrabold text-sm tracking-wide uppercase border flex items-center gap-2 shadow-lg ${
+                  className={`px-5 py-2.5 rounded-xl font-semibold text-sm tracking-wide border flex items-center gap-2 shadow-lg ${
                     result.verdict === 'Subscribe'
                       ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                       : result.verdict === 'Avoid'
@@ -1090,7 +1030,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
 
             {/* Verdict Rationale */}
             <p className="text-xs sm:text-sm text-slate-300 mt-4 leading-relaxed p-4 rounded-xl bg-slate-950/70 border border-white/5">
-              <strong className="text-white font-bold">Executive Rationale: </strong>
+              <strong className="text-white font-semibold">Executive Rationale: </strong>
               {result.verdictReason}
             </p>
 
@@ -1098,8 +1038,8 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
             {result.drhpScorecard && (
               <div className="mt-4 p-4 rounded-xl bg-slate-950/70 border border-white/5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-white">DRHP checklist rating</span>
-                  <span className="text-sm font-mono font-bold text-cyan-300">{result.drhpScorecard.total.toFixed(1)} / 10</span>
+                  <span className="text-xs font-semibold text-white">DRHP checklist rating</span>
+                  <span className="text-sm font-mono font-semibold text-cyan-300">{result.drhpScorecard.total.toFixed(1)} / 10</span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {result.drhpScorecard.factors.map((f) => (
@@ -1123,7 +1063,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                     </div>
                   ))}
                 </div>
-                <p className="text-[10px] text-slate-500">
+                <p className="text-[11px] text-slate-500">
                   {result.source}. Educational analysis from the offer document, not investment advice.
                 </p>
               </div>
@@ -1170,32 +1110,32 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                 {/* Header row with SEBI Telemetry badges and lifecycle status */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/5 pb-2.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                    <span className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                    <span className="text-xs font-semibold text-white flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-cyan-400" />
                       Live IPO Radar Exchange Telemetry
                     </span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full font-mono bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                    <span className="text-[11px] px-2 py-0.5 rounded-full font-mono bg-purple-500/20 text-purple-300 border border-purple-500/30">
                       NSE / BSE SEBI Telemetry
                     </span>
                     {/* Dynamic Lifecycle Status Badge */}
                     {isListed ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
                         Listed on Exchange
                       </span>
                     ) : isOpen ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                         Bidding Live Now
                       </span>
                     ) : isClosed ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700/50 flex items-center gap-1">
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700/50 flex items-center gap-1">
                         <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
                         Bidding Closed • Allotted
                       </span>
                     ) : (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/15 text-blue-300 border border-blue-500/30">
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-500/15 text-blue-300 border border-blue-500/30">
                         Upcoming Issue
                       </span>
                     )}
@@ -1214,7 +1154,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                       </span>
                     ) : isOpen ? (
                       <span>
-                        Bids Close: <strong className="text-emerald-300 font-bold">{tel.closeDate || 'Active Window'}</strong>
+                        Bids Close: <strong className="text-emerald-300 font-semibold">{tel.closeDate || 'Active Window'}</strong>
                       </span>
                     ) : (
                       <span>
@@ -1228,21 +1168,21 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                   {/* CARD 1: Current Price (LTP) or Issue Price / Price Band */}
                   <div className="p-2.5 rounded-xl bg-slate-950/80 border border-white/5 flex flex-col justify-between">
-                    <div className="flex items-center justify-between text-[10px] text-slate-400 font-medium">
+                    <div className="flex items-center justify-between text-[11px] text-slate-400 font-medium">
                       <span>{isListed ? 'Current Price (LTP)' : isClosed ? 'Issue Cut-off Price' : 'Price Band'}</span>
                       {isListed && (
-                        <span className="flex items-center gap-1 text-[9px] text-emerald-400 font-mono font-bold">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        <span className="flex items-center gap-1 text-[11px] text-emerald-400 font-mono font-semibold">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                           LIVE
                         </span>
                       )}
                     </div>
-                    <span className={`text-sm font-mono font-extrabold mt-1 block truncate ${isListed ? 'text-emerald-400' : 'text-white'}`}>
+                    <span className={`text-sm font-mono font-semibold mt-1 block truncate ${isListed ? 'text-emerald-400' : 'text-white'}`}>
                       {isListed
                         ? (rawPrice ? `₹${rawPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : (tel.priceBand || '—'))
                         : (tel.priceBand || 'TBD')}
                     </span>
-                    <span className="text-[10px] text-slate-400 font-mono mt-0.5 block truncate">
+                    <span className="text-[11px] text-slate-400 font-mono mt-0.5 block truncate">
                       {isListed ? (
                         dayChg !== undefined && dayChg !== null ? (
                           <span className={dayChg >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
@@ -1263,10 +1203,10 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
 
                   {/* CARD 2: Bidding Demand / Listing Pop */}
                   <div className="p-2.5 rounded-xl bg-slate-950/80 border border-white/5 flex flex-col justify-between">
-                    <span className="text-[10px] text-slate-400 block font-medium">
+                    <span className="text-[11px] text-slate-400 block font-medium">
                       {isListed ? 'Listing Day Pop' : isClosed ? 'Final Bidding Demand' : 'Live Bidding Demand'}
                     </span>
-                    <span className="text-xs font-mono font-bold text-cyan-300 mt-1 block truncate">
+                    <span className="text-xs font-mono font-semibold text-cyan-300 mt-1 block truncate">
                       {isListed ? (
                         calcListingGainPct !== undefined
                           ? `${calcListingGainPct >= 0 ? '+' : ''}${calcListingGainPct.toFixed(1)}% Pop`
@@ -1283,7 +1223,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                         'Awaiting Bids'
                       )}
                     </span>
-                    <span className="text-[10px] text-slate-400 font-mono mt-0.5 block truncate">
+                    <span className="text-[11px] text-slate-400 font-mono mt-0.5 block truncate">
                       {isListed ? (
                         tel.issuePrice && tel.listingPrice
                           ? `₹${tel.issuePrice} → ₹${tel.listingPrice}`
@@ -1300,10 +1240,10 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
 
                   {/* CARD 3: Grey Market (GMP) / Traded Volume */}
                   <div className="p-2.5 rounded-xl bg-slate-950/80 border border-white/5 flex flex-col justify-between">
-                    <span className="text-[10px] text-slate-400 block font-medium">
+                    <span className="text-[11px] text-slate-400 block font-medium">
                       {isListed ? 'Traded Volume' : isClosed ? 'Realized GMP' : 'Grey Market (GMP)'}
                     </span>
-                    <span className="text-xs font-mono font-bold mt-1 block truncate text-emerald-400">
+                    <span className="text-xs font-mono font-semibold mt-1 block truncate text-emerald-400">
                       {isListed ? (
                         <span className="text-slate-200">
                           {tel.tradedVolume
@@ -1318,7 +1258,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                         'At Par / Flat'
                       )}
                     </span>
-                    <span className="text-[10px] text-slate-400 font-mono mt-0.5 block truncate">
+                    <span className="text-[11px] text-slate-400 font-mono mt-0.5 block truncate">
                       {isListed ? (
                         calcListingGainPct ? `Listing Pop Margin: +${calcListingGainPct.toFixed(1)}%` : 'Active Exchange Market'
                       ) : (tel.expectedListingGainPct && tel.expectedListingGainPct > 0) ? (
@@ -1333,8 +1273,8 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
 
                   {/* CARD 4: Official Registrar & Allotment */}
                   <div className="p-2.5 rounded-xl bg-slate-950/80 border border-white/5 flex flex-col justify-between">
-                    <span className="text-[10px] text-slate-400 block font-medium">Official Registrar</span>
-                    <span className="text-xs font-bold text-slate-200 mt-1 block truncate" title={tel.registrarName}>
+                    <span className="text-[11px] text-slate-400 block font-medium">Official Registrar</span>
+                    <span className="text-xs font-semibold text-slate-200 mt-1 block truncate" title={tel.registrarName}>
                       {tel.registrarName || 'Link Intime India Pvt Ltd'}
                     </span>
                     {tel.registrarUrl ? (
@@ -1342,13 +1282,13 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                         href={tel.registrarUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-[10px] text-purple-400 hover:text-purple-300 font-mono underline mt-0.5 inline-flex items-center gap-1"
+                        className="text-[11px] text-purple-400 hover:text-purple-300 font-mono underline mt-0.5 inline-flex items-center gap-1"
                       >
                         Verify Allotment Portal
                         <ExternalLink className="w-2.5 h-2.5 inline" />
                       </a>
                     ) : (
-                      <span className="text-[10px] text-slate-500 font-mono mt-0.5 block">Registrar Verified</span>
+                      <span className="text-[11px] text-slate-500 font-mono mt-0.5 block">Registrar Verified</span>
                     )}
                   </div>
                 </div>
@@ -1374,7 +1314,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                         </span>
                       )}
                     </div>
-                    <span className="text-[10px] text-emerald-400 font-bold flex items-center gap-1">
+                    <span className="text-[11px] text-emerald-400 font-semibold flex items-center gap-1">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                       NSE Exchange Verified
                     </span>
@@ -1408,7 +1348,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
               <MessageSquare className="w-3.5 h-3.5 text-purple-300" />
               <span>RAG Prospectus Copilot</span>
               {qaHistory.length > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-purple-500/30 text-purple-200">
+                <span className="px-1.5 py-0.2 rounded-full text-[11px] bg-purple-500/30 text-purple-200">
                   {qaHistory.length}
                 </span>
               )}
@@ -1455,9 +1395,9 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* Strengths */}
                 <div className="p-5 rounded-2xl bg-slate-900/60 border border-emerald-500/20 space-y-3">
-                  <div className="flex items-center gap-2 text-emerald-400 font-bold text-xs uppercase tracking-wider">
+                  <div className="flex items-center gap-2 text-emerald-400 font-semibold text-xs">
                     <ShieldCheck className="w-4 h-4" />
-                    <span>Top Institutional Strengths</span>
+                    <span>Strengths</span>
                   </div>
                   <ul className="space-y-2 text-xs text-slate-300">
                     {result.topStrengths.map((s, i) => (
@@ -1471,7 +1411,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
 
                 {/* Risks */}
                 <div className="p-5 rounded-2xl bg-slate-900/60 border border-rose-500/20 space-y-3">
-                  <div className="flex items-center gap-2 text-rose-400 font-bold text-xs uppercase tracking-wider">
+                  <div className="flex items-center gap-2 text-rose-400 font-semibold text-xs">
                     <AlertTriangle className="w-4 h-4" />
                     <span>Forensic Red Flags & Risks</span>
                   </div>
@@ -1490,7 +1430,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
               {result.citations && result.citations.length > 0 && (
                 <div className="p-5 rounded-2xl bg-slate-900/60 border border-white/10 space-y-3.5 shadow-lg">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs border-b border-white/5 pb-2.5">
-                    <span className="font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                    <span className="font-semibold text-white flex items-center gap-2">
                       <BookOpen className="w-4 h-4 text-purple-400" />
                       Grounded DRHP Prospectus Citations
                     </span>
@@ -1506,10 +1446,10 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                         className="p-4 rounded-xl bg-slate-950/80 border border-white/10 hover:border-purple-500/40 space-y-2 transition shadow-sm"
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <span className="font-bold text-slate-200 text-xs leading-snug">
+                          <span className="font-semibold text-slate-200 text-xs leading-snug">
                             {c.claim}
                           </span>
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40 shrink-0 flex items-center gap-1">
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-purple-500/20 text-purple-300 border border-purple-500/40 shrink-0 flex items-center gap-1">
                             <FileText className="w-3 h-3" /> Page {c.pageNumber}
                           </span>
                         </div>
@@ -1517,7 +1457,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                           &quot;{c.excerpt}&quot;
                         </blockquote>
                         {c.section && (
-                          <div className="text-[10px] text-slate-400 font-medium flex items-center gap-1.5 pt-1">
+                          <div className="text-[11px] text-slate-400 font-medium flex items-center gap-1.5 pt-1">
                             <span className="text-slate-500 font-mono">SEBI Chapter:</span>
                             <span className="text-slate-300">{c.section}</span>
                           </div>
@@ -1539,7 +1479,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                     <Database className="w-4 h-4" />
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-white">
+                    <h4 className="text-sm font-semibold text-white">
                       RAG Prospectus Forensic Copilot
                     </h4>
                     <p className="text-[11px] text-slate-400">
@@ -1547,15 +1487,15 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                     </p>
                   </div>
                 </div>
-                <span className="px-2.5 py-1 rounded-full text-[10px] font-mono bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                <span className="px-2.5 py-1 rounded-full text-[11px] font-mono bg-purple-500/20 text-purple-300 border border-purple-500/30">
                   Vector Retrieval Active
                 </span>
               </div>
 
               {/* Quick Prompt Chips */}
               <div className="space-y-1.5">
-                <span className="text-[10px] font-medium text-slate-400 uppercase tracking-wider block">
-                  Quick Institutional Queries:
+                <span className="text-[11px] font-medium text-slate-400 block">
+                  Ask:
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {QUICK_QUESTIONS.map((q, idx) => (
@@ -1566,7 +1506,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                       disabled={isAskingQuestion}
                       className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/5 text-[11px] font-medium transition cursor-pointer flex items-center gap-1"
                     >
-                      <Sparkles className="w-3 h-3 text-purple-400" />
+                      <ScanSearch className="w-3 h-3 text-purple-400" />
                       <span>{q}</span>
                     </button>
                   ))}
@@ -1588,7 +1528,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                     <div key={i} className="space-y-2.5 text-xs">
                       {/* User Question */}
                       <div className="flex items-start gap-2.5 text-slate-300 bg-white/5 p-3 rounded-xl border border-white/5">
-                        <div className="w-6 h-6 rounded bg-cyan-500/20 text-cyan-400 flex items-center justify-center font-bold text-[11px] shrink-0">
+                        <div className="w-6 h-6 rounded bg-cyan-500/20 text-cyan-400 flex items-center justify-center font-semibold text-[11px] shrink-0">
                           Q
                         </div>
                         <span className="font-semibold text-white mt-0.5">{qa.question}</span>
@@ -1596,7 +1536,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
 
                       {/* RAG Grounded Answer */}
                       <div className="flex items-start gap-2.5 text-slate-300 bg-purple-950/30 p-4 rounded-xl border border-purple-500/20">
-                        <div className="w-6 h-6 rounded bg-purple-500/20 text-purple-300 flex items-center justify-center font-bold text-[11px] shrink-0">
+                        <div className="w-6 h-6 rounded bg-purple-500/20 text-purple-300 flex items-center justify-center font-semibold text-[11px] shrink-0">
                           A
                         </div>
                         <div className="space-y-3 flex-1">
@@ -1605,11 +1545,11 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                           {/* Page Citations */}
                           {qa.pageCitations && qa.pageCitations.length > 0 && (
                             <div className="flex items-center gap-1.5 pt-1">
-                              <span className="text-[10px] text-slate-400 font-mono">Grounded Citations:</span>
+                              <span className="text-[11px] text-slate-400 font-mono">Grounded Citations:</span>
                               {qa.pageCitations.map((p) => (
                                 <span
                                   key={p}
-                                  className="px-2 py-0.5 rounded text-[10px] font-mono bg-purple-500/20 text-purple-300 border border-purple-500/30"
+                                  className="px-2 py-0.5 rounded text-[11px] font-mono bg-purple-500/20 text-purple-300 border border-purple-500/30"
                                 >
                                   Page {p}
                                 </span>
@@ -1644,7 +1584,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                                       key={cIdx}
                                       className="p-3 rounded-lg bg-slate-950/80 border border-white/5 text-[11px] space-y-1.5"
                                     >
-                                      <div className="flex items-center justify-between text-[10px] text-slate-400">
+                                      <div className="flex items-center justify-between text-[11px] text-slate-400">
                                         <span className="font-semibold text-purple-300">{chunk.section}</span>
                                         <div className="flex items-center gap-2">
                                           <span className="font-mono">Page {chunk.pageNumber}</span>
@@ -1710,8 +1650,8 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                     <Scale className="w-4 h-4" />
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-white">
-                      SEBI Institutional Forensic Risk Matrix
+                    <h4 className="text-sm font-semibold text-white">
+                      Risk matrix
                     </h4>
                     <p className="text-[11px] text-slate-400">
                       Checklist scores and key disclosures, each cited to the offer document
@@ -1734,12 +1674,12 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                   >
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-white text-xs">{risk.category}</span>
+                        <span className="font-semibold text-white text-xs">{risk.category}</span>
                         {risk.section && (
-                          <span className="text-[10px] text-slate-500 font-mono">({risk.section})</span>
+                          <span className="text-[11px] text-slate-500 font-mono">({risk.section})</span>
                         )}
                         {risk.citationPage && (
-                          <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                          <span className="px-1.5 py-0.2 rounded text-[11px] font-mono bg-purple-500/20 text-purple-300 border border-purple-500/30">
                             Page {risk.citationPage}
                           </span>
                         )}
@@ -1750,12 +1690,12 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                     <div className="flex items-center gap-3 shrink-0">
                       {typeof risk.score === 'number' && (
                         <div className="text-right">
-                          <span className="text-[10px] text-slate-500 block">Safety Score</span>
-                          <span className="font-mono font-bold text-xs text-slate-200">{risk.score}/100</span>
+                          <span className="text-[11px] text-slate-500 block">Safety Score</span>
+                          <span className="font-mono font-semibold text-xs text-slate-200">{risk.score}/100</span>
                         </div>
                       )}
                       <div
-                        className={`px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-wider border ${
+                        className={`px-3 py-1 rounded-lg text-xs font-semibold border ${
                           risk.rating === 'LOW'
                             ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
                             : risk.rating === 'MEDIUM'
@@ -1781,7 +1721,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                     <BookOpen className="w-4 h-4" />
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-white">
+                    <h4 className="text-sm font-semibold text-white">
                       DRHP Chapter Browser & Table of Contents
                     </h4>
                     <p className="text-[11px] text-slate-400">
@@ -1806,11 +1746,11 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                     className="p-4 rounded-xl bg-slate-950/70 border border-white/5 space-y-2 hover:border-cyan-500/30 transition"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-mono text-cyan-400 uppercase font-bold">
+                      <span className="text-[11px] font-mono text-cyan-400 font-semibold">
                         Chapter {sec.chapterNumber} • {sec.pageRange}
                       </span>
                       <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
                           sec.riskRating === 'LOW'
                             ? 'bg-emerald-500/20 text-emerald-300'
                             : sec.riskRating === 'MEDIUM'
@@ -1822,11 +1762,11 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                       </span>
                     </div>
 
-                    <h5 className="font-bold text-white text-xs">{sec.title}</h5>
+                    <h5 className="font-semibold text-white text-xs">{sec.title}</h5>
                     <p className="text-xs text-slate-400 leading-relaxed">{sec.summary}</p>
 
                     <div className="pt-2 border-t border-white/5 space-y-1">
-                      <span className="text-[10px] text-slate-500 uppercase tracking-wider block font-semibold">
+                      <span className="text-[11px] text-slate-500 block font-semibold">
                         Key Disclosures:
                       </span>
                       <ul className="space-y-1 text-[11px] text-slate-300 font-mono">
@@ -1849,7 +1789,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
             <div className="space-y-6">
               {/* Business Moat */}
               <div className="p-5 rounded-2xl bg-slate-900/60 border border-white/10 space-y-2">
-                <div className="flex items-center gap-2 text-cyan-400 font-bold text-xs uppercase tracking-wider">
+                <div className="flex items-center gap-2 text-cyan-400 font-semibold text-xs">
                   <TrendingUp className="w-4 h-4" />
                   <span>Competitive Moat & Defensibility</span>
                 </div>
@@ -1859,7 +1799,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
               {/* Financial Metrics Table */}
               <div className="p-5 rounded-2xl bg-slate-900/60 border border-white/10 space-y-3">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+                  <span className="font-semibold text-white flex items-center gap-1.5">
                     <BarChart3 className="w-4 h-4 text-emerald-400" />
                     Key Balance Sheet & P&L Disclosures
                   </span>
@@ -1868,38 +1808,38 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
                   <div className="p-3 rounded-xl bg-slate-950/80 border border-white/5">
-                    <span className="text-[10px] text-slate-400 block font-medium">3-Yr Revenue CAGR</span>
-                    <span className="text-xs font-mono font-bold text-white mt-1 block">
+                    <span className="text-[11px] text-slate-400 block font-medium">3-Yr Revenue CAGR</span>
+                    <span className="text-xs font-mono font-semibold text-white mt-1 block">
                       {result.financials.revenueCagr}
                     </span>
                   </div>
                   <div className="p-3 rounded-xl bg-slate-950/80 border border-white/5">
-                    <span className="text-[10px] text-slate-400 block font-medium">EBITDA Margin</span>
-                    <span className="text-xs font-mono font-bold text-emerald-400 mt-1 block">
+                    <span className="text-[11px] text-slate-400 block font-medium">EBITDA Margin</span>
+                    <span className="text-xs font-mono font-semibold text-emerald-400 mt-1 block">
                       {result.financials.ebitdaMargin}
                     </span>
                   </div>
                   <div className="p-3 rounded-xl bg-slate-950/80 border border-white/5">
-                    <span className="text-[10px] text-slate-400 block font-medium">PAT Margin</span>
-                    <span className="text-xs font-mono font-bold text-white mt-1 block">
+                    <span className="text-[11px] text-slate-400 block font-medium">PAT Margin</span>
+                    <span className="text-xs font-mono font-semibold text-white mt-1 block">
                       {result.financials.patMargin}
                     </span>
                   </div>
                   <div className="p-3 rounded-xl bg-slate-950/80 border border-white/5">
-                    <span className="text-[10px] text-slate-400 block font-medium">Debt to Equity</span>
-                    <span className="text-xs font-mono font-bold text-cyan-300 mt-1 block">
+                    <span className="text-[11px] text-slate-400 block font-medium">Debt to Equity</span>
+                    <span className="text-xs font-mono font-semibold text-cyan-300 mt-1 block">
                       {result.financials.debtToEquity}
                     </span>
                   </div>
                   <div className="p-3 rounded-xl bg-slate-950/80 border border-white/5">
-                    <span className="text-[10px] text-slate-400 block font-medium">P/E Multiple</span>
-                    <span className="text-xs font-mono font-bold text-purple-300 mt-1 block">
+                    <span className="text-[11px] text-slate-400 block font-medium">P/E Multiple</span>
+                    <span className="text-xs font-mono font-semibold text-purple-300 mt-1 block">
                       {result.financials.peRatio}
                     </span>
                   </div>
                   <div className="p-3 rounded-xl bg-slate-950/80 border border-white/5">
-                    <span className="text-[10px] text-slate-400 block font-medium">Industry P/E</span>
-                    <span className="text-xs font-mono font-bold text-slate-400 mt-1 block">
+                    <span className="text-[11px] text-slate-400 block font-medium">Industry P/E</span>
+                    <span className="text-xs font-mono font-semibold text-slate-400 mt-1 block">
                       {result.financials.industryPe}
                     </span>
                   </div>

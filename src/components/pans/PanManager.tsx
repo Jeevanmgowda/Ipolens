@@ -16,7 +16,7 @@ import {
   Building2,
   CheckCircle2,
   CreditCard,
-  Sparkles,
+  ScanSearch,
   TrendingUp,
   RefreshCw,
 } from 'lucide-react';
@@ -57,6 +57,7 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads server data / subscribes to the live stream when mounted; state is set by that external work
     fetchProfiles();
   }, []);
 
@@ -97,8 +98,8 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
       } else {
         setError(json.error || 'Failed to add PAN profile');
       }
-    } catch (err: any) {
-      setError(err.message || 'Error communicating with server');
+    } catch (err) {
+      setError((err as Error).message || 'Error communicating with server');
     } finally {
       setSubmitting(false);
     }
@@ -161,7 +162,7 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
       {/* Header with Add Button and Multi-Apply Trigger */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-slate-900/60 border border-white/10">
         <div>
-          <h3 className="text-base font-bold text-white flex items-center gap-2">
+          <h3 className="text-base font-semibold text-white flex items-center gap-2">
             <Users className="w-5 h-5 text-cyan-400" />
             Family PANs
           </h3>
@@ -218,7 +219,7 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
               disabled={loadingSample}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 text-purple-300 font-semibold text-xs border border-purple-500/30 cursor-pointer transition disabled:opacity-50"
             >
-              <Sparkles className="w-4 h-4 text-purple-400" />
+              <ScanSearch className="w-4 h-4 text-purple-400" />
               <span>{loadingSample ? 'Loading sample profiles…' : 'Load sample family (dev only)'}</span>
             </button>
             )}
@@ -233,10 +234,10 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
             >
               <div className="flex items-start justify-between">
                 <div>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">
+                  <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">
                     {profile.relationship}
                   </span>
-                  <h4 className="text-sm font-bold text-white mt-2">{profile.name}</h4>
+                  <h4 className="text-sm font-semibold text-white mt-2">{profile.name}</h4>
                 </div>
 
                 <button
@@ -251,7 +252,7 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
               <div className="mt-4 pt-3 border-t border-white/5 space-y-2 text-xs">
                 <div className="flex items-center justify-between font-mono">
                   <span className="text-slate-400">Masked PAN:</span>
-                  <span className="text-slate-200 font-bold tracking-wider">
+                  <span className="text-slate-200 font-semibold">
                     {maskPan(profile.pan)}
                   </span>
                 </div>
@@ -280,7 +281,7 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-2xl bg-surface border border-white/10 p-6 shadow-2xl">
-            <h3 className="text-base font-bold text-white mb-1">Add Family PAN Profile</h3>
+            <h3 className="text-base font-semibold text-white mb-1">Add Family PAN Profile</h3>
             <p className="text-xs text-slate-400 mb-4">
               Registered PAN details are validated and masked to ensure compliance and privacy.
             </p>
@@ -348,7 +349,7 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
                   placeholder="ABCDE1234F"
                   value={pan}
                   onChange={(e) => setPan(e.target.value.toUpperCase())}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-white/10 text-white font-mono uppercase tracking-widest placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-white/10 text-white font-mono placeholder-slate-500 focus:outline-none focus:border-cyan-500"
                 />
               </div>
 

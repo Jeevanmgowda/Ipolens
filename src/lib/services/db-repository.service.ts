@@ -16,11 +16,12 @@ import { decryptPan, encryptPan, hashPanForLookup, isRawPan, maskPan } from '@/l
 // Memory watchlist fallback
 const inMemoryWatchlist = new Map<string, Array<{ id: string; symbol: string; companyName: string; addedAt: string }>>();
 // Memory notifications fallback
-const inMemoryNotifications = new Map<string, Array<any>>();
+type NotificationRow = typeof schema.notificationsTable.$inferSelect;
+const inMemoryNotifications = new Map<string, NotificationRow[]>();
 // Memory holdings fallback with per-user isolation
 const inMemoryHoldings = new Map<string, HoldingItem[]>();
 
-function handleDbError(operation: string, err: any): void {
+function handleDbError(operation: string, err: unknown): void {
   reportDatabaseFailure(operation, err);
 }
 
@@ -101,7 +102,7 @@ export class DbRepositoryService {
         return rows.map((r) => ({
           id: r.id,
           name: r.name,
-          relationship: r.relationship as any,
+          relationship: r.relationship as FamilyPanProfile['relationship'],
           pan: r.pan, // Masked PAN for security
           broker: r.broker,
           dematId: r.dematId || undefined,
@@ -294,13 +295,13 @@ export class DbRepositoryService {
           panId: r.panId,
           panNumber: r.panNumber,
           holderName: r.holderName,
-          relationship: r.relationship as any,
-          category: r.category as any,
+          relationship: r.relationship as IpoApplication['relationship'],
+          category: r.category as IpoApplication['category'],
           lots: r.lots,
           shares: r.shares,
           bidPrice: Number(r.bidPrice),
           blockedAmount: Number(r.blockedAmount),
-          status: r.status as any,
+          status: r.status as IpoApplication['status'],
           allottedShares: r.allottedShares || 0,
           appliedAt: r.appliedAt ? r.appliedAt.toISOString() : new Date().toISOString(),
         }));
@@ -543,7 +544,7 @@ export class DbRepositoryService {
   static async saveExchangeSnapshot(
     symbol: string,
     snapshotType: 'SUBSCRIPTION' | 'CANDLES' | 'REGISTRAR',
-    data: any
+    data: unknown
   ): Promise<boolean> {
     if (this.isDatabaseActive() && db) {
       try {
@@ -564,7 +565,7 @@ export class DbRepositoryService {
   static async getLatestSnapshot(
     symbol: string,
     snapshotType: 'SUBSCRIPTION' | 'CANDLES' | 'REGISTRAR'
-  ): Promise<any | null> {
+  ): Promise<unknown | null> {
     if (this.isDatabaseActive() && db) {
       try {
         const rows = await db
@@ -843,38 +844,8 @@ export class DbRepositoryService {
       }
     }
 
-    return inMemoryNotifications.get(userId) || [
-      {
-        id: 'notif_1',
-        userId,
-        type: 'SUBSCRIPTION_MILESTONE',
-        title: 'Retail Subscription Surge',
-        message: 'Swiggy Limited retail portion has surpassed 8.4x subscription demand!',
-        symbol: 'SWIGGY',
-        read: false,
-        createdAt: new Date(Date.now() - 1000 * 60 * 15).toISOString(),
-      },
-      {
-        id: 'notif_2',
-        userId,
-        type: 'GMP_JUMP',
-        title: 'Grey Market Premium Alert',
-        message: 'Bajaj Housing Finance GMP jumped by +18% to ₹78 with high consensus.',
-        symbol: 'BAJAJHFL',
-        read: false,
-        createdAt: new Date(Date.now() - 1000 * 60 * 60).toISOString(),
-      },
-      {
-        id: 'notif_3',
-        userId,
-        type: 'LOCKIN_EXPIRY',
-        title: 'Anchor Lock-In Expiry',
-        message: '30-Day anchor lock-in expires in 4 days. 1.2 Crore shares becoming unlocked.',
-        symbol: 'SWIGGY',
-        read: true,
-        createdAt: new Date(Date.now() - 1000 * 60 * 60 * 12).toISOString(),
-      },
-    ];
+    // No invented sample alerts: an empty list when nothing has been recorded.
+    return inMemoryNotifications.get(userId) || [];
   }
 
   static async createNotification(
@@ -883,9 +854,9 @@ export class DbRepositoryService {
     title: string,
     message: string,
     symbol?: string,
-    metadata?: any
+    metadata?: Record<string, unknown> | null
   ) {
-    const notif = {
+    const notif: NotificationRow = {
       id: `notif_${crypto.randomUUID()}`,
       userId,
       type,
@@ -899,7 +870,7 @@ export class DbRepositoryService {
 
     if (this.isDatabaseActive() && db) {
       try {
-        await db.insert(schema.notificationsTable).values(notif as any);
+        await db.insert(schema.notificationsTable).values(notif);
       } catch (err) {
         handleDbError('inserting notification to DB', err);
       }
@@ -942,6 +913,35 @@ export class DbRepositoryService {
     }
 
     for (const n of inMemoryNotifications.get(userId) || []) n.read = true;
+    return true;
+  }
+
+  /** Deletes one of the user's notifications (scoped to the owner). */
+  static async deleteNotification(id: string, userId: string) {
+    if (this.isDatabaseActive() && db) {
+      try {
+        await db
+          .delete(schema.notificationsTable)
+          .where(and(eq(schema.notificationsTable.id, id), eq(schema.notificationsTable.userId, userId)));
+      } catch (err) {
+        handleDbError('deleting notification', err);
+      }
+    }
+    const list = inMemoryNotifications.get(userId);
+    if (list) inMemoryNotifications.set(userId, list.filter((n) => n.id !== id));
+    return true;
+  }
+
+  /** Deletes all of the user's notifications. Alert de-duplication lives in notification_log, so nothing is re-sent. */
+  static async deleteAllNotifications(userId: string) {
+    if (this.isDatabaseActive() && db) {
+      try {
+        await db.delete(schema.notificationsTable).where(eq(schema.notificationsTable.userId, userId));
+      } catch (err) {
+        handleDbError('deleting notifications', err);
+      }
+    }
+    inMemoryNotifications.delete(userId);
     return true;
   }
 

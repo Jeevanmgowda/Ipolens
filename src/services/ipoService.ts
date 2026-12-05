@@ -1,3 +1,4 @@
+import { isMockMarketDataEnabled } from '@/lib/mockMode';
 import {
   LiveMarketIpoItem,
   LiveMarketOverviewResponse,
@@ -36,7 +37,7 @@ export class IpoService {
    * Determine whether to use mock demo IPO data or live exchange scraping
    */
   static isMockMode(): boolean {
-    return process.env.USE_MOCK_MARKET_DATA === 'true';
+    return isMockMarketDataEnabled();
   }
 
   /**

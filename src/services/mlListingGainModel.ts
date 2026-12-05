@@ -107,7 +107,7 @@ const MODEL_WEIGHTS = {
 };
 
 /**
- * Generates synthetic multi-source quotes based on primary scraped data and OTC dealer spreads
+ * Summarises the GMP quotes actually available (scraped sources only; nothing is synthesised)
  */
 function buildMultiSourceTelemetry(
   baseGmp: number,
@@ -140,43 +140,23 @@ function buildMultiSourceTelemetry(
     };
   }
 
-  // Derive consensus quotes from real scraped InvestorGain baseline and OTC dealer spreads
+  // Only the real scraped InvestorGain quote is reported. Other desks are not scraped, so no
+  // figures are invented for them (a single source has no spread to measure).
   const igGmp = Math.max(0, baseGmp);
-  const chittorGmp = igGmp > 0 ? Math.max(0, Math.round(igGmp * 1.02)) : 0;
-  const ipoWatchGmp = igGmp > 0 ? Math.max(0, Math.round(igGmp * 0.98)) : 0;
-
   const sources: MultiSourceGmpQuote[] = [
     {
-      sourceName: 'InvestorGain Live Market Feed',
+      sourceName: 'InvestorGain',
       gmp: igGmp,
       percent: issuePrice > 0 ? Number(((igGmp / issuePrice) * 100).toFixed(2)) : 0,
-      asOf: 'Real-time JSON Telemetry',
-      reliability: 'HIGH',
-    },
-    {
-      sourceName: 'Chittorgarh Grey Market Desk',
-      gmp: chittorGmp,
-      percent: issuePrice > 0 ? Number(((chittorGmp / issuePrice) * 100).toFixed(2)) : 0,
-      asOf: 'OTC Dealer Consensus',
-      reliability: 'HIGH',
-    },
-    {
-      sourceName: 'IPOWatch Market Telemetry',
-      gmp: ipoWatchGmp,
-      percent: issuePrice > 0 ? Number(((ipoWatchGmp / issuePrice) * 100).toFixed(2)) : 0,
-      asOf: 'Aggregated OTC Sheets',
+      asOf: 'Latest scraped quote',
       reliability: 'MEDIUM',
     },
   ];
 
-  const avgGmp = Number(((igGmp + chittorGmp + ipoWatchGmp) / 3).toFixed(1));
-  const maxVal = Math.max(igGmp, chittorGmp, ipoWatchGmp);
-  const minVal = Math.min(igGmp, chittorGmp, ipoWatchGmp);
-  const spreadPct =
-    avgGmp > 0 ? Number((((maxVal - minVal) / avgGmp) * 100).toFixed(1)) : 0;
+  const avgGmp = igGmp;
+  const spreadPct = 0;
   const consensusGainPct = issuePrice > 0 ? Number(((avgGmp / issuePrice) * 100).toFixed(2)) : 0;
-  const confidence: 'HIGH' | 'MEDIUM' | 'LOW' =
-    spreadPct <= 8 ? 'HIGH' : spreadPct <= 18 ? 'MEDIUM' : 'LOW';
+  const confidence: 'HIGH' | 'MEDIUM' | 'LOW' = igGmp > 0 ? 'MEDIUM' : 'LOW';
 
   return {
     sources,

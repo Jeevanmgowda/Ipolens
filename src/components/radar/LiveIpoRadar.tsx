@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useStableCallback } from '@/hooks/useStableCallback';
+import { autoRefreshEnabled } from '@/lib/client/preferences';
+import { getNseMarketStatus } from '@/lib/marketHours';
 import { useLiveIpoQuotes } from '@/hooks/useLiveIpoQuotes';
 import { LiveIpoSummary } from '@/types/ipo';
 import { IpoDedupeIndex, isFalseOrDemoSymbol, isSameIpo } from '@/lib/utils/ipoDeduplication';
@@ -25,7 +27,6 @@ import {
   Flame,
   AlertTriangle,
   RefreshCw,
-  Sparkles,
 } from 'lucide-react';
 
 interface LiveIpoRadarProps {
@@ -194,7 +195,7 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
           setWatchlist(wJson.symbols);
         }
       }
-    } catch (err: any) {
+    } catch (err) {
       if (!notifiedCount && fallbackOpenCount !== null) {
         notifyIposLoaded(fallbackOpenCount);
       }
@@ -208,10 +209,12 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
 
   // Initial load & periodic background refresh (every 60s when visible; live ticks arrive over SSE)
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads server data / subscribes to the live stream when mounted; state is set by that external work
     fetchMarketData();
 
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
+      if (!autoRefreshEnabled()) return; // Settings > Market data
       fetchMarketData(true);
     }, 60_000);
 
@@ -382,7 +385,7 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
 
       {/* 1. LIVE MARKET HEADER TELEMETRY */}
       <LiveMarketHeader
-        marketStatus={overviewData?.marketStatus || 'OPEN'}
+        marketStatus={overviewData?.marketStatus || getNseMarketStatus()}
         lastUpdated={liveLastUpdated}
         isRefreshing={isRefreshing}
         connectionStatus={overviewData?.connectionStatus || (overviewData?.isMock ? 'DEMO' : 'LIVE')}
@@ -436,7 +439,7 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
                   <Flame className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-white leading-tight">
+                  <h3 className="text-base font-semibold text-white leading-tight">
                     {selectedIpoForGmp.companyName} ({selectedIpoForGmp.symbol})
                   </h3>
                   <p className="text-xs text-slate-400">Grey Market Premium Real-Time Telemetry</p>
@@ -472,7 +475,7 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
                   <TrendingUp className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-white leading-tight">
+                  <h3 className="text-base font-semibold text-white leading-tight">
                     {resolvedStockChartIpo.companyName} ({resolvedStockChartIpo.symbol})
                   </h3>
                   <p className="text-xs text-slate-400">

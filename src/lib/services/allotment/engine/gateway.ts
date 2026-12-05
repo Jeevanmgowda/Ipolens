@@ -95,7 +95,7 @@ export class AllotmentGatewayService {
 
   constructor(deps: GatewayDeps = {}) {
     this.adapters = { ...defaultAdapters(), ...(deps.adapters as Record<string, RegistrarAdapter>) };
-    this.redis = deps.redis ?? (getRedisClient() as RedisLike);
+    this.redis = deps.redis ?? (getRedisClient() as unknown as RedisLike);
     this.directQuery = deps.directQuery ?? isDirectQueryEnabled();
     this.linkWatch = deps.linkWatch ?? isLinkWatchEnabled();
     this.now = deps.now ?? (() => new Date());

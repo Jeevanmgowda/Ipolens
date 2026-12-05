@@ -77,20 +77,20 @@ export const IpoMarketOverview: React.FC<IpoMarketOverviewProps> = ({
                 <p className="font-semibold text-white text-sm truncate">
                   {activeTopGainer.companyName || activeTopGainer.symbol}
                 </p>
-                <span className={`font-mono font-bold text-xs block ${(activeTopGainer.dayChangePercent || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                <span className={`font-mono font-semibold text-xs block ${(activeTopGainer.dayChangePercent || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                   {(activeTopGainer.dayChangePercent || 0) >= 0 ? '+' : ''}{activeTopGainer.dayChangePercent}% today
                 </span>
               </div>
             </div>
             <div className="text-right shrink-0">
-              <span className="font-mono text-xs font-bold text-white block">
+              <span className="font-mono text-xs font-semibold text-white block">
                 ₹{(activeTopGainer.currentPrice || activeTopGainer.listingPrice || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
-              <span className={`text-[10px] font-mono block ${(activeTopGainer.dayChange || 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+              <span className={`text-[11px] font-mono block ${(activeTopGainer.dayChange || 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
                 {(activeTopGainer.dayChange || 0) >= 0 ? '+' : ''}₹{(activeTopGainer.dayChange || 0).toFixed(2)}
               </span>
               {(activeTopGainer.previousClose || activeTopGainer.issuePrice) && (
-                <span className="text-[9px] text-slate-400 font-mono block">
+                <span className="text-[11px] text-slate-400 font-mono block">
                   Close: ₹{(activeTopGainer.previousClose || activeTopGainer.issuePrice || 0).toFixed(2)}
                 </span>
               )}
@@ -152,7 +152,7 @@ export const IpoMarketOverview: React.FC<IpoMarketOverviewProps> = ({
             </div>
             <div className="text-right shrink-0">
               <span className="font-mono text-xs font-semibold text-white block">+₹{activeTopGmp.gmp}</span>
-              <span className="text-[10px] text-slate-400 font-mono">
+              <span className="text-[11px] text-slate-400 font-mono">
                 {activeTopGmp.isAiPredictedGmp ? 'Model estimate' : 'Unofficial GMP'}
               </span>
             </div>

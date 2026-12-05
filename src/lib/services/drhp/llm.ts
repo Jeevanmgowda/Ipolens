@@ -7,8 +7,12 @@ import { GroqError, generateJsonGroq, groqAvailable } from './groq';
  * Provider-neutral, schema-constrained JSON generation for the DRHP analyst and the trading review.
  *
  * Order (DRHP_LLM_PROVIDER):
- *  - auto (default): Groq when GROQ_API_KEY is set, then the Gemini chain as fallback;
- *                    Gemini only when there is no Groq key (unchanged behaviour).
+ *  - auto (default): routed by job size when both keys are set.
+ *      'analysis' (large, evidence-heavy extraction) -> Gemini first: big context, no per-minute
+ *        token cap, so it reads more excerpts and finishes in seconds. Groq is the fallback.
+ *      'fast' (summary, Q&A, trading review) -> Groq first: ~1s replies, and its small free-tier
+ *        token budget is no longer used up by extraction. Gemini is the fallback.
+ *    With only one key, that provider is used for everything.
  *  - groq: Groq only.   - gemini: Gemini only.
  * `tier` picks the Groq model: 'analysis' (strong) for the checklist extraction, 'fast' for
  * summaries, Q&A and the trading review. `onModelUsed` reports the model that actually answered.
@@ -32,16 +36,20 @@ export interface GenerateOptions<T extends z.ZodTypeAny> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function groqIsPrimary(): boolean {
-  return env().DRHP_LLM_PROVIDER !== 'gemini' && groqAvailable();
+function groqIsPrimary(tier: 'analysis' | 'fast' = 'analysis'): boolean {
+  const cfg = env();
+  if (cfg.DRHP_LLM_PROVIDER === 'gemini' || !groqAvailable()) return false;
+  if (cfg.DRHP_LLM_PROVIDER === 'groq') return true;
+  // auto: extraction goes to Gemini when it is configured (see the header comment).
+  return !(tier === 'analysis' && cfg.GEMINI_API_KEY);
 }
 
 /**
  * Excerpts per extraction call. Groq's free tier allows ~8K tokens per minute, so fewer, focused
- * excerpts are sent while Groq is the primary provider (450-word chunks ≈ 600 tokens each).
+ * excerpts are sent while Groq answers extraction (450-word chunks ≈ 600 tokens each).
  */
 export function maxExcerptsPerCall(defaultCount = 14): number {
-  if (!groqIsPrimary()) return defaultCount;
+  if (!groqIsPrimary('analysis')) return defaultCount;
   return Math.max(3, Math.min(defaultCount, Math.floor((env().GROQ_MAX_INPUT_TOKENS - 800) / 650)));
 }
 
@@ -83,8 +91,11 @@ async function tryGroq<T extends z.ZodTypeAny>(opts: GenerateOptions<T>): Promis
 
 export async function generateJson<T extends z.ZodTypeAny>(opts: GenerateOptions<T>): Promise<z.infer<T>> {
   const provider = env().DRHP_LLM_PROVIDER;
-  const groqFirst = groqIsPrimary();
+  const tier = opts.tier ?? 'analysis';
+  const groqFirst = groqIsPrimary(tier);
   const geminiAllowed = provider !== 'groq' || !groqFirst;
+  // Gemini-first jobs still fall back to Groq when every Gemini model is busy or out of quota.
+  const groqFallback = !groqFirst && provider === 'auto' && groqAvailable();
 
   let groqQuota = false;
   if (groqFirst) {
@@ -111,6 +122,13 @@ export async function generateJson<T extends z.ZodTypeAny>(opts: GenerateOptions
       onModelUsed: opts.onModelUsed,
     });
   } catch (err) {
+    if (groqFallback) {
+      console.warn(`[llm] Gemini unavailable (${(err as Error)?.message?.slice(0, 120) || 'unknown'}); using Groq.`);
+      const r = await tryGroq(opts);
+      if ('value' in r) return r.value;
+      if (err instanceof AiQuotaError && r.quota) throw new AiQuotaError('Gemini and Groq');
+      throw r.error ?? err;
+    }
     if (err instanceof AiQuotaError && (!groqFirst || groqQuota)) throw new AiQuotaError(groqFirst ? 'Groq and Gemini' : 'Gemini');
     throw err;
   }

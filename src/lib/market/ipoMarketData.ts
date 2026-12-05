@@ -1,3 +1,4 @@
+import { isStaleTrade } from '@/lib/utils/quoteFreshness';
 import { isDatabaseConfigured, getDb, schema } from '@/db';
 import { IpoRepository, type IpoRecord } from '@/lib/repositories/ipo.repository';
 import { fetchJson, UpstreamError } from '@/lib/ingestion/http';
@@ -299,17 +300,19 @@ export async function getLiveQuote(symbol: string): Promise<(MarketQuoteData & {
           : null;
   if (prev === null) return null;
   const today = days[days.length - 1];
-  const change = ltp - prev;
+  // Not traded for a week or more (suspended/migrated): no day change to report.
+  const stale = isStaleTrade(m.regularMarketTime ? m.regularMarketTime * 1000 : null);
+  const change = stale ? 0 : ltp - prev;
   const quote = {
     symbol: sym,
     ltp: round(ltp),
     open: round(today?.open ?? ltp),
     high: round(m.regularMarketDayHigh ?? today?.high ?? ltp),
     low: round(m.regularMarketDayLow ?? today?.low ?? ltp),
-    previousClose: round(prev),
+    previousClose: round(stale ? ltp : prev),
     volume: Math.max(0, Math.round(m.regularMarketVolume ?? today?.volume ?? 0)),
     change: round(change),
-    changePercent: prev > 0 ? round((change / prev) * 100) : 0,
+    changePercent: !stale && prev > 0 ? round((change / prev) * 100) : 0,
     timestamp: new Date((m.regularMarketTime ?? Date.now() / 1000) * 1000).toISOString(),
     isMock: false,
     ticker: chart.ticker,

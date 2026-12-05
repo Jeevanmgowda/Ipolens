@@ -49,7 +49,7 @@ describe('Auth Service & Validation', () => {
       expect(result.user?.name).toBe('Arjun Mehta');
       expect(result.user?.role).toBe('institutional');
       // Ensure password hash is not exposed
-      expect((result.user as any)?.passwordHash).toBeUndefined();
+      expect((result.user as unknown as Record<string, unknown> | undefined)?.passwordHash).toBeUndefined();
     });
   });
 

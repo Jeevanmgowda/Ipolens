@@ -37,25 +37,27 @@ export const LiveGmpTrendChart: React.FC<LiveGmpTrendChartProps> = ({
 }) => {
   const [timeframe, setTimeframe] = useState<'1D' | '7D' | '1M' | 'All'>('7D');
   const [data, setData] = useState<GmpTrendResponse | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  // Loading is derived: true until the response for the current symbol + timeframe arrives.
+  const requestKey = `${symbol}:${timeframe}`;
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const loading = loadedKey !== requestKey;
+  const [mountedAt] = useState(() => Date.now());
   const [hoveredPoint, setHoveredPoint] = useState<{ gmp: number; date: string } | null>(null);
 
-  const fetchGmpTrend = async (tf: '1D' | '7D' | '1M' | 'All') => {
-    setLoading(true);
-    try {
-      const json = await cachedJson<{ success?: boolean; data?: GmpTrendResponse }>(gmpHistoryUrl(symbol, tf), TTL.gmp);
-      if (json?.success && json.data) {
-        setData(json.data);
-      }
-    } catch (e) {
-      console.error('Failed to load GMP history:', e);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchGmpTrend(timeframe);
+    let cancelled = false;
+    const key = `${symbol}:${timeframe}`;
+    cachedJson<{ success?: boolean; data?: GmpTrendResponse }>(gmpHistoryUrl(symbol, timeframe), TTL.gmp)
+      .then((json) => {
+        if (!cancelled && json?.success && json.data) setData(json.data);
+      })
+      .catch((e) => console.error('Failed to load GMP history:', e))
+      .finally(() => {
+        if (!cancelled) setLoadedKey(key);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [symbol, timeframe]);
 
   const isGmpPositive = (data?.gmpChange ?? 0) >= 0;
@@ -63,29 +65,20 @@ export const LiveGmpTrendChart: React.FC<LiveGmpTrendChartProps> = ({
   const estListingPrice = issuePrice + currentGmp;
   const estGainPercent = issuePrice > 0 ? Number(((currentGmp / issuePrice) * 100).toFixed(1)) : 0;
 
+  // Only recorded GMP readings are plotted. Without history, show the latest quote alone
+  // rather than drawing an invented trend toward it.
   const points = (data?.points && data.points.length > 0)
     ? data.points
-    : (() => {
-        const count = timeframe === '1D' ? 12 : 7;
-        const stepMs = timeframe === '1D' ? 3600000 : 86400000;
-        const now = Date.now();
-        const pts = [];
-        for (let i = count - 1; i >= 0; i--) {
-          const t = now - i * stepMs;
-          const d = new Date(t);
-          const ratio = 0.82 + 0.18 * Math.sin(((count - 1 - i) / (count - 1 || 1)) * (Math.PI / 2));
-          const g = baseGmp > 0 ? (i === 0 ? baseGmp : Math.max(1, Math.round(baseGmp * ratio))) : 0;
-          pts.push({
-            date: timeframe === '1D' ? d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }),
-            time: d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
-            timestamp: t,
-            gmp: g,
-            gmpPercent: issuePrice > 0 ? Number(((g / issuePrice) * 100).toFixed(1)) : 0,
-            estimatedListingPrice: issuePrice + g,
-          });
-        }
-        return pts;
-      })();
+    : baseGmp > 0
+    ? [{
+        date: new Date(mountedAt).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }),
+        time: new Date(mountedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+        timestamp: mountedAt,
+        gmp: baseGmp,
+        gmpPercent: issuePrice > 0 ? Number(((baseGmp / issuePrice) * 100).toFixed(1)) : 0,
+        estimatedListingPrice: issuePrice + baseGmp,
+      }]
+    : [];
 
   const gmpValues = points.map((p) => p.gmp);
   const rawMax = gmpValues.length > 0 ? Math.max(...gmpValues) : 0;
@@ -99,8 +92,8 @@ export const LiveGmpTrendChart: React.FC<LiveGmpTrendChartProps> = ({
         <div>
           <div className="flex items-center gap-2">
             <Flame className="w-4 h-4 text-purple-400" />
-            <h4 className="text-sm font-bold text-white">Grey Market Premium (GMP) Live Trend</h4>
-            <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/25">
+            <h4 className="text-sm font-semibold text-white">Grey Market Premium (GMP) Live Trend</h4>
+            <span className="px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/25">
               Unofficial Indicator
             </span>
           </div>
@@ -114,7 +107,7 @@ export const LiveGmpTrendChart: React.FC<LiveGmpTrendChartProps> = ({
           {TIMEFRAMES.map((tf) => (
             <button
               key={tf.value}
-              onClick={() => setTimeframe(tf.value as any)}
+              onClick={() => setTimeframe(tf.value as typeof timeframe)}
               className={`px-3 py-1 rounded-lg font-semibold transition cursor-pointer ${
                 timeframe === tf.value
                   ? 'bg-purple-500 text-white'
@@ -132,40 +125,40 @@ export const LiveGmpTrendChart: React.FC<LiveGmpTrendChartProps> = ({
         <div className="p-3 rounded-xl bg-slate-950/60 border border-white/5">
           <span className="text-[11px] text-slate-400 font-medium block">Current GMP</span>
           <div className="flex items-baseline gap-1.5 mt-0.5">
-            <span className="text-lg font-mono font-extrabold text-purple-300">
+            <span className="text-lg font-mono font-semibold text-purple-300">
               +₹{currentGmp}
             </span>
-            <span className="text-[11px] font-mono font-bold text-emerald-400">
+            <span className="text-[11px] font-mono font-semibold text-emerald-400">
               (+{estGainPercent}%)
             </span>
           </div>
-          <span className="text-[10px] text-slate-500 block mt-0.5">Est. Listing: ₹{estListingPrice}</span>
+          <span className="text-[11px] text-slate-500 block mt-0.5">Est. Listing: ₹{estListingPrice}</span>
         </div>
 
         <div className="p-3 rounded-xl bg-slate-950/60 border border-white/5">
           <span className="text-[11px] text-slate-400 font-medium block">Timeframe Change</span>
           <div className="flex items-baseline gap-1 mt-0.5">
-            <span className={`text-lg font-mono font-extrabold ${isGmpPositive ? 'text-emerald-400' : 'text-rose-400'}`}>
+            <span className={`text-lg font-mono font-semibold ${isGmpPositive ? 'text-emerald-400' : 'text-rose-400'}`}>
               {isGmpPositive ? '+' : ''}₹{data?.gmpChange ?? 0}
             </span>
           </div>
-          <span className="text-[10px] text-slate-500 block mt-0.5">Over selected {timeframe}</span>
+          <span className="text-[11px] text-slate-500 block mt-0.5">Over selected {timeframe}</span>
         </div>
 
         <div className="p-3 rounded-xl bg-slate-950/60 border border-white/5">
           <span className="text-[11px] text-slate-400 font-medium block">Highest GMP ({timeframe})</span>
-          <span className="text-lg font-mono font-extrabold text-white mt-0.5 block">
+          <span className="text-lg font-mono font-semibold text-white mt-0.5 block">
             ₹{data?.highestGmp ?? baseGmp}
           </span>
-          <span className="text-[10px] text-slate-500 block mt-0.5">Peak demand point</span>
+          <span className="text-[11px] text-slate-500 block mt-0.5">Peak demand point</span>
         </div>
 
         <div className="p-3 rounded-xl bg-slate-950/60 border border-white/5">
           <span className="text-[11px] text-slate-400 font-medium block">Lowest GMP ({timeframe})</span>
-          <span className="text-lg font-mono font-extrabold text-white mt-0.5 block">
+          <span className="text-lg font-mono font-semibold text-white mt-0.5 block">
             ₹{data?.lowestGmp ?? baseGmp}
           </span>
-          <span className="text-[10px] text-slate-500 block mt-0.5">Base support level</span>
+          <span className="text-[11px] text-slate-500 block mt-0.5">Base support level</span>
         </div>
       </div>
 
@@ -184,11 +177,10 @@ export const LiveGmpTrendChart: React.FC<LiveGmpTrendChartProps> = ({
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart
               data={points}
-              onMouseMove={(e: any) => {
-                if (e?.activePayload && e.activePayload.length > 0) {
-                  const p = e.activePayload[0].payload;
-                  setHoveredPoint({ gmp: p.gmp, date: p.date });
-                }
+              onMouseMove={(state) => {
+                // Recharts 3 reports the hovered index (activePayload no longer exists).
+                const p = points[Number(state?.activeTooltipIndex)];
+                if (p) setHoveredPoint({ gmp: p.gmp, date: p.date });
               }}
               onMouseLeave={() => setHoveredPoint(null)}
             >
@@ -221,10 +213,10 @@ export const LiveGmpTrendChart: React.FC<LiveGmpTrendChartProps> = ({
                     const d = payload[0].payload;
                     return (
                       <div className="glass-panel p-2.5 rounded-xl border border-purple-500/30 shadow-2xl text-xs space-y-1">
-                        <p className="text-[10px] text-slate-400 font-mono">{d.date} {d.time || ''}</p>
-                        <p className="text-sm font-mono font-bold text-purple-300">GMP: +₹{d.gmp}</p>
+                        <p className="text-[11px] text-slate-400 font-mono">{d.date} {d.time || ''}</p>
+                        <p className="text-sm font-mono font-semibold text-purple-300">GMP: +₹{d.gmp}</p>
                         {d.estimatedListingPrice && (
-                          <p className="text-[10px] text-slate-300 font-mono">
+                          <p className="text-[11px] text-slate-300 font-mono">
                             Est. Listing: ₹{d.estimatedListingPrice} ({d.gmpPercent}%)
                           </p>
                         )}

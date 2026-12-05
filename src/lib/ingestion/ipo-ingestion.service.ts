@@ -132,7 +132,7 @@ function resolveReportGmpDate(updatedOn: string | null | undefined, referenceDat
       const month = MONTH_INDEX[dmy[2].toLowerCase()];
       if (month) {
         const day = dmy[1].padStart(2, '0');
-        let year = dmy[3]
+        const year = dmy[3]
           ? (dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3])
           : (referenceDate?.slice(0, 4) || String(new Date().getUTCFullYear()));
         return `${year}-${month}-${day}`;

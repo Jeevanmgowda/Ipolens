@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { UpstoxFeedV3Service } from '@/lib/services/upstox-feed-v3.service';
+import { resetUpstoxTokenCacheForTesting } from '@/lib/upstox/token';
 import protobuf from 'protobufjs';
 
 describe('Upstox Market Data Feed V3 & Feed Service Suite', () => {
@@ -101,7 +102,10 @@ describe('Upstox Market Data Feed V3 & Feed Service Suite', () => {
       expect(buffer).toBeInstanceOf(Uint8Array);
       expect(buffer.length).toBeGreaterThan(0);
 
-      const decoded: any = FeedResponse.decode(buffer);
+      const decoded = FeedResponse.toObject(FeedResponse.decode(buffer), { longs: Number }) as {
+        type: number;
+        feeds: Record<string, { fullFeed: { ltpc: { ltp: number }; close: number; vtt: number } }>;
+      };
       expect(decoded.type).toBe(1);
       expect(decoded.feeds).toBeDefined();
       expect(decoded.feeds['NSE_EQ|INE00H001014']).toBeDefined();
@@ -126,15 +130,33 @@ describe('Upstox Market Data Feed V3 & Feed Service Suite', () => {
       expect(['DISCONNECTED', 'CONNECTING', 'LIVE', 'DEMO', 'ERROR']).toContain(state);
     });
 
-    it('should start and run demo mode cleanly when mock mode is enabled', async () => {
-      const service = UpstoxFeedV3Service.getInstance();
-      await service.start(['SWIGGY', 'TATATECH']);
-      
-      const state = service.getConnectionState();
-      expect(['LIVE', 'DEMO', 'CONNECTING', 'ERROR']).toContain(state);
+    describe('without an Upstox token', () => {
+      beforeEach(() => {
+        vi.stubEnv('UPSTOX_ANALYTICS_TOKEN', '');
+        vi.stubEnv('UPSTOX_ACCESS_TOKEN', '');
+        resetUpstoxTokenCacheForTesting();
+      });
+      afterEach(() => {
+        UpstoxFeedV3Service.getInstance().stop();
+        vi.unstubAllEnvs();
+      });
 
-      service.stop();
-      expect(service.getConnectionState()).toBe('DISCONNECTED');
+      it('runs the simulated demo feed only when mock mode is enabled', async () => {
+        vi.stubEnv('USE_MOCK_MARKET_DATA', 'true');
+        const service = UpstoxFeedV3Service.getInstance();
+        await service.start(['SWIGGY', 'TATATECH']);
+        expect(service.getConnectionState()).toBe('DEMO');
+
+        service.stop();
+        expect(service.getConnectionState()).toBe('DISCONNECTED');
+      });
+
+      it('stays disconnected instead of inventing ticks when mock mode is off', async () => {
+        vi.stubEnv('USE_MOCK_MARKET_DATA', 'false');
+        const service = UpstoxFeedV3Service.getInstance();
+        await service.start(['SWIGGY', 'TATATECH']);
+        expect(service.getConnectionState()).toBe('DISCONNECTED');
+      });
     });
   });
 });

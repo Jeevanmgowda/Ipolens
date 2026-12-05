@@ -71,8 +71,8 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
         setResult(json.data ?? null);
         setError(json.error || `Failed to process CSV file (HTTP ${res.status}).`);
       }
-    } catch (err: any) {
-      setError(err.message || 'Error uploading file.');
+    } catch (err) {
+      setError((err as Error).message || 'Error uploading file.');
     } finally {
       setUploading(false);
       // Allow re-selecting the same file after fixing it.
@@ -97,7 +97,7 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
         {/* Header */}
         <div className="flex items-start justify-between pb-4 border-b border-white/10">
           <div>
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
+            <h3 className="text-base font-semibold text-white flex items-center gap-2">
               <UploadCloud className="w-5 h-5 text-cyan-400" />
               Credential-Free Portfolio CSV / CAS Importer
             </h3>
@@ -218,7 +218,7 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
         {result && result.validHoldingsImported > 0 && (
           <div className="mt-4 p-4 rounded-xl bg-slate-950 border border-white/10 space-y-2 text-xs">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-white flex items-center gap-1.5 text-emerald-400">
+              <span className="font-semibold text-white flex items-center gap-1.5 text-emerald-400">
                 <CheckCircle2 className="w-4 h-4" /> Import Complete ({result.brokerDetected.toUpperCase()})
               </span>
               <span className="font-mono text-slate-400">{result.fileName}</span>
@@ -226,16 +226,16 @@ export const CsvUploadModal: React.FC<CsvUploadModalProps> = ({
 
             <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/5 font-mono text-center">
               <div className="p-2 rounded bg-slate-900">
-                <span className="text-[10px] text-slate-500 block">Valid Holdings</span>
-                <span className="font-bold text-emerald-400 text-sm">{result.validHoldingsImported}</span>
+                <span className="text-[11px] text-slate-500 block">Valid Holdings</span>
+                <span className="font-semibold text-emerald-400 text-sm">{result.validHoldingsImported}</span>
               </div>
               <div className="p-2 rounded bg-slate-900">
-                <span className="text-[10px] text-slate-500 block">Duplicates Skipped</span>
-                <span className="font-bold text-cyan-400 text-sm">{result.duplicateRowsSkipped}</span>
+                <span className="text-[11px] text-slate-500 block">Duplicates Skipped</span>
+                <span className="font-semibold text-cyan-400 text-sm">{result.duplicateRowsSkipped}</span>
               </div>
               <div className="p-2 rounded bg-slate-900">
-                <span className="text-[10px] text-slate-500 block">Rejected Rows</span>
-                <span className="font-bold text-rose-400 text-sm">{result.rejectedRowsCount}</span>
+                <span className="text-[11px] text-slate-500 block">Rejected Rows</span>
+                <span className="font-semibold text-rose-400 text-sm">{result.rejectedRowsCount}</span>
               </div>
             </div>
 

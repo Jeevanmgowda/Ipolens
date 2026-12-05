@@ -64,14 +64,15 @@ async function extract<T extends import('zod').ZodTypeAny>(
   task: string,
   queries: string[],
   sections: DrhpSection[],
-  onModelUsed?: (model: string) => void
+  onModelUsed?: (model: string) => void,
+  preferTables = false
 ) {
   // Fewer, focused excerpts when the provider has a small per-minute token budget (Groq free tier).
   const maxChunks = maxExcerptsPerCall(14);
-  const chunks = await retrieveMany(documentId, queries, { sections, maxChunks });
+  const chunks = await retrieveMany(documentId, queries, { sections, maxChunks, preferTables });
   if (!chunks.length) {
     // Section detection can miss on unusual layouts; retry over the whole document.
-    const all = await retrieveMany(documentId, queries, { maxChunks });
+    const all = await retrieveMany(documentId, queries, { maxChunks, preferTables });
     chunks.push(...all);
   }
   return generateJson({
@@ -107,13 +108,16 @@ export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisR
       FinancialsSchema,
       'Extract restated financial figures for the last three full financial years (and the latest stub period if given): revenue from operations, EBITDA, profit after tax, net cash from operating activities, total borrowings, net worth, RoNW and basic EPS.',
       [
+        'summary of financial information revenue from operations other income total income profit for the year',
         'restated summary statement of profit and loss revenue from operations profit after tax',
         'restated statement of cash flows net cash generated from operating activities',
         'total borrowings net worth return on net worth',
         'key performance indicators EBITDA margin',
       ],
-      ['cover', 'financial_statements', 'mdna', 'basis_for_offer_price'],
-      used
+      // The offer document summary (often tagged with The Offer) carries the clean 3-year table.
+      ['cover', 'the_offer', 'financial_statements', 'mdna', 'basis_for_offer_price'],
+      used,
+      true
     ),
     extract(
       documentId,
@@ -121,7 +125,8 @@ export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisR
       'From the "Basis for Offer Price" chapter extract: basic EPS for the latest financial year, the P/E at the upper end of the price band if stated, and the comparison with listed industry peers (name, P/E, RoNW, revenue).',
       ['basis for offer price price earnings ratio P/E', 'comparison with listed industry peers', 'basic and diluted earnings per share EPS'],
       ['basis_for_offer_price'],
-      used
+      used,
+      true
     ),
     extract(
       documentId,

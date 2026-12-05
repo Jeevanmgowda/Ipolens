@@ -76,6 +76,39 @@ describe('DRHP LLM providers (Groq first, Gemini fallback)', () => {
     expect(maxExcerptsPerCall(14)).toBeLessThan(14);
   });
 
+  describe('auto routing with both keys', () => {
+    beforeEach(() => {
+      process.env.GROQ_API_KEY = 'gsk-test-not-real';
+      process.env.GEMINI_API_KEY = 'gemini-test-not-real';
+    });
+    afterEach(() => {
+      delete process.env.GEMINI_API_KEY;
+    });
+
+    it('sends extraction (analysis tier) to Gemini with the full excerpt budget', async () => {
+      const c = call();
+      expect(await c.run()).toEqual({ score: 1, note: 'from gemini' });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(maxExcerptsPerCall(14)).toBe(14);
+    });
+
+    it('keeps short jobs (fast tier) on Groq', async () => {
+      fetchMock.mockImplementation(async () => ok({ score: 5, note: null }));
+      const c = call({ tier: 'fast' });
+      expect(await c.run()).toEqual({ score: 5, note: null });
+      expect(geminiCalls.n).toBe(0);
+      expect(c.used).toEqual(['groq:groq-fast']);
+    });
+
+    it('falls back to Groq when Gemini fails', async () => {
+      geminiCalls.fail = new Error('503 high demand');
+      fetchMock.mockImplementation(async () => ok({ score: 7, note: null }));
+      const c = call();
+      expect(await c.run()).toEqual({ score: 7, note: null });
+      expect(c.used).toEqual(['groq:groq-strong']);
+    });
+  });
+
   it('uses the fast model with low reasoning for the fast tier', async () => {
     process.env.GROQ_API_KEY = 'gsk-test-not-real';
     fetchMock.mockImplementation(async () => ok({ score: 2, note: 'x' }));

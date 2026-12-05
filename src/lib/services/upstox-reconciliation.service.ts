@@ -25,8 +25,8 @@ export type ReconciliationStatus =
 
 export interface FieldDiscrepancy {
   field: string;
-  upstoxValue: any;
-  exchangeValue: any;
+  upstoxValue: unknown;
+  exchangeValue: unknown;
   divergencePct?: number;
   severity: 'CRITICAL' | 'WARNING';
 }

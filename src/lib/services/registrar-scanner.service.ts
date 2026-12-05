@@ -70,7 +70,7 @@ export class RegistrarScannerService {
       const timeoutId = setTimeout(() => controller.abort(), 3500);
 
       // Build payload matching registrar's expected parameter signature
-      let body: any;
+      let body: string;
       if (registrar.slug === 'kfintech') {
         body = JSON.stringify({
           pan: cleanPan,
@@ -195,21 +195,21 @@ export class RegistrarScannerService {
 
     let status: 'Allotted' | 'Not Allotted' | 'Pending' | 'Technical Rejection' = 'Pending';
     let sharesAllotted = 0;
-    let sourceBadge = '🟢 OFFICIAL REGISTRAR';
+    let sourceBadge = 'Official registrar';
     let message = '';
     let isOfficialGatewayRequired = false;
 
     if (queryResult.success) {
       status = queryResult.status;
       sharesAllotted = queryResult.sharesAllotted;
-      sourceBadge = '🟢 OFFICIAL REGISTRAR (LIVE)';
+      sourceBadge = 'Official registrar (live)';
       message = queryResult.message;
       isOfficialGatewayRequired = false;
     } else if (app && (app.status === 'Allotted' || app.status === 'Not Allotted')) {
       // User has a confirmed recorded application
       status = app.status;
       sharesAllotted = app.allottedShares || (status === 'Allotted' ? lotSize : 0);
-      sourceBadge = '⚪ RECORDED DEMAT STATUS';
+      sourceBadge = 'Recorded demat status';
       message =
         status === 'Allotted'
           ? `Allotment confirmed from recorded Demat application: ${sharesAllotted} shares.`
@@ -219,7 +219,7 @@ export class RegistrarScannerService {
       // Live query requires interactive CAPTCHA / gateway
       status = 'Pending';
       sharesAllotted = 0;
-      sourceBadge = '🟡 OFFICIAL GATEWAY REQUIRED';
+      sourceBadge = 'Check on the official gateway';
       message = queryResult.message;
       isOfficialGatewayRequired = true;
     }
@@ -302,7 +302,7 @@ export class RegistrarScannerService {
     let sharesAllotted = 0;
     let message = '';
     let syncedToDatabase = false;
-    let sourceBadge = '🟢 OFFICIAL REGISTRAR';
+    let sourceBadge = 'Official registrar';
 
     // 1. Attempt genuine query against registrar
     const queryResult = await this.queryRegistrarLive(cleanSymbol, cleanPan, {
@@ -312,13 +312,13 @@ export class RegistrarScannerService {
     if (queryResult.success) {
       status = queryResult.status;
       sharesAllotted = queryResult.sharesAllotted;
-      sourceBadge = '🟢 OFFICIAL REGISTRAR';
+      sourceBadge = 'Official registrar';
       message = queryResult.message;
     } else if (app && (app.status === 'Allotted' || app.status === 'Not Allotted')) {
       // Application was already recorded as Allotted or Not Allotted
       status = app.status;
       sharesAllotted = app.allottedShares || (status === 'Allotted' ? lotSize : 0);
-      sourceBadge = '⚪ RECORDED APPLICATION';
+      sourceBadge = 'Recorded application';
       message =
         status === 'Allotted'
           ? `Allotment verified from portfolio record: ${sharesAllotted} shares allotted to ${profile.name}.`
@@ -327,7 +327,7 @@ export class RegistrarScannerService {
       // Registrar requires interactive CAPTCHA / gateway verification
       status = 'Pending';
       sharesAllotted = 0;
-      sourceBadge = '🟡 OFFICIAL VERIFICATION REQUIRED';
+      sourceBadge = 'Verify on the official site';
       message = `Official verification required at ${registrar.name}. Interactive CAPTCHA active. Verify on portal: ${registrar.portalUrl}`;
     }
 

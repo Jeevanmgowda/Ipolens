@@ -19,7 +19,7 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   Zap,
-  Sparkles,
+  ScanSearch,
   Activity,
 } from 'lucide-react';
 import { CandleData } from '@/types/ipo';
@@ -59,12 +59,16 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
   const [chartMode, setChartMode] = useState<'candle' | 'line' | 'tradingview'>('candle');
   const [candles, setCandles] = useState<CandleData[]>([]);
 
-  useEffect(() => {
+  // New instrument from the parent: reset to it (adjusting state during render, not in an effect).
+  const propsKey = `${instrumentKey}|${symbol ?? ''}`;
+  const [appliedPropsKey, setAppliedPropsKey] = useState(propsKey);
+  if (appliedPropsKey !== propsKey) {
+    setAppliedPropsKey(propsKey);
     setActiveInstrumentKey(instrumentKey);
     setActiveDisplaySymbol(
       (symbol || instrumentKey || 'NSE').toUpperCase().replace(/\.NS$/, '').replace(/^NSE:/, '').replace(/^NSE_EQ\|/, '')
     );
-  }, [instrumentKey, symbol]);
+  }
   const [loading, setLoading] = useState<boolean>(true);
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [mousePos, setMousePos] = useState<{ x: number; y: number } | null>(null);
@@ -142,6 +146,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads server data / subscribes to the live stream when mounted; state is set by that external work
     fetchCandles(selectedTf);
   }, [activeInstrumentKey, selectedTf]);
 
@@ -241,18 +246,18 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 mb-1">
-              <span className="font-mono font-bold text-white text-base">NSE:{displaySymbol}</span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="font-mono font-semibold text-white text-base">NSE:{displaySymbol}</span>
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                 NSE market data (may be delayed)
               </span>
             </div>
             <div className="flex items-baseline gap-2.5">
-              <span className="text-2xl sm:text-3xl font-mono font-extrabold text-white">
+              <span className="text-2xl sm:text-3xl font-mono font-semibold text-white">
                 ₹{currentPrice.toFixed(2)}
               </span>
               <div
-                className={`flex items-center gap-1 font-mono font-bold text-xs px-2 py-0.5 rounded-lg ${
+                className={`flex items-center gap-1 font-mono font-semibold text-xs px-2 py-0.5 rounded-lg ${
                   isPositive ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20' : 'bg-rose-500/15 text-rose-400 border border-rose-500/20'
                 }`}
               >
@@ -308,7 +313,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              <Sparkles className="w-3 h-3 text-cyan-200 animate-pulse" />
+              <ScanSearch className="w-3 h-3 text-cyan-200" />
               <span>AI Predictor</span>
             </button>
           </div>
@@ -361,7 +366,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
             <RefreshCw className="w-6 h-6 text-cyan-400 animate-spin" />
             <div className="space-y-1 text-center font-mono text-xs text-slate-400">
               <p>Loading market data…</p>
-              <p className="text-[10px] text-slate-500">Querying real historical candlestick data for {displaySymbol}</p>
+              <p className="text-[11px] text-slate-500">Querying real historical candlestick data for {displaySymbol}</p>
             </div>
           </div>
         ) : candles.length === 0 ? (
@@ -399,7 +404,7 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
           <div className="relative w-full">
             {activeCandle && (
               <div className="absolute top-1 left-2 z-20 flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 rounded-lg bg-slate-950/85 backdrop-blur-md border border-white/15 text-[11px] font-mono text-slate-300 shadow-xl pointer-events-none">
-                <span className="text-white font-bold">{activeCandle.time}</span>
+                <span className="text-white font-semibold">{activeCandle.time}</span>
                 <span>O: ₹{activeCandle.open}</span>
                 <span className="text-emerald-400">H: ₹{activeCandle.high}</span>
                 <span className="text-rose-400">L: ₹{activeCandle.low}</span>
@@ -724,9 +729,9 @@ export const NseLiveChart: React.FC<NseLiveChartProps> = ({
                       const c = payload[0].payload as CandleData;
                       return (
                         <div className="glass-panel p-2.5 rounded-xl border border-white/20 shadow-2xl text-xs space-y-1 font-mono bg-slate-950/90">
-                          <p className="text-[10px] text-slate-400">{c.time}</p>
-                          <p className="text-sm font-bold text-white">₹{c.close.toFixed(2)}</p>
-                          <div className="text-[10px] text-slate-400 grid grid-cols-2 gap-x-2">
+                          <p className="text-[11px] text-slate-400">{c.time}</p>
+                          <p className="text-sm font-semibold text-white">₹{c.close.toFixed(2)}</p>
+                          <div className="text-[11px] text-slate-400 grid grid-cols-2 gap-x-2">
                             <span>Open: ₹{c.open}</span>
                             <span>High: ₹{c.high}</span>
                             <span>Low: ₹{c.low}</span>

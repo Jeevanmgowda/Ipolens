@@ -1,3 +1,4 @@
+import { isMockMarketDataEnabled } from '@/lib/mockMode';
 import { MarketQuoteData, MarketOhlcCandle } from '@/types/liveMarket';
 import { LISTED_IPOS_REGISTRY } from './listedIpoService';
 import { findMarketMetadata } from './nseIpoService';
@@ -177,7 +178,12 @@ export class UpstoxProvider implements MarketDataProvider {
 
           if (data && (data.last_price || data.ohlc?.close)) {
             const ltp = Number(data.last_price || data.ohlc?.close || 0);
-            const prevClose = Number(data.prev_close || data.ohlc?.close || ltp);
+            // ohlc.close is today's close once the session ends; net_change gives the true previous close.
+            const prevClose = Number(
+              data.prev_close ||
+                (typeof data.net_change === 'number' ? ltp - data.net_change : data.ohlc?.close) ||
+                ltp
+            );
             const change = Number((ltp - prevClose).toFixed(2));
             const changePercent = prevClose > 0 ? Number(((change / prevClose) * 100).toFixed(2)) : 0;
 
@@ -205,16 +211,16 @@ export class UpstoxProvider implements MarketDataProvider {
           UpstoxProvider.noteUpstoxFailure(cleanSymbol, res.status);
           console.warn(`[Upstox] HTTP ${res.status} on quote for ${cleanSymbol}. Falling back to live exchange feed.`);
         }
-      } catch (err: any) {
+      } catch (err) {
         UpstoxProvider.noteUpstoxFailure(cleanSymbol);
-        if (err.name !== 'TimeoutError') {
-          console.warn(`[Upstox] Network error on quote for ${cleanSymbol}: ${err.message}. Trying live exchange feed.`);
+        if ((err as Error).name !== 'TimeoutError') {
+          console.warn(`[Upstox] Network error on quote for ${cleanSymbol}: ${(err as Error).message}. Trying live exchange feed.`);
         }
       }
     }
 
     // 2. If mock mode is explicitly requested, use mock fallback simulator
-    if (process.env.USE_MOCK_MARKET_DATA === 'true') {
+    if (isMockMarketDataEnabled()) {
       return this.mockFallback.getQuote(symbol);
     }
 
@@ -265,7 +271,7 @@ export class UpstoxProvider implements MarketDataProvider {
 
           if (Array.isArray(rawCandles) && rawCandles.length > 0) {
             let candles: MarketOhlcCandle[] = rawCandles
-              .map((c: any[]) => {
+              .map((c: Array<string | number>) => {
                 const d = new Date(c[0]);
                 const timeLabel = isIntraday
                   ? d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false })
@@ -293,14 +299,14 @@ export class UpstoxProvider implements MarketDataProvider {
             return candles;
           }
         }
-      } catch (err: any) {
+      } catch (err) {
         UpstoxProvider.noteUpstoxFailure(cleanSymbol);
-        console.warn(`[Upstox] Error on OHLC for ${cleanSymbol}: ${err.message}. Trying live exchange feed.`);
+        console.warn(`[Upstox] Error on OHLC for ${cleanSymbol}: ${(err as Error).message}. Trying live exchange feed.`);
       }
     }
 
     // 2. If mock mode is explicitly requested, use mock fallback simulator
-    if (process.env.USE_MOCK_MARKET_DATA === 'true') {
+    if (isMockMarketDataEnabled()) {
       return this.mockFallback.getOhlc(symbol, timeframe);
     }
 
@@ -331,7 +337,7 @@ export class YahooFinanceProvider implements MarketDataProvider {
     if (clean === 'WAAREE') return 'WAAREEENER.NS';
     if (clean === 'ZINKA' || clean === 'BLACKBUCK') return 'BLACKBUCK.NS';
     if (clean === 'ENVIRO' || clean === 'EIEL') return 'EIEL.NS';
-    if (clean === 'JIOPLAT' || clean === 'JIOFIN') return 'JIOFIN.NS';
+    if (clean === 'JIOFIN') return 'JIOFIN.NS';
 
     const registered = LISTED_IPOS_REGISTRY.find(
       (m) => m.symbol.toUpperCase() === clean
@@ -352,7 +358,7 @@ export class YahooFinanceProvider implements MarketDataProvider {
 
     const ticker = this.resolveTicker(symbol);
 
-    // If ticker recently failed (404/500), return synthetic/registered quote directly without spamming Yahoo
+    // If ticker recently failed (404/500), report it as unavailable without spamming Yahoo
     const cooldown = YahooFinanceProvider.failedTickersCooldown.get(ticker);
     if (cooldown && Date.now() < cooldown) {
       return this.getRegistryFallbackQuote(cleanSymbol);
@@ -396,7 +402,7 @@ export class YahooFinanceProvider implements MarketDataProvider {
       const quote: MarketQuoteData = {
         symbol: cleanSymbol,
         ltp,
-        open: Number(meta.regularMarketDayHigh || ltp),
+        open: Number(meta.regularMarketOpen || ltp),
         high: Number(meta.regularMarketDayHigh || ltp),
         low: Number(meta.regularMarketDayLow || ltp),
         previousClose: prevClose,
@@ -409,36 +415,15 @@ export class YahooFinanceProvider implements MarketDataProvider {
 
       YahooFinanceProvider.yahooQuoteCache.set(cleanSymbol, { data: quote, expiry: Date.now() + 15000 });
       return quote;
-    } catch {
+    } catch (err) {
+      if (err instanceof MarketDataUnavailableError) throw err;
       return this.getRegistryFallbackQuote(cleanSymbol);
     }
   }
 
-  private getRegistryFallbackQuote(cleanSymbol: string): MarketQuoteData {
-    const registered = LISTED_IPOS_REGISTRY.find(
-      (m) => m.symbol.toUpperCase() === cleanSymbol
-    );
-    const ltp = registered?.listingPrice || registered?.issuePrice || 100;
-    const prevClose = registered?.issuePrice || ltp;
-    const change = Number((ltp - prevClose).toFixed(2));
-    const changePercent = prevClose > 0 ? Number(((change / prevClose) * 100).toFixed(2)) : 0;
-
-    const fallback: MarketQuoteData = {
-      symbol: cleanSymbol,
-      ltp,
-      open: ltp,
-      high: Math.max(ltp, prevClose),
-      low: Math.min(ltp, prevClose),
-      previousClose: prevClose,
-      volume: 0,
-      change,
-      changePercent,
-      timestamp: new Date().toISOString(),
-      isMock: false,
-    };
-
-    YahooFinanceProvider.yahooQuoteCache.set(cleanSymbol, { data: fallback, expiry: Date.now() + 30000 });
-    return fallback;
+  /** No live quote: report it. Never substitute an old listing price as the current price. */
+  private getRegistryFallbackQuote(cleanSymbol: string): never {
+    throw new MarketDataUnavailableError(cleanSymbol);
   }
 
   async getOhlc(symbol: string, timeframe: string = '1D'): Promise<MarketOhlcCandle[]> {
@@ -509,8 +494,8 @@ export class YahooFinanceProvider implements MarketDataProvider {
 
       if (candles.length > 0) return candles;
       throw new Error('No candle records parsed');
-    } catch (err: any) {
-      console.warn(`[YahooFinanceProvider] OHLC fetch error for ${cleanSymbol}:`, err.message);
+    } catch (err) {
+      console.warn(`[YahooFinanceProvider] OHLC fetch error for ${cleanSymbol}:`, (err as Error).message);
       throw err;
     }
   }

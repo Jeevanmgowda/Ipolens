@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { drhpRagService } from '../src/lib/services/drhp-rag.service';
-import { answerDrhpQuestion, analyzeDrhpFiling } from '../src/services/geminiAnalyst';
+import { answerDrhpQuestion, analyzeDrhpFiling, DrhpDocumentRequiredError } from '../src/services/geminiAnalyst';
 
 describe('DRHP RAG Model & Prospectus Ingestion Pipeline', () => {
   it('should tokenize text and filter common stop words while keeping financial tokens', () => {
@@ -23,22 +23,6 @@ describe('DRHP RAG Model & Prospectus Ingestion Pipeline', () => {
     expect(expanded).toContain('leverage');
   });
 
-  it('should retrieve relevant grounded chunks with page numbers for pre-indexed IPO (JIOPLAT)', () => {
-    const chunks = drhpRagService.retrieveChunks('JIOPLAT', 'objects of the issue 5g capex', 3);
-    expect(chunks.length).toBeGreaterThan(0);
-    expect(chunks[0].section).toBe('Objects of the Offer');
-    expect(chunks[0].pageNumber).toBe(42);
-    expect(chunks[0].score).toBeGreaterThan(0.5);
-    expect(chunks[0].snippet).toContain('5G');
-  });
-
-  it('should retrieve promoter shareholding chunks for SWIGGY', () => {
-    const chunks = drhpRagService.retrieveChunks('SWIGGY', 'promoter shareholding prosus ofs', 3);
-    expect(chunks.length).toBeGreaterThan(0);
-    expect(chunks[0].section).toBe('Capital Structure & Major Shareholders');
-    expect(chunks[0].snippet).toContain('Prosus');
-  });
-
   it('should dynamically index arbitrary raw DRHP text and retrieve corresponding chunks', () => {
     const customText = `
       CHAPTER 1: OBJECTS OF THE OFFER
@@ -59,104 +43,59 @@ describe('DRHP RAG Model & Prospectus Ingestion Pipeline', () => {
     expect(retrieved[0].pageNumber).toBeGreaterThanOrEqual(1);
   });
 
-  it('should answer grounded questions via queryRag with citations and retrieved chunks', async () => {
-    const result = await drhpRagService.queryRag('JIOPLAT', 'What is the promoter holding and lock-in period?');
-    expect(result.question).toContain('promoter holding');
-    expect(result.answer).toBeDefined();
-    expect(result.pageCitations.length).toBeGreaterThan(0);
-    expect(result.retrievedChunks.length).toBeGreaterThan(0);
-    expect(result.retrievedChunks[0].score).toBeGreaterThan(0);
-  });
-
-  it('should provide a SEBI Forensic Risk Matrix with 5 critical risk dimensions', () => {
-    const matrix = drhpRagService.getForensicRiskMatrix('JIOPLAT');
-    expect(matrix.length).toBeGreaterThanOrEqual(5);
-
-    const categories = matrix.map((m) => m.category);
-    expect(categories).toContain('Customer Concentration');
-    expect(categories).toContain('Promoter Dilution & OFS Exit');
-    expect(categories).toContain('Debt & Financial Leverage');
-    expect(categories).toContain('Litigations & Regulatory Notices');
-    expect(categories).toContain('Valuation vs Telecom Sector');
-
-    for (const item of matrix) {
-      expect(['LOW', 'MEDIUM', 'HIGH']).toContain(item.rating);
-      expect(item.score).toBeGreaterThanOrEqual(0);
-      expect(item.score).toBeLessThanOrEqual(100);
-      expect(item.detail).toBeDefined();
+  it('returns nothing for a symbol with no indexed document (no synthesised prospectus)', async () => {
+    for (const sym of ['JIOPLAT', 'SWIGGY', 'ESDS', 'SHREESIDHI', 'RANDOMTECH']) {
+      expect(drhpRagService.retrieveChunks(sym, 'objects of the issue promoter shareholding', 3)).toEqual([]);
+      expect(drhpRagService.getDrhpSections(sym)).toEqual([]);
+      expect(drhpRagService.getForensicRiskMatrix(sym)).toEqual([]);
+      expect(drhpRagService.getGroundedCitations(sym, 3)).toEqual([]);
     }
+    const result = await drhpRagService.queryRag('JIOPLAT', 'What is the promoter holding?');
+    expect(result.notFound).toBe(true);
+    expect(result.retrievedChunks).toEqual([]);
   });
 
-  it('should provide structured DRHP chapter table of contents', () => {
-    const sections = drhpRagService.getDrhpSections('JIOPLAT');
-    expect(sections.length).toBeGreaterThan(0);
-    expect(sections[0].title).toBeDefined();
-    expect(sections[0].pageRange).toBeDefined();
-    expect(sections[0].keyFindings.length).toBeGreaterThan(0);
+  describe('with an indexed document', () => {
+    const text = `
+      Objects of the Offer: the fresh issue proceeds of 500 crore will fund a new plant in Pune and repay 120 crore of term loans.
+      ${'Additional disclosure about the objects of the offer and capital expenditure schedule. '.repeat(20)}
+      Capital Structure: the promoter group holds 88% before the offer and 70% after it, with an 18 month lock-in.
+      ${'Further shareholding pattern disclosure for promoter and public shareholders. '.repeat(20)}
+      Risk Factors: the top five customers contribute 41% of revenue, a concentration risk.
+      ${'Further risk factor discussion on customer dependence and concentration. '.repeat(20)}
+    `;
+
+    beforeEach(() => {
+      vi.stubEnv('GEMINI_API_KEY', '');
+      vi.stubEnv('GOOGLE_API_KEY', '');
+      drhpRagService.indexDocument('PUNEPLANT', text, 'PUNEPLANT_Prospectus');
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('answers from the document with page citations', async () => {
+      const result = await drhpRagService.queryRag('PUNEPLANT', 'What is the promoter holding and lock-in period?');
+      expect(result.notFound).toBe(false);
+      expect(result.pageCitations.length).toBeGreaterThan(0);
+      expect(result.retrievedChunks.length).toBeGreaterThan(0);
+    });
+
+    it('builds the outline from the document text and invents no risk matrix', () => {
+      const sections = drhpRagService.getDrhpSections('PUNEPLANT');
+      expect(sections.length).toBeGreaterThan(0);
+      for (const s of sections) expect(text.replace(/\s+/g, ' ')).toContain(s.summary.replace(/…$/, '').trim().slice(0, 40));
+      expect(drhpRagService.getForensicRiskMatrix('PUNEPLANT')).toEqual([]);
+    });
+
+    it('cites only passages of the indexed document', () => {
+      const citations = drhpRagService.getGroundedCitations('PUNEPLANT', 3);
+      expect(citations.length).toBeGreaterThan(0);
+      for (const c of citations) expect(text.replace(/\s+/g, ' ')).toContain(c.excerpt.replace(/\.\.\.$/, '').slice(0, 60));
+    });
   });
 
-  it('should integrate seamlessly through geminiAnalyst analyzeDrhpFiling and answerDrhpQuestion', async () => {
-    const analysis = await analyzeDrhpFiling('JIOPLAT', 'Jio Platforms Limited');
-    expect(analysis.symbol).toBe('JIOPLAT');
-    expect(analysis.ragIndexReady).toBe(true);
-    expect(analysis.sections).toBeDefined();
-    expect(analysis.forensicRiskMatrix).toBeDefined();
-    expect(analysis.forensicRiskMatrix?.length).toBeGreaterThanOrEqual(5);
-
+  it('refuses to analyse a symbol without a document instead of inventing one', async () => {
+    await expect(analyzeDrhpFiling('JIOPLAT', 'Jio Platforms Limited')).rejects.toBeInstanceOf(DrhpDocumentRequiredError);
     const qa = await answerDrhpQuestion('JIOPLAT', 'What are the objects of the issue?');
-    expect(qa.question).toContain('objects of the issue');
-    expect(qa.answer).toBeDefined();
-    expect(qa.pageCitations.length).toBeGreaterThan(0);
-    expect(qa.retrievedChunks).toBeDefined();
-    expect(qa.retrievedChunks!.length).toBeGreaterThan(0);
-  });
-
-  it('should retrieve authentic grounded prospectus chunks for ESDS Software Solution Limited', () => {
-    const capexChunks = drhpRagService.retrieveChunks('ESDS', 'objects of the issue cloud hardware capex', 2);
-    expect(capexChunks.length).toBeGreaterThan(0);
-    expect(capexChunks.some((c) => c.pageNumber === 74)).toBe(true);
-    const chunk74 = capexChunks.find((c) => c.pageNumber === 74)!;
-    expect(chunk74.snippet).toContain('cloud computing hardware');
-    expect(chunk74.snippet).toContain('Nashik');
-
-    const promoterChunks = drhpRagService.retrieveChunks('ESDS', 'promoter piyush somani shareholding', 2);
-    expect(promoterChunks.length).toBeGreaterThan(0);
-    expect(promoterChunks[0].pageNumber).toBe(96);
-    expect(promoterChunks[0].snippet).toContain('Piyush Somani');
-  });
-
-  it('should retrieve authentic grounded prospectus chunks for SHREESIDHI', () => {
-    const chunks = drhpRagService.retrieveChunks('SHREESIDHI', 'biomass briquetting solar power mehsana', 2);
-    expect(chunks.length).toBeGreaterThan(0);
-    expect(chunks[0].pageNumber).toBe(32);
-    expect(chunks[0].snippet).toContain('Mehsana, Gujarat');
-  });
-
-  it('should generate authentic analysis with clamped conviction score and real citations for ESDS', async () => {
-    const analysis = await analyzeDrhpFiling('ESDS', 'ESDS Software Solution Limited');
-    expect(analysis.symbol).toBe('ESDS');
-    expect(analysis.companyName).toBe('ESDS Software Solution Limited');
-    expect(analysis.confidenceScore).toBeGreaterThanOrEqual(10);
-    expect(analysis.confidenceScore).toBeLessThanOrEqual(100);
-    expect(analysis.confidenceScore).not.toBe(125);
-    expect(analysis.citations).toBeDefined();
-    expect(analysis.citations!.length).toBeGreaterThan(0);
-
-    // Citations should use real grounded pages (e.g. 74, 96, 38)
-    const pageNumbers = (analysis.citations || []).map((c) => c.pageNumber);
-    expect(pageNumbers.some((p) => p === 74 || p === 96 || p === 38 || p === 134 || p === 185 || p === 248)).toBe(true);
-
-    // Business moat should be grounded in ESDS cloud & data center architecture
-    expect(analysis.businessMoat).toContain('data center');
-  });
-
-  it('should ensure non-hardcoded DRHP citations and documents for any arbitrary ticker', () => {
-    const citations = drhpRagService.getGroundedCitations('RANDOMTECH', 3);
-    expect(citations.length).toBeGreaterThan(0);
-    for (const c of citations) {
-      expect(c.claim).toBeDefined();
-      expect(c.pageNumber).toBeGreaterThan(0);
-      expect(c.excerpt.length).toBeGreaterThan(20);
-    }
+    expect(qa.notFound).toBe(true);
   });
 });

@@ -7,7 +7,6 @@ import {
   TrendingUp,
   TrendingDown,
   Bell,
-  Sparkles,
   Search,
   ExternalLink,
   Plus,
@@ -88,6 +87,7 @@ export const WatchlistView: React.FC = () => {
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads server data / subscribes to the live stream when mounted; state is set by that external work
     fetchWatchlist();
   }, []);
 
@@ -134,7 +134,7 @@ export const WatchlistView: React.FC = () => {
       {/* Header */}
       <div className="p-5 rounded-2xl bg-slate-900/60 border border-white/10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
-          <h3 className="text-base font-bold text-white flex items-center gap-2">
+          <h3 className="text-base font-semibold text-white flex items-center gap-2">
             <Star className="w-5 h-5 text-amber-400 fill-amber-400/20" />
             Watchlist
           </h3>
@@ -149,7 +149,7 @@ export const WatchlistView: React.FC = () => {
             placeholder="Add symbol (e.g. ZOMATO, TATA)"
             value={newSymbolInput}
             onChange={(e) => setNewSymbolInput(e.target.value)}
-            className="px-3 py-1.5 rounded-xl bg-slate-950 border border-white/15 text-xs text-white uppercase font-mono placeholder:normal-case placeholder:font-sans focus:outline-none focus:border-cyan-500 w-full sm:w-48"
+            className="px-3 py-1.5 rounded-xl bg-slate-950 border border-white/15 text-xs text-white font-mono placeholder:normal-case placeholder:font-sans focus:outline-none focus:border-cyan-500 w-full sm:w-48"
           />
           <button
             onClick={handleAddSymbol}
@@ -173,9 +173,9 @@ export const WatchlistView: React.FC = () => {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-white text-base">{item.symbol}</span>
+                    <span className="font-semibold text-white text-base">{item.symbol}</span>
                     <span
-                      className={`text-[9px] px-2 py-0.5 rounded font-bold uppercase tracking-wider ${
+                      className={`text-[11px] px-2 py-0.5 rounded font-semibold ${
                         item.status === 'Open'
                           ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                           : item.status === 'Upcoming'
@@ -201,21 +201,21 @@ export const WatchlistView: React.FC = () => {
               {/* Price & GMP Metrics */}
               <div className="grid grid-cols-2 gap-2 p-3 rounded-xl bg-slate-950/60 border border-white/5 text-xs font-mono">
                 <div>
-                  <span className="text-[10px] text-slate-400 font-sans block">Current Price</span>
-                  <span className="text-sm font-bold text-white">₹{item.currentPrice.toFixed(2)}</span>
-                  <div className={`text-[10px] font-semibold mt-0.5 ${isPositive ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  <span className="text-[11px] text-slate-400 font-sans block">Current Price</span>
+                  <span className="text-sm font-semibold text-white">₹{item.currentPrice.toFixed(2)}</span>
+                  <div className={`text-[11px] font-semibold mt-0.5 ${isPositive ? 'text-emerald-400' : 'text-rose-400'}`}>
                     {isPositive ? '+' : ''}{item.dayChangePercent.toFixed(2)}%
                   </div>
                 </div>
 
                 <div className="border-l border-white/10 pl-2">
-                  <span className="text-[10px] text-slate-400 font-sans block flex items-center gap-1">
+                  <span className="text-[11px] text-slate-400 font-sans block flex items-center gap-1">
                     <Flame className="w-3 h-3 text-amber-400" /> GMP Rate
                   </span>
-                  <span className="text-sm font-bold text-amber-400">
+                  <span className="text-sm font-semibold text-amber-400">
                     {item.gmp ? `+₹${item.gmp}` : 'N/A'}
                   </span>
-                  <div className="text-[10px] text-slate-400 font-sans mt-0.5">
+                  <div className="text-[11px] text-slate-400 font-sans mt-0.5">
                     Est. {item.gmp && item.issuePrice ? `${((item.gmp / item.issuePrice) * 100).toFixed(0)}% gain` : 'Live'}
                   </div>
                 </div>

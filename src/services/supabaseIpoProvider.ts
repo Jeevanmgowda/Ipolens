@@ -1,3 +1,4 @@
+import { withoutStaleDayChange } from '@/lib/utils/quoteFreshness';
 import { inArray } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 import { IpoRepository, type IpoDbView } from '@/lib/repositories/ipo.repository';
@@ -118,14 +119,17 @@ async function loadQuotes(symbols: string[]): Promise<Map<string, Quote>> {
   return new Map(
     rows.map((r) => [
       r.symbol,
-      {
-        ltp: Number(r.ltp),
-        previousClose: Number(r.previousClose),
-        change: Number(r.change),
-        changePercent: Number(r.changePercent),
-        volume: r.volume,
-        timestamp: r.timestamp.toISOString(),
-      },
+      withoutStaleDayChange(
+        {
+          ltp: Number(r.ltp),
+          previousClose: Number(r.previousClose),
+          change: Number(r.change),
+          changePercent: Number(r.changePercent),
+          volume: r.volume,
+          timestamp: r.timestamp.toISOString(),
+        },
+        r.timestamp.getTime()
+      ),
     ])
   );
 }

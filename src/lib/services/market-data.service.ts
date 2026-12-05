@@ -321,7 +321,10 @@ export class MarketDataService {
               if (q && typeof q.last_price === 'number') {
                 const ohlc = (q.ohlc as Record<string, number> | undefined) || {};
                 const ltp = Number(q.last_price);
-                const prev = Number(ohlc.close || ltp);
+                // ohlc.close is today's close once the session ends, so it cannot serve as the
+                // previous close. net_change (LTP minus previous close) is authoritative.
+                const netChange = typeof q.net_change === 'number' && Number.isFinite(q.net_change) ? Number(q.net_change) : null;
+                const prev = netChange !== null ? Number((ltp - netChange).toFixed(2)) : Number(ohlc.close || ltp);
                 const change = Number((ltp - prev).toFixed(2));
                 const changePercent = prev > 0 ? Number(((change / prev) * 100).toFixed(2)) : 0;
                 const quote: LiveQuoteResult = {

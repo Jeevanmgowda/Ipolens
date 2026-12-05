@@ -35,7 +35,7 @@ export async function recordRegistrarHealth(
   latencyMs: number,
   errorCode?: string,
   now = new Date(),
-  redis: RedisLike = getRedisClient() as RedisLike
+  redis: RedisLike = getRedisClient() as unknown as RedisLike
 ): Promise<void> {
   try {
     const k = key(slug, todayIst(now));
@@ -66,7 +66,7 @@ export interface RegistrarHealthRow {
 }
 
 /** Aggregates the last `days` IST days for every registrar in the catalogue. */
-export async function getRegistrarHealth(days = 7, now = new Date(), redis: RedisLike = getRedisClient() as RedisLike): Promise<RegistrarHealthRow[]> {
+export async function getRegistrarHealth(days = 7, now = new Date(), redis: RedisLike = getRedisClient() as unknown as RedisLike): Promise<RegistrarHealthRow[]> {
   const dayKeys = Array.from({ length: days }, (_, i) => todayIst(new Date(now.getTime() - i * 24 * 3600 * 1000)));
   const rows: RegistrarHealthRow[] = [];
   for (const info of Object.values(REGISTRARS)) {

@@ -16,6 +16,12 @@ import { getCanonicalSymbol } from '@/lib/utils/ipoDeduplication';
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
+/** A row from an upstream feed (NSE, BSE or InvestorGain JSON); every field is optional text. */
+export type FeedRow = Record<string, string | undefined>;
+
+/** An IPO in the scraped data/ipos.json feed (fields read here). */
+type ScrapedIpo = Partial<Omit<MergedIpoRecord, 'status'>> & { status?: string; issueSize?: string };
+
 export interface MergedIpoRecord {
   symbol: string;
   companyName: string;
@@ -40,9 +46,9 @@ export interface MergedIpoRecord {
   qibSubscription?: number;
   registrarName: string;
   registrarUrl: string;
-  rawNse?: any;
-  rawBse?: any;
-  rawGmp?: any;
+  rawNse?: FeedRow;
+  rawBse?: FeedRow;
+  rawGmp?: FeedRow;
 }
 
 // Memory cache entry with timestamp
@@ -154,8 +160,8 @@ export class IpoFetchService {
         },
       });
 
-      const rawCookies = (res.headers as any).getSetCookie
-        ? (res.headers as any).getSetCookie()
+      const rawCookies = typeof res.headers.getSetCookie === 'function'
+        ? res.headers.getSetCookie()
         : [res.headers.get('set-cookie')];
 
       const cookieStr = rawCookies
@@ -167,12 +173,12 @@ export class IpoFetchService {
         nseCookieCache = { cookie: cookieStr, timestamp: now };
       }
       return cookieStr;
-    } catch (err: any) {
+    } catch (err) {
       return nseCookieCache?.cookie || '';
     }
   }
 
-  static async fetchNseData(): Promise<{ current: any[]; upcoming: any[]; past: any[] }> {
+  static async fetchNseData(): Promise<{ current: FeedRow[]; upcoming: FeedRow[]; past: FeedRow[] }> {
     try {
       const cookie = await this.getNseCookies();
       const headers = {
@@ -204,7 +210,7 @@ export class IpoFetchService {
   /**
    * 2. BSE India Fetching (No cookies needed, uses Referer)
    */
-  static async fetchBseData(): Promise<any[]> {
+  static async fetchBseData(): Promise<FeedRow[]> {
     try {
       const res = await this.fetchWithTimeout(
         `${this.BSE_BASE}/GetPublicIssue_par_updated/w?flag=1&status=&exchange=&ir_flag=IPO`,
@@ -227,7 +233,7 @@ export class IpoFetchService {
   /**
    * 3. InvestorGain Live GMP & Subscription Fetching
    */
-  static async fetchInvestorGainData(): Promise<any[]> {
+  static async fetchInvestorGainData(): Promise<FeedRow[]> {
     try {
       const today = new Date();
       const month = today.getUTCMonth() + 1;
@@ -379,7 +385,7 @@ export class IpoFetchService {
 
       if (bse.Start_Dt) rec.openDate = bse.Start_Dt.split('T')[0];
       if (bse.End_Dt) rec.closeDate = bse.End_Dt.split('T')[0];
-      if (bse.Face_Val) rec.faceValue = bse.Face_Val;
+      if (bse.Face_Val && Number.isFinite(Number(bse.Face_Val))) rec.faceValue = Number(bse.Face_Val);
       if (bse.Price_Band) {
         rec.priceBand = this.parsePriceBand(bse.Price_Band);
         rec.priceBandStr = cleanPriceText(bse.Price_Band);
@@ -408,10 +414,10 @@ export class IpoFetchService {
       }
 
       if (row.issueStartDate || row.ipoStartDate) {
-        rec.openDate = rec.openDate || (row.issueStartDate || row.ipoStartDate);
+        rec.openDate = rec.openDate || row.issueStartDate || row.ipoStartDate || '';
       }
       if (row.issueEndDate || row.ipoEndDate) {
-        rec.closeDate = rec.closeDate || (row.issueEndDate || row.ipoEndDate);
+        rec.closeDate = rec.closeDate || row.issueEndDate || row.ipoEndDate || '';
       }
       const rawPrice = row.issuePrice || row.priceRange;
       if (rawPrice) {
@@ -574,7 +580,7 @@ export class IpoFetchService {
       const parsed = JSON.parse(raw);
       const items = Array.isArray(parsed?.ipos) ? parsed.ipos : [];
 
-      return items.map((r: any): MergedIpoRecord => {
+      return items.map((r: ScrapedIpo): MergedIpoRecord => {
         const registrar = getRegistrarInfo(r.symbol || '', r.companyName || '');
         const pBand = r.priceBand || { min: 100, max: 100 };
         const priceStr = pBand.min === pBand.max ? `₹${pBand.min}` : `₹${pBand.min} – ₹${pBand.max}`;

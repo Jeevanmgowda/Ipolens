@@ -22,7 +22,7 @@ import {
   CheckCircle2,
   Info,
   Flame,
-  Sparkles,
+  ScanSearch,
 } from 'lucide-react';
 import { AiStockPrediction } from '@/types/ai-prediction';
 import { AiStockPredictionPanel } from '../charts/AiStockPredictionPanel';
@@ -124,8 +124,8 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
         // If symbol is unlisted, chartData is null
         setChartData(null);
       }
-    } catch (err: any) {
-      setError(err.message || 'Error loading live chart');
+    } catch (err) {
+      setError((err as Error).message || 'Error loading live chart');
       setChartData(null);
     } finally {
       setLoading(false);
@@ -134,6 +134,7 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
 
   useEffect(() => {
     if (!symbol || !isOpen) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads server data / subscribes to the live stream when mounted; state is set by that external work
     fetchChart(symbol, range);
   }, [symbol, range, isOpen]);
 
@@ -175,29 +176,29 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
         <div className="shrink-0 p-4 sm:p-5 border-b border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-surface z-20">
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-1">
-              <span className="px-2.5 py-0.5 rounded text-xs font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+              <span className="px-2.5 py-0.5 rounded text-xs font-mono font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
                 NSE:{cleanSymbol}
               </span>
               {isUnlisted ? (
-                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/25 flex items-center gap-1.5">
+                <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/25 flex items-center gap-1.5">
                   <Flame className="w-3 h-3 text-amber-400" />
                   PRIMARY OFFERING (PRE-LISTING)
                 </span>
               ) : (
-                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                   OFFICIAL REAL-TIME EXCHANGE FEED
                 </span>
               )}
             </div>
 
-            <h3 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+            <h3 className="text-xl sm:text-2xl font-semibold text-white tracking-tight">
               {chartData?.companyName || companyName || cleanSymbol}
             </h3>
 
             {/* Current Price & Change */}
             <div className="flex items-baseline gap-3 mt-1.5">
-              <span className="text-2xl sm:text-3xl font-mono font-extrabold text-white">
+              <span className="text-2xl sm:text-3xl font-mono font-semibold text-white">
                 {hoveredPoint
                   ? `₹${hoveredPoint.price.toFixed(2)}`
                   : chartData?.currentPrice
@@ -219,7 +220,7 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
                     {chartData.change.toFixed(2)} ({isPositive ? '+' : ''}
                     {chartData.changePercent.toFixed(2)}%)
                   </span>
-                  <span className="text-[10px] text-slate-400 font-normal ml-1 hidden sm:inline">Live Change</span>
+                  <span className="text-[11px] text-slate-400 font-normal ml-1 hidden sm:inline">Live Change</span>
                 </div>
               )}
             </div>
@@ -259,7 +260,7 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                <Sparkles className="w-3.5 h-3.5 text-cyan-200 animate-pulse" />
+                <ScanSearch className="w-3.5 h-3.5 text-cyan-200" />
                 <span>AI Predictor</span>
               </button>
             </div>
@@ -334,7 +335,7 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
                   <strong>Primary IPO Phase:</strong> Secondary trading starts on official exchange listing day. Displaying <strong>NSE:NIFTY 50 Benchmark</strong> below to assess market sentiment.
                 </span>
               </div>
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-cyan-500/20 text-cyan-200 border border-cyan-500/30 shrink-0">
+              <span className="px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-cyan-500/20 text-cyan-200 border border-cyan-500/30 shrink-0">
                 NIFTY 50 Benchmark Feed
               </span>
             </div>
@@ -389,7 +390,7 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
                       : 'Official TradingView real-time feed for NSE India. Switch timeframes & technical indicators above.'}
                   </span>
                   <span className="flex items-center gap-1 text-emerald-400 shrink-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                     Live Tick Stream Active
                   </span>
                 </div>
@@ -411,11 +412,10 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
                     <ResponsiveContainer width="100%" height="100%">
                       <AreaChart
                         data={chartData.points}
-                        onMouseMove={(e: any) => {
-                          if (e?.activePayload && e.activePayload.length > 0) {
-                            const p = e.activePayload[0].payload;
-                            setHoveredPoint({ price: p.price, date: p.date });
-                          }
+                        onMouseMove={(state) => {
+                          // Recharts 3 reports the hovered index (activePayload no longer exists).
+                          const p = chartData.points[Number(state?.activeTooltipIndex)];
+                          if (p) setHoveredPoint({ price: p.price, date: p.date });
                         }}
                         onMouseLeave={() => setHoveredPoint(null)}
                       >
@@ -449,10 +449,10 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
                               const data = payload[0].payload;
                               return (
                                 <div className="glass-panel p-2.5 rounded-xl border border-white/20 shadow-2xl text-xs space-y-1">
-                                  <p className="text-[10px] text-slate-400 font-mono">{data.date} {data.time || ''}</p>
-                                  <p className="text-sm font-mono font-bold text-white">₹{data.price.toFixed(2)}</p>
+                                  <p className="text-[11px] text-slate-400 font-mono">{data.date} {data.time || ''}</p>
+                                  <p className="text-sm font-mono font-semibold text-white">₹{data.price.toFixed(2)}</p>
                                   {data.volume > 0 && (
-                                    <p className="text-[10px] text-slate-400 font-mono">
+                                    <p className="text-[11px] text-slate-400 font-mono">
                                       Vol: {Number(data.volume).toLocaleString('en-IN')}
                                     </p>
                                   )}
@@ -534,7 +534,7 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
           <div className="p-4 sm:p-5 bg-slate-950/80 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div className="p-3 rounded-xl bg-white/[0.02] border border-white/5">
               <span className="text-slate-400 text-[11px] block">IPO Offer Price</span>
-              <span className="text-sm font-mono font-bold text-slate-200">
+              <span className="text-sm font-mono font-semibold text-slate-200">
                 {effectiveIssuePrice
                   ? (typeof effectiveIssuePrice === 'number' ? `₹${effectiveIssuePrice.toLocaleString('en-IN')}` : String(effectiveIssuePrice))
                   : 'TBD'}
@@ -543,7 +543,7 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
 
             <div className="p-3 rounded-xl bg-white/[0.02] border border-white/5">
               <span className="text-slate-400 text-[11px] block">Listing Day Price</span>
-              <span className="text-sm font-mono font-bold text-slate-200">
+              <span className="text-sm font-mono font-semibold text-slate-200">
                 {effectiveListingPrice
                   ? (typeof effectiveListingPrice === 'number' ? `₹${effectiveListingPrice.toLocaleString('en-IN')}` : String(effectiveListingPrice))
                   : (chartData?.currentPrice ? `₹${chartData.currentPrice.toFixed(2)}` : 'Awaiting Listing')}
@@ -552,7 +552,7 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
 
             <div className="p-3 rounded-xl bg-white/[0.02] border border-white/5">
               <span className="text-slate-400 text-[11px] block">Total Gain Since IPO</span>
-              <span className={`text-sm font-mono font-bold ${
+              <span className={`text-sm font-mono font-semibold ${
                 numericIssuePrice && chartData?.currentPrice && chartData.currentPrice >= numericIssuePrice
                   ? 'text-emerald-400'
                   : 'text-cyan-300'
@@ -565,7 +565,7 @@ export const LiveIpoChartModal: React.FC<LiveIpoChartModalProps> = ({
 
             <div className="p-3 rounded-xl bg-white/[0.02] border border-white/5">
               <span className="text-slate-400 text-[11px] block">IPO Return Multiplier</span>
-              <span className="text-sm font-mono font-bold text-cyan-400">
+              <span className="text-sm font-mono font-semibold text-cyan-400">
                 {ipoMultiplier ? `${ipoMultiplier}x` : '—'}
               </span>
             </div>

@@ -14,6 +14,16 @@ import { extractLargestPdf, isZip } from './zip';
  */
 
 export const MAX_PDF_BYTES = 60 * 1024 * 1024;
+
+/** Runs `fn` over `items` with a few concurrent database writes instead of one round-trip at a time. */
+async function inParallel<T>(items: T[], fn: (item: T) => Promise<unknown>, concurrency = 4): Promise<void> {
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+      while (next < items.length) await fn(items[next++]);
+    })
+  );
+}
 const ALLOWED_HOSTS = ['sebi.gov.in', 'bseindia.com', 'bsesme.com', 'nseindia.com'];
 
 export type DrhpDocument = typeof schema.drhpDocumentsTable.$inferSelect;
@@ -188,11 +198,13 @@ export async function registerPdf(input: {
 
   try {
     const BATCH = 100;
-    for (let i = 0; i < cleanedPages.length; i += BATCH) {
-      await db.insert(schema.drhpPagesTable).values(
+    const batches: number[] = [];
+    for (let i = 0; i < cleanedPages.length; i += BATCH) batches.push(i);
+    await inParallel(batches, (i) =>
+      db.insert(schema.drhpPagesTable).values(
         cleanedPages.slice(i, i + BATCH).map((text, j) => ({ documentId: id, pageNumber: i + j + 1, text: text.slice(0, 50000) }))
-      );
-    }
+      )
+    );
   } catch (err) {
     // Never leave a half-registered document behind: the next run would reuse it with no pages.
     await db.delete(schema.drhpPagesTable).where(eq(schema.drhpPagesTable.documentId, id));
@@ -221,8 +233,10 @@ export async function indexDocument(id: string, opts: { embedBudget?: number } =
     await db.delete(schema.drhpChunksTable).where(eq(schema.drhpChunksTable.documentId, id));
 
     const BATCH = 200;
-    for (let i = 0; i < chunks.length; i += BATCH) {
-      await db.insert(schema.drhpChunksTable).values(
+    const starts: number[] = [];
+    for (let i = 0; i < chunks.length; i += BATCH) starts.push(i);
+    await inParallel(starts, (i) =>
+      db.insert(schema.drhpChunksTable).values(
         chunks.slice(i, i + BATCH).map((c) => ({
           documentId: id,
           chunkIndex: c.chunkIndex,
@@ -232,8 +246,8 @@ export async function indexDocument(id: string, opts: { embedBudget?: number } =
           content: c.content,
           embedding: null,
         }))
-      );
-    }
+      )
+    );
     await setStatus(id, 'READY', { chunkCount: chunks.length });
     const { embedded } = await embedPendingChunks(id, { maxChunks: opts.embedBudget ?? 40 });
     return { chunks: chunks.length, embedded };

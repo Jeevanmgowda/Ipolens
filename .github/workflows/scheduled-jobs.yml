@@ -1,0 +1,63 @@
+# Frequent scheduled jobs. Vercel's Hobby plan runs crons at most once a day, so vercel.json keeps
+# only the daily ones and this workflow calls the same endpoints on the faster schedules.
+# Repository secrets: APP_URL (e.g. https://ipolens.example.com) and CRON_SECRET (same as the app).
+# GitHub runs schedules on the default branch, may start them a few minutes late, and pauses them
+# after 60 days without repository activity.
+name: Scheduled jobs
+
+on:
+  schedule:
+    - cron: '*/15 3-11 * * 1-5' # live IPO sync, market hours (IST 08:30-17:29), Mon-Fri
+    - cron: '0 0-2,12-23 * * *' # live IPO sync, hourly outside market hours
+    - cron: '*/30 2-18 * * *' # allotment alerts and pending application checks
+    - cron: '30 */2 * * *' # DRHP analyst queue
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Job to run
+        type: choice
+        options: [sync, allotment, drhp, allotment-prep]
+        default: sync
+
+concurrency:
+  group: scheduled-${{ github.event.schedule || inputs.job }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Pick endpoint
+        id: pick
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          JOB: ${{ inputs.job }}
+        run: |
+          case "${JOB:-$SCHEDULE}" in
+            sync|'*/15 3-11 * * 1-5'|'0 0-2,12-23 * * *') path='/api/scraper/sync' ;;
+            allotment|'*/30 2-18 * * *') path='/api/cron/allotment' ;;
+            drhp|'30 */2 * * *') path='/api/scraper/sync?mode=drhp' ;;
+            allotment-prep) path='/api/cron/allotment-prep' ;;
+            *) echo "Unknown schedule: ${JOB:-$SCHEDULE}"; exit 1 ;;
+          esac
+          echo "path=$path" >> "$GITHUB_OUTPUT"
+
+      - name: Call ${{ steps.pick.outputs.path }}
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          ENDPOINT: ${{ steps.pick.outputs.path }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "::notice::APP_URL or CRON_SECRET is not set; skipping."
+            exit 0
+          fi
+          status=$(curl -sS -o response.txt -w '%{http_code}' --max-time 300 \
+            -H "Authorization: Bearer $CRON_SECRET" "${APP_URL%/}$ENDPOINT")
+          echo "HTTP $status"
+          head -c 2000 response.txt; echo
+          case "$status" in 2*) ;; *) exit 1 ;; esac

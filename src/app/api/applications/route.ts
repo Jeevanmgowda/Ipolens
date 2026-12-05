@@ -126,7 +126,7 @@ export async function POST(request: Request) {
       data: newApp,
       message: `Application recorded successfully for ${newApp.holderName} (${newApp.panNumber}). Total blocked amount: ₹${newApp.blockedAmount.toLocaleString('en-IN')}.`,
     });
-  } catch (err: any) {
+  } catch (err) {
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }
@@ -165,7 +165,7 @@ export async function PATCH(request: Request) {
       data: app,
       message: 'Application status updated successfully.',
     });
-  } catch (err: any) {
+  } catch (err) {
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }
@@ -188,7 +188,7 @@ export async function DELETE(request: Request) {
       success: true,
       message: 'Application record removed.',
     });
-  } catch (err: any) {
+  } catch (err) {
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }

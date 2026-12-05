@@ -66,8 +66,8 @@ export const LiveBiddingChart: React.FC<LiveBiddingChartProps> = ({
 
         {totalBidsReceived && (
           <div className="text-right">
-            <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Total Bids Received</span>
-            <span className="font-mono text-xs font-bold text-cyan-400">
+            <span className="text-[11px] text-slate-400 block">Total Bids Received</span>
+            <span className="font-mono text-xs font-semibold text-cyan-400">
               {Number(totalBidsReceived).toLocaleString('en-IN')} shares
             </span>
           </div>
@@ -99,7 +99,7 @@ export const LiveBiddingChart: React.FC<LiveBiddingChartProps> = ({
                   const d = payload[0].payload;
                   return (
                     <div className="p-3 bg-slate-950 border border-cyan-500/40 rounded-lg shadow-xl text-xs font-sans">
-                      <div className="font-bold text-white mb-1 flex items-center justify-between gap-3">
+                      <div className="font-semibold text-white mb-1 flex items-center justify-between gap-3">
                         <span>{d.isCutOff ? 'Cut-Off Price' : `Bid Price: ${d.name}`}</span>
                         <span className="text-cyan-400">{d.value.toFixed(2)}% of book</span>
                       </div>

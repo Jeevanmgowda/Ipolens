@@ -42,18 +42,23 @@ export function orTsQuery(text: string): string | null {
 export async function retrieve(
   documentId: string,
   query: string,
-  opts: { k?: number; sections?: DrhpSection[]; embedding?: number[] | null } = {}
+  opts: { k?: number; sections?: DrhpSection[]; embedding?: number[] | null; preferTables?: boolean } = {}
 ): Promise<RetrievedChunk[]> {
   const k = opts.k ?? 8;
   const tsq = orTsQuery(query);
+  // Financial figures live in tables: weight the text rank by digit density so a statement
+  // ("Revenue from operations 10,645 8,519 ...") outranks prose that merely mentions revenue.
+  const rank = opts.preferTables
+    ? sql`ts_rank_cd(c.fts, to_tsquery('english', ${tsq})) * (1 + 4 * length(regexp_replace(c.content, '[^0-9]', '', 'g'))::float / greatest(length(c.content), 1))`
+    : sql`ts_rank_cd(c.fts, to_tsquery('english', ${tsq}))`;
   const sectionFilter = opts.sections?.length
     ? sql`and c.section = any(${sql`ARRAY[${sql.join(opts.sections.map((x) => sql`${x}`), sql`, `)}]::text[]`})`
     : sql``;
   const lexical = tsq
-    ? sql`select c.id, row_number() over (order by ts_rank_cd(c.fts, to_tsquery('english', ${tsq})) desc) as rank
+    ? sql`select c.id, row_number() over (order by ${rank} desc) as rank
           from drhp_chunks c
           where c.document_id = ${documentId} and c.fts @@ to_tsquery('english', ${tsq}) ${sectionFilter}
-          order by ts_rank_cd(c.fts, to_tsquery('english', ${tsq})) desc
+          order by ${rank} desc
           limit ${k * 4}`
     : sql`select null::int as id, null::bigint as rank where false`;
   const vec = opts.embedding ? `[${opts.embedding.join(',')}]` : null;
@@ -115,15 +120,22 @@ async function queryEmbeddings(queries: string[]): Promise<Array<number[] | null
 export async function retrieveMany(
   documentId: string,
   queries: string[],
-  opts: { kPerQuery?: number; sections?: DrhpSection[]; maxChunks?: number } = {}
+  opts: { kPerQuery?: number; sections?: DrhpSection[]; maxChunks?: number; preferTables?: boolean } = {}
 ): Promise<RetrievedChunk[]> {
   // Query embeddings only help when the document has embedded chunks; otherwise skip the calls.
   const embeddings = (await hasEmbeddings(documentId)) ? await queryEmbeddings(queries) : queries.map(() => null);
-  const perQuery: RetrievedChunk[][] = [];
-  for (let i = 0; i < queries.length; i++) {
-    const hits = await retrieve(documentId, queries[i], { k: opts.kPerQuery ?? 5, sections: opts.sections, embedding: embeddings[i] });
-    perQuery.push([...hits].sort((a, b) => b.score - a.score));
-  }
+  // Queries are independent: run them concurrently rather than one round-trip at a time.
+  const perQuery: RetrievedChunk[][] = await Promise.all(
+    queries.map(async (q, i) => {
+      const hits = await retrieve(documentId, q, {
+        k: opts.kPerQuery ?? 5,
+        sections: opts.sections,
+        embedding: embeddings[i],
+        preferTables: opts.preferTables,
+      });
+      return [...hits].sort((a, b) => b.score - a.score);
+    })
+  );
   // Round-robin by rank, so every query keeps its best excerpts even under a small cap
   // (a global top-N by score can leave a whole topic, e.g. the cash-flow statement, out).
   const limit = opts.maxChunks ?? 14;

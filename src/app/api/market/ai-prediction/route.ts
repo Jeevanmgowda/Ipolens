@@ -48,9 +48,9 @@ export async function POST(request: Request) {
       data: prediction,
       aiReview: aiNarrative,
     });
-  } catch (error: any) {
+  } catch (error) {
     if (error instanceof InsufficientPriceDataError) {
-      return NextResponse.json({ success: false, error: error.message }, { status: 422 });
+      return NextResponse.json({ success: false, error: (error as Error).message }, { status: 422 });
     }
     console.error('[AiPredictionRoute] Error processing prediction request:', error);
     return NextResponse.json(

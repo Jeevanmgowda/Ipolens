@@ -1,9 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { MarketChartService } from '../src/lib/services/market-chart.service';
 import { SymbolTokenService } from '../src/lib/services/symbol-token.service';
 import { getRedisClient } from '../src/lib/redis';
 import { ExchangeIngestionService } from '../src/lib/services/exchange-ingestion.service';
-import { generateIpoInsight } from '../src/lib/services/prospectus-analyzer.service';
+import { AiAnalysisUnavailableError, generateIpoInsight } from '../src/lib/services/prospectus-analyzer.service';
 
 describe('Decoupled Backend Architecture', () => {
   describe('SymbolTokenService', () => {
@@ -104,23 +104,20 @@ describe('Decoupled Backend Architecture', () => {
     }, 10000);
   });
 
-  describe('ProspectusAnalyzerService (Gemini 2.5 Flash DRHP Engine)', () => {
-    it('should generate structured analysis conforming strictly to the required schema', async () => {
-      const insight = await generateIpoInsight(
-        'Tata Technologies Limited',
-        'Engineering research and development services for global automotive and aerospace OEMs.'
-      );
-
-      expect(insight).toBeDefined();
-      expect(['SUBSCRIBE', 'AVOID', 'NEUTRAL']).toContain(insight.verdict);
-      expect(typeof insight.confidenceScore).toBe('number');
-      expect(insight.confidenceScore).toBeGreaterThanOrEqual(0);
-      expect(insight.confidenceScore).toBeLessThanOrEqual(100);
-      expect(Array.isArray(insight.topStrengths)).toBe(true);
-      expect(insight.topStrengths.length).toBeGreaterThan(0);
-      expect(Array.isArray(insight.topRisks)).toBe(true);
-      expect(insight.topRisks.length).toBeGreaterThan(0);
-      expect(typeof insight.anchorQuality).toBe('string');
-    }, 20000);
+  describe('ProspectusAnalyzerService', () => {
+    it('reports AI as unavailable instead of returning a canned verdict', async () => {
+      vi.stubEnv('GEMINI_API_KEY', '');
+      vi.stubEnv('GOOGLE_API_KEY', '');
+      try {
+        await expect(
+          generateIpoInsight(
+            'Tata Technologies Limited',
+            'Engineering research and development services for global automotive and aerospace OEMs.'
+          )
+        ).rejects.toBeInstanceOf(AiAnalysisUnavailableError);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
   });
 });

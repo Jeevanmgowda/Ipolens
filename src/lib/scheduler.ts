@@ -117,12 +117,12 @@ export class Scheduler {
  */
 export class TokenRefreshWorker {
   private scheduler: Scheduler;
-  private authTokenService: typeof import('./services/auth-token.service').AuthTokenService;
+  private authTokenService: typeof import('./services/auth-token.service').AuthTokenService | null;
 
   constructor() {
     this.scheduler = new Scheduler();
     // Dynamic import to avoid circular dependencies
-    this.authTokenService = null as any;
+    this.authTokenService = null;
   }
 
   async initialize(): Promise<void> {
@@ -136,6 +136,7 @@ export class TokenRefreshWorker {
       intervalMs: 20 * 60 * 60 * 1000, // 20 hours
       handler: async () => {
         console.info('Starting scheduled Angel One token refresh...');
+        if (!this.authTokenService) throw new Error('Auth token service is not initialised.');
         const result = await this.authTokenService.performScheduledRefresh();
 
         if (result.success) {

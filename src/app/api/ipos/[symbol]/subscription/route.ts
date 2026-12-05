@@ -29,7 +29,7 @@ export async function GET(
       success: true,
       data: subscription,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('API Error in /api/ipos/[symbol]/subscription:', error);
     return NextResponse.json(
       { success: false, error: 'Failed to fetch subscription breakdown', ...errorDetail(error) },

@@ -308,8 +308,8 @@ export class AiTradingPredictionService {
     let target1: number;
     let target2: number;
     let stopLoss: number;
-    let entryLow = Number((currentPrice * 0.995).toFixed(2));
-    let entryHigh = Number((currentPrice * 1.003).toFixed(2));
+    const entryLow = Number((currentPrice * 0.995).toFixed(2));
+    const entryHigh = Number((currentPrice * 1.003).toFixed(2));
 
     if (trendDirection === 'BULLISH') {
       const nearestRes = telemetry.resistanceLevels[0] > currentPrice ? telemetry.resistanceLevels[0] : currentPrice * 1.025;

@@ -23,16 +23,27 @@ Probes return states and latencies only, never hostnames, versions or error text
 - When a user reports a problem, ask for the time and, if possible, the `x-request-id` from the browser's network tab.
 - `LOG_LEVEL=debug` temporarily for more detail; set it back to `info`.
 
-## Scheduled jobs (vercel.json)
+## Scheduled jobs
 
-| Path | Schedule (UTC) | What it does |
-| :--- | :--- | :--- |
-| `/api/scraper/sync` | every 15 min 03:00–11:59 Mon–Fri, and hourly | IPO data from InvestorGain/BSE into Supabase |
-| `/api/scraper/sync?mode=drhp` | every 2 h at :30 | DRHP analyst queue (daily cap `DRHP_AUTO_DAILY_LIMIT`) |
-| `/api/cron/allotment` | every 30 min 02:00–18:59 | "allotment out" alerts (from 10:00 IST on the allotment date) and pending application checks |
-| `/api/cron/allotment-prep` | 01:30 daily | registrar company-id pre-resolution, listing-day P&L refresh |
+Vercel's Hobby plan runs crons at most once a day, so the frequent schedules run from GitHub Actions
+(`.github/workflows/scheduled-jobs.yml`), which calls the same URLs. `vercel.json` keeps two daily jobs,
+which also act as a fallback.
 
-All require `Authorization: Bearer $CRON_SECRET`. Vercel's Hobby plan runs crons at most once a day; the 15- and 30-minute schedules need Pro (or an external scheduler calling the same URLs with the secret).
+| Path | Schedule (UTC) | Runs from | What it does |
+| :--- | :--- | :--- | :--- |
+| `/api/scraper/sync` | every 15 min 03:00–11:59 Mon–Fri, hourly otherwise | GitHub Actions | IPO data from InvestorGain/BSE into Supabase |
+| `/api/scraper/sync` | 02:00 daily | Vercel | daily fallback sync |
+| `/api/scraper/sync?mode=drhp` | every 2 h at :30 | GitHub Actions | DRHP analyst queue (daily cap `DRHP_AUTO_DAILY_LIMIT`) |
+| `/api/cron/allotment` | every 30 min 02:00–18:59 | GitHub Actions | "allotment out" alerts (from 10:00 IST on the allotment date) and pending application checks |
+| `/api/cron/allotment-prep` | 01:30 daily | Vercel | registrar company-id pre-resolution, listing-day P&L refresh |
+
+All require `Authorization: Bearer $CRON_SECRET`. For the GitHub schedule, add two repository secrets
+(Settings → Secrets and variables → Actions): `APP_URL` (the deployed site, e.g. `https://ipolens.example.com`)
+and `CRON_SECRET` (the same value as the app's). Without them the workflow skips quietly. GitHub runs
+schedules on the default branch only, may start them a few minutes late, and pauses them after 60 days
+without repository activity. On Vercel Pro you can move the frequent schedules back into `vercel.json`
+instead. Run a job on demand from the Actions tab (Scheduled jobs → Run workflow).
+
 Run one by hand:
 
 ```powershell

@@ -144,7 +144,7 @@ export default function SignInPage() {
     <AuthShell mode="signin">
       {/* Header */}
       <div className="space-y-1">
-        <h2 className="text-xl font-bold text-white tracking-tight">Sign in to your account</h2>
+        <h2 className="text-xl font-semibold text-white tracking-tight">Sign in to your account</h2>
         <p className="text-xs text-slate-400">
           Sign in with Google or email.
         </p>
@@ -174,13 +174,13 @@ export default function SignInPage() {
           setIsGoogleModalOpen(true);
         }}
         disabled={loading || googleLoading}
-        className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs transition-all shadow-sm flex items-center justify-between cursor-pointer disabled:opacity-60 border border-slate-200"
+        className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-semibold text-xs transition-colors shadow-sm flex items-center justify-between cursor-pointer disabled:opacity-60 border border-slate-200"
       >
         <span className="flex items-center gap-2.5">
           <GoogleGIcon className="w-4 h-4" />
           <span>{googleLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
         </span>
-        <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
+        <span className="text-[11px] font-mono text-slate-500">
           OAuth 2.0
         </span>
       </button>
@@ -188,7 +188,7 @@ export default function SignInPage() {
       {/* Divider */}
       <div className="relative flex items-center">
         <div className="flex-1 border-t border-white/[0.08]" />
-        <span className="px-3 text-[10px] font-mono uppercase tracking-widest text-slate-500">
+        <span className="px-3 text-[11px] font-mono text-slate-500">
           or with email
         </span>
         <div className="flex-1 border-t border-white/[0.08]" />
@@ -276,7 +276,7 @@ export default function SignInPage() {
         <button
           type="submit"
           disabled={loading}
-          className="w-full py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+          className="w-full py-2.5 px-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
         >
           {loading ? (
             <>
@@ -315,7 +315,7 @@ export default function SignInPage() {
           <div className="max-w-md w-full rounded-2xl bg-surface border border-white/[0.12] shadow-2xl overflow-hidden">
             <div className="p-6 space-y-4">
               <div className="flex items-start justify-between gap-3">
-                <h3 id="forgot-title" className="text-base font-bold text-white">
+                <h3 id="forgot-title" className="text-base font-semibold text-white">
                   Password recovery
                 </h3>
                 <button

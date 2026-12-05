@@ -646,7 +646,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-1">
-        <h2 className="text-xl font-bold text-white">Allotment check</h2>
+        <h2 className="text-xl font-semibold text-white">Allotment check</h2>
         <p className="text-sm text-slate-400">
           Check PAN allotment status or open the registrar portal.
         </p>
@@ -712,7 +712,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
             <div className="min-w-0">
               <p className="truncate text-base font-semibold text-white">
                 {selected.companyName} <span className="font-mono text-xs text-slate-400">{selected.symbol}</span>
-                {selected.series === 'SME' && <span className="ml-2 rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-slate-300">SME</span>}
+                {selected.series === 'SME' && <span className="ml-2 rounded bg-white/10 px-1.5 py-0.5 text-[11px] text-slate-300">SME</span>}
               </p>
               <p className="mt-1 text-xs text-slate-400">
                 Allotment {fmtDate(selected.allotmentDate)} · Listing {fmtDate(selected.listingDate)} · Registrar: {selected.registrar}
@@ -791,7 +791,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
                 autoComplete="off"
                 spellCheck={false}
                 placeholder="PAN (e.g. ABCDE1234F)"
-                className="flex-1 rounded-xl border border-white/10 bg-slate-950 px-3 py-2.5 font-mono text-sm uppercase tracking-wider text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                className="flex-1 rounded-xl border border-white/10 bg-slate-950 px-3 py-2.5 font-mono text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
               />
               <button
                 type="submit"
@@ -824,7 +824,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
                 </div>
                 {result.status === 'ALLOTTED' && (
                   <p className="text-right">
-                    <span className="block text-2xl font-bold text-emerald-300">{result.sharesAllotted}</span>
+                    <span className="block text-2xl font-semibold text-emerald-300">{result.sharesAllotted}</span>
                     <span className="text-xs text-slate-400">shares allotted</span>
                   </p>
                 )}
@@ -896,7 +896,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
                 ].map(([label, value]) => (
                   <div key={label} className="rounded-xl border border-white/10 bg-slate-900/70 p-3">
                     <p className="text-[11px] text-slate-400">{label}</p>
-                    <p className="mt-1 text-lg font-bold text-white">{value}</p>
+                    <p className="mt-1 text-lg font-semibold text-white">{value}</p>
                   </div>
                 ))}
               </div>

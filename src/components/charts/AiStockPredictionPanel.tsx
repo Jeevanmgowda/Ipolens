@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import {
-  Sparkles,
+  ScanSearch,
   RefreshCw,
   TrendingUp,
   TrendingDown,
@@ -49,8 +49,8 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
     return (
       <div className="w-full rounded-2xl bg-surface border border-cyan-500/20 p-6 flex flex-col items-center justify-center gap-3.5 shadow-2xl animate-pulse">
         <div className="flex items-center gap-2 text-cyan-400">
-          <Sparkles className="w-5 h-5 animate-spin" />
-          <span className="font-mono text-sm font-bold tracking-wide">
+          <ScanSearch className="w-5 h-5" />
+          <span className="font-mono text-sm font-semibold tracking-wide">
             Analysing price action...
           </span>
         </div>
@@ -67,10 +67,10 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
       <div className="w-full rounded-2xl bg-surface border border-white/10 p-5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-400">
-            <Sparkles className="w-4 h-4" />
+            <ScanSearch className="w-4 h-4" />
           </div>
           <div>
-            <h4 className="text-sm font-bold text-white">AI Technical Analysis</h4>
+            <h4 className="text-sm font-semibold text-white">AI Technical Analysis</h4>
             <p className="text-xs text-slate-400">Indicator-based setup, targets and stop-loss from this chart. Educational, not investment advice.</p>
           </div>
         </div>
@@ -78,7 +78,7 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
           onClick={onRefresh}
           className="px-4 py-2 rounded-xl bg-purple-600 text-white font-semibold text-xs transition flex items-center gap-1.5 cursor-pointer"
         >
-          <Sparkles className="w-3.5 h-3.5" />
+          <ScanSearch className="w-3.5 h-3.5" />
           <span>{error ? 'Try again' : 'Analyze with AI'}</span>
         </button>
       </div>
@@ -169,14 +169,14 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <span
-                className={`px-3 py-1 rounded-lg text-xs sm:text-sm font-extrabold border shadow-lg flex items-center gap-1.5 tracking-wide ${signalBadgeColor}`}
+                className={`px-3 py-1 rounded-lg text-xs sm:text-sm font-semibold border shadow-lg flex items-center gap-1.5 tracking-wide ${signalBadgeColor}`}
               >
                 {isBuy ? (
                   <ArrowUpRight className="w-4 h-4 text-emerald-400" />
                 ) : isSell ? (
                   <ArrowDownRight className="w-4 h-4 text-rose-400" />
                 ) : (
-                  <Sparkles className="w-4 h-4 text-cyan-400" />
+                  <ScanSearch className="w-4 h-4 text-cyan-400" />
                 )}
                 <span>{signal}</span>
               </span>
@@ -189,7 +189,7 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
             {/* Conviction Gauge */}
             <div className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-900 border border-white/10">
               <span className="text-[11px] text-slate-400 font-mono">Conviction:</span>
-              <span className="text-xs font-bold font-mono text-cyan-300">{convictionScore}%</span>
+              <span className="text-xs font-semibold font-mono text-cyan-300">{convictionScore}%</span>
               <div className="w-12 h-1.5 rounded-full bg-slate-800 overflow-hidden">
                 <div
                   className="h-full bg-cyan-400 rounded-full"
@@ -207,8 +207,8 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
         {/* Risk-to-Reward & Invalidation Card */}
         <div className="md:col-span-4 p-3.5 rounded-xl bg-surface border border-white/10 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">Risk / Reward</span>
-            <span className="px-2 py-0.5 rounded text-xs font-mono font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/25">
+            <span className="text-[11px] font-mono text-slate-400">Risk / Reward</span>
+            <span className="px-2 py-0.5 rounded text-xs font-mono font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/25">
               {tradeSetup.riskRewardRatio}
             </span>
           </div>
@@ -222,11 +222,11 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
             </div>
             <div className="flex justify-between items-center text-slate-400">
               <span>Structural Floor:</span>
-              <span className="text-rose-400 text-xs font-bold">₹{tradeSetup.stopLoss}</span>
+              <span className="text-rose-400 text-xs font-semibold">₹{tradeSetup.stopLoss}</span>
             </div>
           </div>
 
-          <div className="pt-1.5 border-t border-white/5 flex items-center gap-1.5 text-[10px] text-slate-400">
+          <div className="pt-1.5 border-t border-white/5 flex items-center gap-1.5 text-[11px] text-slate-400">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span className="truncate">Defined Risk Setup</span>
           </div>
@@ -241,59 +241,59 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
             <span>Entry Zone</span>
             <Target className="w-3.5 h-3.5 text-slate-400" />
           </div>
-          <p className="text-base sm:text-lg font-mono font-bold text-white">
+          <p className="text-base sm:text-lg font-mono font-semibold text-white">
             ₹{tradeSetup.entryRange.low}
           </p>
-          <p className="text-[10px] text-slate-400 font-mono">Up to ₹{tradeSetup.entryRange.high}</p>
+          <p className="text-[11px] text-slate-400 font-mono">Up to ₹{tradeSetup.entryRange.high}</p>
         </div>
 
         {/* Target 1 */}
         <div className="p-3 rounded-xl bg-emerald-500/5 border border-emerald-500/25 space-y-1">
           <div className="flex items-center justify-between text-[11px] text-emerald-400 font-mono">
             <span>Target 1 (T1)</span>
-            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-emerald-500/20">
+            <span className="text-[11px] font-semibold px-1.5 py-0.2 rounded bg-emerald-500/20">
               +{tradeSetup.target1GainPct}%
             </span>
           </div>
-          <p className="text-base sm:text-lg font-mono font-bold text-emerald-400">
+          <p className="text-base sm:text-lg font-mono font-semibold text-emerald-400">
             ₹{tradeSetup.target1.toFixed(2)}
           </p>
-          <p className="text-[10px] text-slate-400 font-mono">Conservative Profit</p>
+          <p className="text-[11px] text-slate-400 font-mono">Conservative Profit</p>
         </div>
 
         {/* Target 2 */}
         <div className="p-3 rounded-xl bg-cyan-500/5 border border-cyan-500/25 space-y-1">
           <div className="flex items-center justify-between text-[11px] text-cyan-400 font-mono">
             <span>Target 2 (T2)</span>
-            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-cyan-500/20">
+            <span className="text-[11px] font-semibold px-1.5 py-0.2 rounded bg-cyan-500/20">
               +{tradeSetup.target2GainPct}%
             </span>
           </div>
-          <p className="text-base sm:text-lg font-mono font-bold text-cyan-300">
+          <p className="text-base sm:text-lg font-mono font-semibold text-cyan-300">
             ₹{tradeSetup.target2.toFixed(2)}
           </p>
-          <p className="text-[10px] text-slate-400 font-mono">Breakout Extension</p>
+          <p className="text-[11px] text-slate-400 font-mono">Breakout Extension</p>
         </div>
 
         {/* Stop Loss */}
         <div className="p-3 rounded-xl bg-rose-500/5 border border-rose-500/25 space-y-1">
           <div className="flex items-center justify-between text-[11px] text-rose-400 font-mono">
             <span>Stop-Loss (SL)</span>
-            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-rose-500/20">
+            <span className="text-[11px] font-semibold px-1.5 py-0.2 rounded bg-rose-500/20">
               {tradeSetup.stopLossRiskPct}%
             </span>
           </div>
-          <p className="text-base sm:text-lg font-mono font-bold text-rose-400">
+          <p className="text-base sm:text-lg font-mono font-semibold text-rose-400">
             ₹{tradeSetup.stopLoss.toFixed(2)}
           </p>
-          <p className="text-[10px] text-slate-400 font-mono">Capital Protection</p>
+          <p className="text-[11px] text-slate-400 font-mono">Capital Protection</p>
         </div>
       </div>
 
       {/* Technical Indicators Telemetry Bar */}
       <div className="p-3.5 rounded-xl bg-slate-900/60 border border-white/10 space-y-2.5">
         <div className="flex items-center justify-between text-xs text-slate-400 font-mono">
-          <span className="flex items-center gap-1.5 text-slate-300 font-bold">
+          <span className="flex items-center gap-1.5 text-slate-300 font-semibold">
             <BarChart2 className="w-3.5 h-3.5 text-cyan-400" />
             Quantitative Indicators Telemetry
           </span>
@@ -303,10 +303,10 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono">
           {/* RSI */}
           <div className="p-2 rounded-lg bg-black/40 border border-white/5 space-y-0.5">
-            <div className="flex justify-between text-[10px] text-slate-400">
+            <div className="flex justify-between text-[11px] text-slate-400">
               <span>RSI (14)</span>
               <span
-                className={`font-bold ${
+                className={`font-semibold ${
                   technicalTelemetry.rsiCondition === 'Oversold'
                     ? 'text-emerald-400'
                     : technicalTelemetry.rsiCondition === 'Overbought'
@@ -317,15 +317,15 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
                 {technicalTelemetry.rsiCondition}
               </span>
             </div>
-            <p className="text-sm font-bold text-white">{technicalTelemetry.rsi14}</p>
+            <p className="text-sm font-semibold text-white">{technicalTelemetry.rsi14}</p>
           </div>
 
           {/* MACD */}
           <div className="p-2 rounded-lg bg-black/40 border border-white/5 space-y-0.5">
-            <div className="flex justify-between text-[10px] text-slate-400">
+            <div className="flex justify-between text-[11px] text-slate-400">
               <span>MACD</span>
               <span
-                className={`font-bold ${
+                className={`font-semibold ${
                   technicalTelemetry.macd.histogram >= 0 ? 'text-emerald-400' : 'text-rose-400'
                 }`}
               >
@@ -340,7 +340,7 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
 
           {/* EMA Stack */}
           <div className="p-2 rounded-lg bg-black/40 border border-white/5 space-y-0.5">
-            <div className="flex justify-between text-[10px] text-slate-400">
+            <div className="flex justify-between text-[11px] text-slate-400">
               <span>EMA Trend</span>
               <span className="text-slate-300">9/21/50</span>
             </div>
@@ -359,9 +359,9 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
 
           {/* Volume */}
           <div className="p-2 rounded-lg bg-black/40 border border-white/5 space-y-0.5">
-            <div className="flex justify-between text-[10px] text-slate-400">
+            <div className="flex justify-between text-[11px] text-slate-400">
               <span>Volume Spike</span>
-              <span className="text-cyan-400 font-bold">{technicalTelemetry.volumeRatio}x Avg</span>
+              <span className="text-cyan-400 font-semibold">{technicalTelemetry.volumeRatio}x Avg</span>
             </div>
             <p className="text-xs font-semibold text-slate-200 truncate">
               {technicalTelemetry.volumeTrend}
@@ -389,19 +389,19 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
 
       {/* Execution Playbook (Trigger & Risk Note) */}
       <div className="p-3.5 rounded-xl bg-slate-950/80 border border-white/10 space-y-2 text-xs">
-        <div className="flex items-center gap-1.5 text-cyan-300 font-bold font-mono">
+        <div className="flex items-center gap-1.5 text-cyan-300 font-semibold font-mono">
           <Target className="w-3.5 h-3.5" />
-          <span>Institutional Trade Execution Playbook</span>
+          <span>Trade plan</span>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
           <div className="p-2.5 rounded-lg bg-black/40 border border-white/5 space-y-1">
-            <span className="text-[10px] text-slate-400 font-mono uppercase tracking-wider">
+            <span className="text-[11px] text-slate-400 font-mono">
               Trigger Condition
             </span>
             <p className="text-slate-200 leading-snug">{tradeSetup.triggerCondition}</p>
           </div>
           <div className="p-2.5 rounded-lg bg-black/40 border border-white/5 space-y-1">
-            <span className="text-[10px] text-slate-400 font-mono uppercase tracking-wider">
+            <span className="text-[11px] text-slate-400 font-mono">
               Risk Management & Trailing Rule
             </span>
             <p className="text-slate-200 leading-snug">{tradeSetup.riskManagementNote}</p>
@@ -417,7 +417,7 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
         >
           <div className="flex items-center gap-2">
             <Layers className="w-3.5 h-3.5 text-purple-400" />
-            <span>Deep Institutional Forensic Commentary & Confluence Breakdown</span>
+            <span>Commentary</span>
           </div>
           {showDeepAnalysis ? (
             <ChevronUp className="w-4 h-4 text-slate-400" />
@@ -429,7 +429,7 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
         {showDeepAnalysis && (
           <div className="p-4 border-t border-white/10 space-y-3.5 text-xs bg-black/40">
             <div className="space-y-1">
-              <span className="font-mono text-[11px] text-slate-400 uppercase tracking-wider font-bold">
+              <span className="font-mono text-[11px] text-slate-400 font-semibold">
                 Market Structure & Price Action
               </span>
               <p className="text-slate-300 leading-relaxed font-sans">
@@ -439,7 +439,7 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <span className="font-mono text-[11px] text-emerald-400 uppercase tracking-wider font-bold flex items-center gap-1">
+                <span className="font-mono text-[11px] text-emerald-400 font-semibold flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   Key Confluence Factors
                 </span>
@@ -451,7 +451,7 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
               </div>
 
               <div className="space-y-1.5">
-                <span className="font-mono text-[11px] text-rose-400 uppercase tracking-wider font-bold flex items-center gap-1">
+                <span className="font-mono text-[11px] text-rose-400 font-semibold flex items-center gap-1">
                   <AlertTriangle className="w-3.5 h-3.5" />
                   Risk & Invalidation Factors
                 </span>
@@ -464,8 +464,8 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
             </div>
 
             <div className="p-2.5 rounded-lg bg-purple-500/10 border border-purple-500/20 text-purple-200">
-              <span className="font-mono font-bold text-[10px] uppercase tracking-wider block mb-0.5">
-                Institutional Verdict:
+              <span className="font-mono font-semibold text-[11px] block mb-0.5">
+                Verdict:
               </span>
               <p className="leading-relaxed">{institutionalAnalysis.institutionalVerdict}</p>
             </div>
@@ -474,7 +474,7 @@ export const AiStockPredictionPanel: React.FC<AiStockPredictionPanelProps> = ({
       </div>
 
       {/* Footer Legal & Educational Disclaimer */}
-      <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono pt-1">
+      <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono pt-1">
         <span>Quantitative AI Forecast • Updated in Real-Time</span>
         <span>For educational & analytical research only • Not SEBI investment advice</span>
       </div>

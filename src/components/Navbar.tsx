@@ -7,7 +7,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import {
   Activity,
-  Sparkles,
+  ScanSearch,
   Users,
   CheckCircle,
   PieChart,
@@ -40,7 +40,7 @@ interface NavbarProps {
 
 const TABS: Array<{ id: ActiveTab; label: string; Icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'radar', label: 'Live IPO Radar', Icon: Activity },
-  { id: 'analyst', label: 'AI DRHP Analyst', Icon: Sparkles },
+  { id: 'analyst', label: 'AI DRHP Analyst', Icon: ScanSearch },
   { id: 'pans', label: 'Family PANs', Icon: Users },
   { id: 'allotment', label: 'Allotment Check', Icon: CheckCircle },
   { id: 'portfolio', label: 'Demat Portfolio', Icon: PieChart },
@@ -162,7 +162,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               <Bell className="w-3.5 h-3.5" />
               {unreadNotifCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center">
+                <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[11px] font-semibold flex items-center justify-center">
                   {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
                 </span>
               )}
@@ -180,7 +180,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   aria-label="Account menu"
                   className="flex items-center gap-2 px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 transition cursor-pointer"
                 >
-                  <div className="w-5 h-5 rounded-full bg-cyan-500 flex items-center justify-center text-[10px] font-bold text-black">
+                  <div className="w-5 h-5 rounded-full bg-cyan-500 flex items-center justify-center text-[11px] font-semibold text-black">
                     {user.name.charAt(0).toUpperCase()}
                   </div>
                   <span className="text-xs font-medium max-w-[100px] truncate hidden md:inline">{user.name}</span>
@@ -199,7 +199,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <p className="text-[11px] text-slate-400 font-mono truncate">{user.email}</p>
                       <div className="mt-1.5 flex flex-wrap items-center gap-2">
                         <span className="text-[11px] text-slate-400">{user.investorCategory} investor</span>
-                        {user.primaryPan && <span className="text-[10px] text-slate-400 font-mono">PAN: {user.primaryPan}</span>}
+                        {user.primaryPan && <span className="text-[11px] text-slate-400 font-mono">PAN: {user.primaryPan}</span>}
                       </div>
                     </div>
 

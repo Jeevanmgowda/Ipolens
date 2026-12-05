@@ -1,7 +1,13 @@
 import { NextResponse } from 'next/server';
-import { extractTokenFromRequest, destroySession } from '@/lib/security/session';
+import { extractTokenFromRequest, destroySession, destroyAllSessionsForUser, getAuthenticatedUser } from '@/lib/security/session';
 
+/** Signs out this browser, or every device with `{ "all": true }`. */
 export async function POST(request: Request) {
+  const body = (await request.json().catch(() => null)) as { all?: unknown } | null;
+  if (body?.all === true) {
+    const user = await getAuthenticatedUser(request);
+    if (user) await destroyAllSessionsForUser(user.id);
+  }
   const token = extractTokenFromRequest(request);
   if (token) {
     await destroySession(token);

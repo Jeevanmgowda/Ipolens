@@ -1,3 +1,4 @@
+import type { ListedIpoItem } from '@/types/listedIpo';
 import { LiveMarketIpoItem } from '@/types/liveMarket';
 import {
   fetchLiveNseIpos,
@@ -224,8 +225,8 @@ export class NSEIPOProvider implements IPODataProvider {
           })
         );
       }
-    } catch (err: any) {
-      console.warn('[NSEIPOProvider] Upstox primary feed notice:', err.message);
+    } catch (err) {
+      console.warn('[NSEIPOProvider] Upstox primary feed notice:', (err as Error).message);
     }
 
     const [liveRaw, listedRaw] = await Promise.all([
@@ -266,7 +267,7 @@ export class NSEIPOProvider implements IPODataProvider {
         (raw.remainingTime && raw.remainingTime.toLowerCase().includes('listed')) ||
         LISTED_IPOS_REGISTRY.some((l) => isSameIpo(l.symbol, l.companyName, raw.symbol, raw.companyName)) ||
         listedRaw.some((l) => isSameIpo(l.symbol, l.companyName, raw.symbol, raw.companyName)) ||
-        (typeof (raw as any).currentPrice === 'number' && (raw as any).currentPrice > 0)
+        (((raw as { currentPrice?: number }).currentPrice ?? 0) > 0)
       );
 
       const stillBidding = isBeforeIssueCloseTime(raw.issueEndDate) && isBiddingStarted(raw.issueStartDate);
@@ -329,15 +330,18 @@ export class NSEIPOProvider implements IPODataProvider {
       const parsedListPrice = parseFloat(raw.listingPrice?.replace(/[^0-9.]/g, '') || '') || priceHigh;
       const issuePriceVal = isActuallyListed ? (listedMatch?.issuePrice || priceHigh) : priceHigh;
       const listingPriceVal = isActuallyListed ? (listedMatch?.listingPrice || parsedListPrice) : undefined;
-      const currentPriceVal = isActuallyListed ? ((listedMatch as any)?.currentPrice || listingPriceVal) : undefined;
-      const previousCloseVal = isActuallyListed ? ((listedMatch as any)?.previousClose || issuePriceVal) : undefined;
+      // Only a live quote counts as the current price; never the historical listing price.
+      // Quote fields exist only on live-quoted rows (ListedIpoItem), not on registry metadata.
+      const live = listedMatch as Partial<ListedIpoItem> | undefined;
+      const currentPriceVal: number | undefined = isActuallyListed ? (live?.currentPrice || undefined) : undefined;
+      const previousCloseVal = isActuallyListed ? (live?.previousClose || issuePriceVal) : undefined;
       const dayChangeVal = isActuallyListed
-        ? ((listedMatch as any)?.dayChange ?? (currentPriceVal && previousCloseVal ? Number((currentPriceVal - previousCloseVal).toFixed(2)) : 0))
+        ? (live?.dayChange ?? (currentPriceVal && previousCloseVal ? Number((currentPriceVal - previousCloseVal).toFixed(2)) : undefined))
         : undefined;
       const dayChangePercentVal = isActuallyListed
-        ? ((listedMatch as any)?.dayChangePercent ?? (currentPriceVal && previousCloseVal && previousCloseVal > 0 ? Number((((currentPriceVal - previousCloseVal) / previousCloseVal) * 100).toFixed(2)) : 0))
+        ? (live?.dayChangePercent ?? (currentPriceVal && previousCloseVal && previousCloseVal > 0 ? Number((((currentPriceVal - previousCloseVal) / previousCloseVal) * 100).toFixed(2)) : undefined))
         : undefined;
-      const volumeVal = isActuallyListed ? ((listedMatch as any)?.volume || 0) : undefined;
+      const volumeVal = isActuallyListed ? (live?.volume || 0) : undefined;
 
       const isDebt = raw.series === 'DEBT';
       let gmp = isDebt ? 0 : (raw.gmpEstimate || 0);

@@ -61,7 +61,7 @@ function isOverloaded(err: unknown): boolean {
 
 /** Models tried in order: the requested one, then current Flash aliases (separate quotas/capacity). */
 export function modelChain(primary: string): string[] {
-  const fallbacks = (process.env.GEMINI_FALLBACK_MODELS || 'gemini-3.5-flash,gemini-flash-lite-latest')
+  const fallbacks = (process.env.GEMINI_FALLBACK_MODELS || 'gemini-flash-latest,gemini-3.5-flash,gemini-flash-lite-latest')
     .split(',')
     .map((m) => m.trim())
     .filter(Boolean);
@@ -106,7 +106,7 @@ export async function generateJson<T extends z.ZodTypeAny>(opts: {
             responseMimeType: 'application/json',
             responseJsonSchema: z.toJSONSchema(opts.schema, { target: 'draft-7' }),
             // A stuck call must not hang the analysis: give up and retry / try the next model.
-            abortSignal: AbortSignal.timeout(opts.timeoutMs ?? (Number(process.env.GEMINI_TIMEOUT_MS) || 90_000)),
+            abortSignal: AbortSignal.timeout(opts.timeoutMs ?? (Number(process.env.GEMINI_TIMEOUT_MS) || 45_000)),
           },
         });
         const text = res.text;
@@ -118,7 +118,10 @@ export async function generateJson<T extends z.ZodTypeAny>(opts: {
         lastErr = err;
         if (isQuotaError(err)) break; // next model
         allQuota = false;
-        if (isOverloaded(err) && attempt < attempts - 1) {
+        // "High demand" on one model: switch to the next model straight away rather than wait;
+        // only the last model in the chain is retried with back-off.
+        const isLastModel = model === chain[chain.length - 1];
+        if (isOverloaded(err) && isLastModel && attempt < attempts - 1) {
           await sleep(2000 * 3 ** attempt);
           continue;
         }

@@ -884,8 +884,8 @@ async function getOrRefreshNseCookie(): Promise<string> {
     });
     clearTimeout(timeoutId);
 
-    const rawCookies = (res.headers as any).getSetCookie
-      ? (res.headers as any).getSetCookie()
+    const rawCookies = typeof res.headers.getSetCookie === 'function'
+      ? res.headers.getSetCookie()
       : [res.headers.get('set-cookie')];
 
     const cookieStr = rawCookies
@@ -904,7 +904,10 @@ async function getOrRefreshNseCookie(): Promise<string> {
   }
 }
 
-async function fetchNseEndpoint(url: string, cookie: string): Promise<any[]> {
+/** One row of an NSE IPO API response (the fields read here are strings). */
+type NseRow = Record<string, string | undefined>;
+
+async function fetchNseEndpoint(url: string, cookie: string): Promise<NseRow[]> {
   if (Date.now() < nseConnectionCooldownUntil) {
     return [];
   }
@@ -1240,8 +1243,8 @@ export async function fetchLiveNseIpos(): Promise<LiveIpoSummary[]> {
         : (item.series === 'SME' || meta?.series === 'SME' ? 'SME' : 'EQ');
 
       // Real GMP: DEBT has 0 GMP
-      let gmp = series === 'DEBT' ? 0 : (meta?.gmp ?? marketMatch?.gmp ?? 0);
-      let gmpPercent = series === 'DEBT' ? 0 : (meta?.gmpPercent ?? (upperBand > 0 ? Math.round((gmp / upperBand) * 100) : 0));
+      const gmp = series === 'DEBT' ? 0 : (meta?.gmp ?? marketMatch?.gmp ?? 0);
+      const gmpPercent = series === 'DEBT' ? 0 : (meta?.gmpPercent ?? (upperBand > 0 ? Math.round((gmp / upperBand) * 100) : 0));
 
       const defaultLot = calculateDefaultLotSize(upperBand, series);
       const lotSize = meta?.lotSize
@@ -1765,8 +1768,8 @@ export async function fetchLiveNseIpos(): Promise<LiveIpoSummary[]> {
       liveIposCache = { timestamp: now, data: liveList };
       return liveList;
     }
-  } catch (err: any) {
-    console.warn('[NseIpoService] Real-time live IPO extraction notice:', err?.message || 'fallback active');
+  } catch (err) {
+    console.warn('[NseIpoService] Real-time live IPO extraction notice:', (err as Error)?.message || 'fallback active');
   }
 
   return liveIposCache?.data || [];
@@ -1817,7 +1820,7 @@ export async function fetchLiveIpoDetail(symbol: string): Promise<LiveIpoDetail 
         const minInvestment = meta?.minInvestment || calculateDefaultMinInvestment(upperBand, lotSize, series);
 
         const bidDetails: BidCategoryDetail[] = Array.isArray(data.bidDetails) && data.bidDetails.length > 0
-          ? data.bidDetails.map((b: any) => ({
+          ? data.bidDetails.map((b: NseRow) => ({
               category: b.category || '',
               noOfSharesOffered: b.noOfSharesOffered ? String(b.noOfSharesOffered) : '0',
               noOfTime: b.noOfTime ? Number(b.noOfTime).toFixed(2) : '0.00',
@@ -1827,15 +1830,11 @@ export async function fetchLiveIpoDetail(symbol: string): Promise<LiveIpoDetail 
           : buildRealCategoryDetails(meta, summary);
 
         const graphData: IpoGraphPoint[] = Array.isArray(data.graphData) && data.graphData.length > 0
-          ? data.graphData.map((g: any) => ({
+          ? data.graphData.map((g: NseRow) => ({
               type: String(g.type || ''),
               value: String(g.value || '0'),
             }))
-          : [
-              { type: `${Math.round(upperBand * 0.95)}`, value: '12.0' },
-              { type: `${upperBand}`, value: '74.5' },
-              { type: 'Cut-off', value: '88.0' },
-            ];
+          : []; // No bid graph from NSE: show none rather than invent one.
 
         const detail: LiveIpoDetail = {
           symbol: cleanSymbol,

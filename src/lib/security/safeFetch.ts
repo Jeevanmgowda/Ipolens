@@ -96,9 +96,15 @@ export function assertSafeUrl(raw: string): URL {
 }
 
 /** dns.lookup replacement that refuses blocked addresses (checked at connect time). */
-const safeLookup: typeof dns.lookup = ((hostname: string, options: any, callback: any) => {
-  const cb = typeof options === 'function' ? options : callback;
-  const opts = typeof options === 'function' ? {} : options || {};
+type LookupCallback = (err: NodeJS.ErrnoException | null, address?: string | dns.LookupAddress[], family?: number) => void;
+
+const safeLookup: typeof dns.lookup = ((
+  hostname: string,
+  options: dns.LookupOptions | LookupCallback | undefined,
+  callback?: LookupCallback
+) => {
+  const cb = (typeof options === 'function' ? options : callback) as LookupCallback;
+  const opts: dns.LookupOptions = typeof options === 'function' ? {} : options || {};
   dns.lookup(hostname, { ...opts, all: true }, (err, addresses) => {
     if (err) return cb(err);
     const list = (addresses as unknown as dns.LookupAddress[]) || [];

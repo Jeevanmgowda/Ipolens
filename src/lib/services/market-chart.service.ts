@@ -1,3 +1,4 @@
+import { syntheticChartsAllowed } from '@/lib/mockMode';
 import { SymbolTokenService } from './symbol-token.service';
 
 export interface CandleData {
@@ -63,7 +64,7 @@ export class MarketChartService {
         const result = await response.json();
         if (result.status && Array.isArray(result.data) && result.data.length > 0) {
           // Format: [timestamp, open, high, low, close, volume]
-          return result.data.map((c: any[]) => ({
+          return result.data.map((c: Array<string | number>) => ({
             time: String(c[0]),
             open: Number(c[1]),
             high: Number(c[2]),
@@ -140,12 +141,12 @@ export class MarketChartService {
           if (candles.length > 0) return candles;
         }
       }
-    } catch (fallbackErr: any) {
-      console.warn('[MarketChartService] Exchange gateway fallback notice:', fallbackErr?.message || 'offline');
+    } catch (fallbackErr) {
+      console.warn('[MarketChartService] Exchange gateway fallback notice:', (fallbackErr as Error)?.message || 'offline');
     }
 
     // 3. Do not generate synthetic demo charts when exchange gateways are unreachable unless in mock mode
-    if (process.env.NODE_ENV !== 'test' && process.env.USE_MOCK_MARKET_DATA !== 'true') {
+    if (!syntheticChartsAllowed()) {
       return [];
     }
 

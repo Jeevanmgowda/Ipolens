@@ -71,7 +71,7 @@ export async function POST(request: Request) {
       data: result,
       timestamp: new Date().toISOString(),
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error in /api/pans/optimize-allocation:', error);
     return NextResponse.json(
       {

@@ -1,5 +1,6 @@
 'use client';
 
+import type { LiveIpoSummary } from '@/types/ipo';
 import React, { useState, useEffect, useMemo } from 'react';
 import { FamilyPanProfile } from '@/types/pan';
 import {
@@ -9,7 +10,7 @@ import {
 } from '@/lib/services/allocation-optimizer.service';
 import {
   X,
-  Sparkles,
+  ScanSearch,
   TrendingUp,
   ShieldCheck,
   CheckCircle2,
@@ -113,6 +114,7 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
 
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads server data / subscribes to the live stream when mounted; state is set by that external work
     setLoading(true);
     fetch('/api/pans')
       .then((r) => r.json())
@@ -130,9 +132,9 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
       .then((json) => {
         if (json.success && Array.isArray(json.data) && json.data.length > 0) {
           const liveActive = json.data
-            .filter((i: any) => i.status === 'Active' || i.status === 'Forthcoming')
+            .filter((i: LiveIpoSummary) => i.status === 'Active' || i.status === 'Forthcoming')
             .slice(0, 8)
-            .map((item: any) => {
+            .map((item: LiveIpoSummary) => {
               const match = (item.issuePrice || '100').match(/(\d+(?:\.\d+)?)/g);
               const price = match ? parseFloat(match[match.length - 1]) : 100;
               const lotSize = item.lotSize ? Number(item.lotSize) : (item.series === 'SME' ? 1200 : 14);
@@ -141,7 +143,8 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
                 companyName: item.companyName,
                 price,
                 lotSize,
-                gmp: item.gmpEstimate || 35,
+                // No quote means no premium: never assume one.
+                gmp: item.gmpEstimate ?? 0,
                 totalMultiple: parseFloat(item.noOfTime || '1.0'),
                 series: item.series,
               };
@@ -162,6 +165,7 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
 
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads server data / subscribes to the live stream when mounted; state is set by that external work
     setOptimizing(true);
     setError(null);
 
@@ -237,8 +241,8 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
         } else {
           errors.push(`${alloc.holderName}: ${json.error}`);
         }
-      } catch (err: any) {
-        errors.push(`${alloc.holderName}: ${err.message}`);
+      } catch (err) {
+        errors.push(`${alloc.holderName}: ${(err as Error).message}`);
       }
     }
 
@@ -263,15 +267,15 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
         <div className="p-5 border-b border-white/10 bg-slate-900/60 flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-xl bg-cyan-500/20 border border-cyan-500/30 text-cyan-400">
-              <Sparkles className="w-6 h-6" />
+              <ScanSearch className="w-6 h-6" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-lg font-bold text-white tracking-wide">
+                <h3 className="text-lg font-semibold text-white tracking-wide">
                   Smart Multi-PAN Allocation Engine
                 </h3>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                   Live Telemetry
                 </span>
               </div>
@@ -293,7 +297,7 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
         <div className="p-5 sm:p-6 overflow-y-auto space-y-6 flex-1 text-slate-200 text-xs sm:text-sm">
           {/* Step 1: Active IPO Selector */}
           <div className="space-y-2.5">
-            <label className="text-xs font-semibold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+            <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5 text-cyan-400" />
               1. Select Active IPO for Optimization
             </label>
@@ -312,15 +316,15 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-xs">{ipo.symbol}</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-slate-400">
+                      <span className="font-semibold text-xs">{ipo.symbol}</span>
+                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-white/5 text-slate-400">
                         {ipo.series}
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-400 truncate">
                       ₹{ipo.price} • Lot: {ipo.lotSize}
                     </div>
-                    <div className="flex items-center justify-between text-[10px] pt-1 border-t border-white/5">
+                    <div className="flex items-center justify-between text-[11px] pt-1 border-t border-white/5">
                       <span className="text-emerald-400 font-semibold">
                         GMP +₹{ipo.gmp}
                       </span>
@@ -346,25 +350,25 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
               <div className="flex items-center gap-3 sm:gap-6">
                 <div>
                   <span className="text-slate-400">Retail (RII): </span>
-                  <span className="font-bold text-cyan-400">
+                  <span className="font-semibold text-cyan-400">
                     {result.telemetrySnapshot.retailMultiple}x
                   </span>
                 </div>
                 <div>
                   <span className="text-slate-400">Small NII (sNII): </span>
-                  <span className="font-bold text-emerald-400">
+                  <span className="font-semibold text-emerald-400">
                     {result.telemetrySnapshot.sNiiMultiple}x
                   </span>
                 </div>
                 <div>
                   <span className="text-slate-400">Big NII (bNII): </span>
-                  <span className="font-bold text-purple-400">
+                  <span className="font-semibold text-purple-400">
                     {result.telemetrySnapshot.bNiiMultiple}x
                   </span>
                 </div>
                 <div>
                   <span className="text-slate-400">QIB: </span>
-                  <span className="font-bold text-slate-300">
+                  <span className="font-semibold text-slate-300">
                     {result.telemetrySnapshot.qibMultiple}x
                   </span>
                 </div>
@@ -381,7 +385,7 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
                   <Coins className="w-3.5 h-3.5 text-amber-400" />
                   2. Total Available Capital Budget
                 </label>
-                <span className="text-sm font-bold text-white">
+                <span className="text-sm font-semibold text-white">
                   ₹{budget.toLocaleString('en-IN')}
                 </span>
               </div>
@@ -431,8 +435,8 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
                       : 'bg-white/5 border-white/5 text-slate-400 hover:text-white'
                   }`}
                 >
-                  <div className="text-xs">🎯 Max Odds</div>
-                  <div className="text-[9px] text-slate-400 mt-0.5">At least 1 win</div>
+                  <div className="text-xs">Max odds</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">At least 1 win</div>
                 </button>
 
                 <button
@@ -444,8 +448,8 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
                       : 'bg-white/5 border-white/5 text-slate-400 hover:text-white'
                   }`}
                 >
-                  <div className="text-xs">💰 Max Profit</div>
-                  <div className="text-[9px] text-slate-400 mt-0.5">Highest ₹ Return</div>
+                  <div className="text-xs">Max profit</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">Highest ₹ Return</div>
                 </button>
 
                 <button
@@ -457,12 +461,12 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
                       : 'bg-white/5 border-white/5 text-slate-400 hover:text-white'
                   }`}
                 >
-                  <div className="text-xs">⚡ 1-Lot Retail</div>
-                  <div className="text-[9px] text-slate-400 mt-0.5">Min Blocked Cash</div>
+                  <div className="text-xs">1 lot retail</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">Min Blocked Cash</div>
                 </button>
               </div>
 
-              <p className="text-[10px] text-slate-400 leading-relaxed">
+              <p className="text-[11px] text-slate-400 leading-relaxed">
                 {strategy === 'max_probability' &&
                   'Maximizes probability of winning at least one allotment.'}
                 {strategy === 'max_expected_profit' &&
@@ -478,15 +482,15 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
             <div className="p-5 rounded-2xl bg-surface border border-cyan-500/30 shadow-xl space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
-                  <span className="text-[10px] font-bold tracking-wider text-cyan-400 uppercase">
+                  <span className="text-[11px] font-semibold text-cyan-400">
                     Mathematical Advantage Analysis
                   </span>
-                  <h4 className="text-base font-bold text-white flex items-center gap-2">
+                  <h4 className="text-base font-semibold text-white flex items-center gap-2">
                     Combined Allotment Probability: {(result.smartStrategy.allotmentProbability * 100).toFixed(1)}%
                   </h4>
                 </div>
 
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-bold text-xs">
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-semibold text-xs">
                   <TrendingUp className="w-4 h-4" />
                   <span>+{result.smartStrategy.probabilityUpliftPercent}% Probability Boost</span>
                 </div>
@@ -504,7 +508,7 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
                   </div>
                   <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-slate-500 rounded-full transition-all duration-500"
+                      className="h-full bg-slate-500 rounded-full transition-colors duration-500"
                       style={{
                         width: `${Math.min(
                           100,
@@ -521,13 +525,13 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
                     <span className="text-cyan-300 font-semibold">
                       IPOLENS Smart Multi-PAN Allocation:
                     </span>
-                    <span className="font-bold text-cyan-400">
+                    <span className="font-semibold text-cyan-400">
                       {(result.smartStrategy.allotmentProbability * 100).toFixed(1)}%
                     </span>
                   </div>
                   <div className="w-full h-3 bg-slate-800 rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-cyan-400 rounded-full transition-all duration-700"
+                      className="h-full bg-cyan-400 rounded-full transition-colors duration-700"
                       style={{
                         width: `${Math.min(
                           100,
@@ -542,26 +546,26 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
               {/* Financial Metrics Summary */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 text-xs border-t border-white/10">
                 <div className="p-2.5 rounded-xl bg-white/5">
-                  <div className="text-slate-400 text-[10px]">Capital Blocked</div>
-                  <div className="text-white font-bold mt-0.5">
+                  <div className="text-slate-400 text-[11px]">Capital Blocked</div>
+                  <div className="text-white font-semibold mt-0.5">
                     ₹{result.totalCapitalBlocked.toLocaleString('en-IN')}
                   </div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-white/5">
-                  <div className="text-slate-400 text-[10px]">Unutilized Cash</div>
-                  <div className="text-slate-300 font-bold mt-0.5">
+                  <div className="text-slate-400 text-[11px]">Unutilized Cash</div>
+                  <div className="text-slate-300 font-semibold mt-0.5">
                     ₹{result.unutilizedCapital.toLocaleString('en-IN')}
                   </div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-white/5">
-                  <div className="text-slate-400 text-[10px]">Expected Allotted Lots</div>
-                  <div className="text-purple-300 font-bold mt-0.5">
+                  <div className="text-slate-400 text-[11px]">Expected Allotted Lots</div>
+                  <div className="text-purple-300 font-semibold mt-0.5">
                     {result.smartStrategy.expectedLots} Lots
                   </div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-white/5">
-                  <div className="text-slate-400 text-[10px]">Expected Listing Gain</div>
-                  <div className="text-emerald-400 font-bold mt-0.5">
+                  <div className="text-slate-400 text-[11px]">Expected Listing Gain</div>
+                  <div className="text-emerald-400 font-semibold mt-0.5">
                     +₹{result.smartStrategy.expectedGains.toLocaleString('en-IN')}
                   </div>
                 </div>
@@ -589,7 +593,7 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
           {/* Step 4: Per-PAN Allocation Breakdown */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+              <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                 <Users className="w-3.5 h-3.5 text-cyan-400" />
                 4. Recommended Family PAN Distribution ({result?.allocations.length || 0} PANs)
               </label>
@@ -611,7 +615,7 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
             ) : (
               <div className="overflow-x-auto rounded-xl border border-white/10">
                 <table className="w-full text-left text-xs text-slate-300">
-                  <thead className="bg-slate-900/80 text-slate-400 uppercase text-[10px] tracking-wider border-b border-white/10">
+                  <thead className="bg-slate-900/80 text-slate-400 text-[11px] border-b border-white/10">
                     <tr>
                       <th className="p-3">Family Member</th>
                       <th className="p-3">Category</th>
@@ -633,13 +637,13 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
                             <div className="font-semibold text-white">
                               {alloc.holderName}
                             </div>
-                            <div className="text-[10px] text-slate-400">
+                            <div className="text-[11px] text-slate-400">
                               {alloc.relationship} • {alloc.panMasked} ({alloc.broker})
                             </div>
                           </td>
                           <td className="p-3">
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
                                 alloc.category === 'sNII'
                                   ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
                                   : alloc.category === 'bNII'
@@ -655,7 +659,7 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
                           <td className="p-3 font-semibold text-white">
                             {alloc.lots > 0 ? `${alloc.lots} Lots` : '—'}
                           </td>
-                          <td className="p-3 font-bold text-slate-200">
+                          <td className="p-3 font-semibold text-slate-200">
                             {alloc.blockedCapital > 0
                               ? `₹${alloc.blockedCapital.toLocaleString('en-IN')}`
                               : '—'}
@@ -714,7 +718,7 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
                 type="button"
                 onClick={handleExecuteBids}
                 disabled={submitting || optimizing}
-                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black text-xs font-bold transition cursor-pointer disabled:opacity-50"
+                className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black text-xs font-semibold transition cursor-pointer disabled:opacity-50"
               >
                 {submitting ? (
                   <>

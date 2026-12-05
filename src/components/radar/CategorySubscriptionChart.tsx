@@ -75,7 +75,7 @@ export const CategorySubscriptionChart: React.FC<CategorySubscriptionChartProps>
 
         <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20">
           <span className="text-xs text-slate-300 font-medium">Overall Book:</span>
-          <span className="text-sm font-bold font-mono text-amber-400">
+          <span className="text-sm font-semibold font-mono text-amber-400">
             {overallMultiple}x
           </span>
         </div>
@@ -98,13 +98,13 @@ export const CategorySubscriptionChart: React.FC<CategorySubscriptionChartProps>
                 </div>
                 <div className="flex items-center gap-2 font-mono">
                   {isOverSubscribed ? (
-                    <span className="flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                    <span className="flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                       <CheckCircle2 className="w-3 h-3" /> Fully Subscribed
                     </span>
                   ) : (
-                    <span className="text-[10px] font-medium text-slate-400">In Progress</span>
+                    <span className="text-[11px] font-medium text-slate-400">In Progress</span>
                   )}
-                  <span className={`text-sm font-bold ${cat.textColor}`}>
+                  <span className={`text-sm font-semibold ${cat.textColor}`}>
                     {times.toFixed(2)}x
                   </span>
                 </div>
@@ -113,7 +113,7 @@ export const CategorySubscriptionChart: React.FC<CategorySubscriptionChartProps>
               {/* Progress Track */}
               <div className="relative w-full h-2 rounded-full bg-slate-800 overflow-hidden">
                 <div
-                  className={`h-full rounded-full ${cat.color} transition-all duration-700 ease-out`}
+                  className={`h-full rounded-full ${cat.color} transition-colors duration-700 ease-out`}
                   style={{ width: `${progressPercent}%` }}
                 />
               </div>

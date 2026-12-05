@@ -30,7 +30,7 @@ export async function POST(request: Request) {
         ? `Status classified as: ${scanResult.status} (Confidence: ${Math.round(scanResult.rawConfidence * 100)}%)`
         : 'Could not confidently determine allotment status. Please ensure full registrar output is pasted.',
     });
-  } catch (err: any) {
+  } catch (err) {
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }

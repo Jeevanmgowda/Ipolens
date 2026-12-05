@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { generateIpoInsight } from '@/lib/services/prospectus-analyzer.service';
+import { AiAnalysisUnavailableError, generateIpoInsight } from '@/lib/services/prospectus-analyzer.service';
 import { apiErrorResponse } from '@/lib/security/apiError';
 import { requireAiAccess } from '@/lib/security/aiGuard';
 import { CompanyNameSchema, firstIssue } from '@/lib/security/schemas';
@@ -21,7 +21,13 @@ export async function POST(req: NextRequest) {
     }
     const { companyName, drhpSummary } = parsed.data;
 
-    const context = drhpSummary || `Draft Red Herring Prospectus for ${companyName} (IPO Offering).`;
+    if (!drhpSummary || drhpSummary.trim().length < 50) {
+      return NextResponse.json(
+        { success: false, error: 'drhpSummary (prospectus text, at least 50 characters) is required.' },
+        { status: 400 }
+      );
+    }
+    const context = drhpSummary;
     const insight = await generateIpoInsight(companyName, context);
 
     return NextResponse.json({
@@ -29,7 +35,10 @@ export async function POST(req: NextRequest) {
       companyName,
       insight,
     });
-  } catch (err: any) {
+  } catch (err) {
+    if (err instanceof AiAnalysisUnavailableError) {
+      return NextResponse.json({ success: false, error: (err as Error).message }, { status: 503 });
+    }
     return apiErrorResponse(err, '/api/market/analyze-drhp');
   }
 }

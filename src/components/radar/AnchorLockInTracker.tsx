@@ -30,10 +30,10 @@ function TrancheCell({ label, t, accent, icon }: { label: string; t: AnchorTranc
         <span className="text-slate-400 flex items-center gap-1">
           {icon} {label}
         </span>
-        <span className={`font-semibold text-[10px] uppercase ${t.status === 'EXPIRED' ? 'text-slate-500' : t.status === 'IMMINENT' ? 'text-amber-300' : accent}`}>{badge}</span>
+        <span className={`font-semibold text-[11px] ${t.status === 'EXPIRED' ? 'text-slate-500' : t.status === 'IMMINENT' ? 'text-amber-300' : accent}`}>{badge}</span>
       </div>
-      <div className="font-bold text-white text-xs">{cr(t.valueCr)}</div>
-      <div className="text-[10px] text-slate-500 font-mono">
+      <div className="font-semibold text-white text-xs">{cr(t.valueCr)}</div>
+      <div className="text-[11px] text-slate-500 font-mono">
         {lakh(t.sharesUnlocked)} ({t.expiryDate})
       </div>
     </div>
@@ -104,9 +104,9 @@ export const AnchorLockInTracker: React.FC = () => {
     <div className="p-4 sm:p-6 rounded-2xl bg-surface border border-white/10 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-4">
         <div>
-          <h3 className="text-base font-bold text-white">Anchor lock-in expiry</h3>
+          <h3 className="text-base font-semibold text-white">Anchor lock-in expiry</h3>
           <p className="text-xs text-slate-400 mt-1 max-w-2xl">Anchor investors can sell half their shares 30 days after allotment and the rest after 90 days. Large unlocks can add selling pressure.</p>
-          <p className="text-[10px] text-slate-500 mt-1 flex items-center gap-1.5">
+          <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5">
             <span className={`inline-block w-1.5 h-1.5 rounded-full ${error ? 'bg-rose-400' : 'bg-emerald-400'}`} />
             {asOf ? `Updated ${new Date(asOf).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : 'Loading…'}
             {' · '}
@@ -175,9 +175,9 @@ export const AnchorLockInTracker: React.FC = () => {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-bold text-sm text-white">{item.companyName}</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/5 text-cyan-300 border border-white/10">{item.symbol}</span>
-                    {item.series === 'SME' && <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/5 text-slate-300 border border-white/10">SME</span>}
+                    <span className="font-semibold text-sm text-white">{item.companyName}</span>
+                    <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-white/5 text-cyan-300 border border-white/10">{item.symbol}</span>
+                    {item.series === 'SME' && <span className="text-[11px] px-1.5 py-0.5 rounded bg-white/5 text-slate-300 border border-white/10">SME</span>}
                   </div>
                   <div className="text-[11px] text-slate-400 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span>{item.status === 'Listed' ? 'Listed' : `${item.status}, lists`}: {item.listingDate ?? '—'}</span>
@@ -199,7 +199,7 @@ export const AnchorLockInTracker: React.FC = () => {
                   </div>
                 </div>
 
-                <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border flex items-center gap-1 shrink-0 ${RISK_STYLE[item.supplyRiskLevel]}`}>
+                <span className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border flex items-center gap-1 shrink-0 ${RISK_STYLE[item.supplyRiskLevel]}`}>
                   {item.supplyRiskLevel === 'HIGH' || item.supplyRiskLevel === 'MEDIUM' ? <AlertTriangle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
                   {item.supplyRiskLevel === 'RELEASED' ? 'Fully unlocked' : `${item.supplyRiskLevel} Overhang Risk`}
                 </span>
@@ -217,7 +217,7 @@ export const AnchorLockInTracker: React.FC = () => {
           ))}
         </div>
       )}
-      <p className="text-[10px] text-slate-500">Educational only, not investment advice. Overhang risk is a simple rule on unlock size, timing and the anchors&apos; profit.</p>
+      <p className="text-[11px] text-slate-500">Educational only, not investment advice. Overhang risk is a simple rule on unlock size, timing and the anchors&apos; profit.</p>
     </div>
   );
 };

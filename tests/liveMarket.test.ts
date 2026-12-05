@@ -305,24 +305,24 @@ describe('Live Market Feature Test Suite', () => {
       const { getEffectiveIpoStatus } = await import('../src/components/live-market/IpoCategoriesTabs');
 
       // Test closed by remainingTime
-      expect(getEffectiveIpoStatus({ status: 'Upcoming', remainingTime: 'Bidding Closed' } as any)).toBe('closed');
-      expect(getEffectiveIpoStatus({ status: 'Open', remainingTime: 'Bidding Closed' } as any)).toBe('closed');
-      expect(getEffectiveIpoStatus({ status: 'Closed', remainingTime: 'Bidding Closed' } as any)).toBe('closed');
+      expect(getEffectiveIpoStatus({ status: 'Upcoming', remainingTime: 'Bidding Closed' } as never)).toBe('closed');
+      expect(getEffectiveIpoStatus({ status: 'Open', remainingTime: 'Bidding Closed' } as never)).toBe('closed');
+      expect(getEffectiveIpoStatus({ status: 'Closed', remainingTime: 'Bidding Closed' } as never)).toBe('closed');
 
       // Test active/open
-      expect(getEffectiveIpoStatus({ status: 'Open', remainingTime: '2 Days, 4 Hours' } as any)).toBe('open');
+      expect(getEffectiveIpoStatus({ status: 'Open', remainingTime: '2 Days, 4 Hours' } as never)).toBe('open');
 
       // Test true upcoming
-      expect(getEffectiveIpoStatus({ status: 'Upcoming', remainingTime: 'Opens 06-Nov-2026' } as any)).toBe('upcoming');
+      expect(getEffectiveIpoStatus({ status: 'Upcoming', remainingTime: 'Opens 06-Nov-2026' } as never)).toBe('upcoming');
 
       // Test listed
-      expect(getEffectiveIpoStatus({ status: 'Listed', remainingTime: 'Listed on Exchange' } as any)).toBe('listed');
+      expect(getEffectiveIpoStatus({ status: 'Listed', remainingTime: 'Listed on Exchange' } as never)).toBe('listed');
     });
 
     it('keeps an IPO open on its close day until the 5:00 PM IST cutoff', async () => {
       const { getEffectiveIpoStatus } = await import('../src/components/live-market/IpoCategoriesTabs');
       const ipo = (closeDate: string) =>
-        ({ symbol: 'TESTCO', status: 'Closed', remainingTime: 'Bidding Closed', openDate: '2026-12-01', closeDate }) as any;
+        ({ symbol: 'TESTCO', status: 'Closed', remainingTime: 'Bidding Closed', openDate: '2026-12-01', closeDate }) as never;
       vi.useFakeTimers();
       try {
         vi.setSystemTime(new Date('2026-12-03T09:00:00Z')); // 2:30 PM IST on close day

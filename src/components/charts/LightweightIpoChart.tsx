@@ -53,13 +53,12 @@ export const LightweightIpoChart: React.FC<LightweightIpoChartProps> = ({
   const [provider, setProvider] = useState<string>('');
   const [ltp, setLtp] = useState<number | null>(null);
   const [changePct, setChangePct] = useState<number | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loadingState, setLoading] = useState<boolean>(true);
+  // A pre-listing IPO has no chart to load.
+  const loading = loadingState && !isPreListing;
 
   useEffect(() => {
-    if (isPreListing) {
-      setLoading(false);
-      return;
-    }
+    if (isPreListing) return;
     let cancelled = false;
     const load = async () => {
       setLoading(true);
@@ -181,23 +180,23 @@ export const LightweightIpoChart: React.FC<LightweightIpoChartProps> = ({
         </p>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
           <div className="p-3 rounded-xl bg-white/5 border border-white/10">
-            <span className="text-slate-400 block text-[10px]">GMP</span>
-            <span className="font-mono font-bold text-purple-300">
+            <span className="text-slate-400 block text-[11px]">GMP</span>
+            <span className="font-mono font-semibold text-purple-300">
               {typeof gmp === 'number' && gmp > 0 ? `+₹${gmp} (${gmpPercent ?? 0}%)` : '—'}
             </span>
           </div>
           <div className="p-3 rounded-xl bg-white/5 border border-white/10">
-            <span className="text-slate-400 block text-[10px]">Subscription</span>
-            <span className="font-mono font-bold text-cyan-300">
+            <span className="text-slate-400 block text-[11px]">Subscription</span>
+            <span className="font-mono font-semibold text-cyan-300">
               {typeof subscriptionMultiple === 'number' && subscriptionMultiple > 0 ? `${subscriptionMultiple}x` : '—'}
             </span>
           </div>
           <div className="p-3 rounded-xl bg-white/5 border border-white/10">
-            <span className="text-slate-400 block text-[10px]">Open / Close</span>
+            <span className="text-slate-400 block text-[11px]">Open / Close</span>
             <span className="font-mono text-slate-200">{openDate || 'TBD'} – {closeDate || 'TBD'}</span>
           </div>
           <div className="p-3 rounded-xl bg-white/5 border border-white/10">
-            <span className="text-slate-400 block text-[10px]">Listing Date</span>
+            <span className="text-slate-400 block text-[11px]">Listing Date</span>
             <span className="font-mono text-slate-200">{listingDate || 'TBD'}</span>
           </div>
         </div>
@@ -210,17 +209,17 @@ export const LightweightIpoChart: React.FC<LightweightIpoChartProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           {ltp !== null && (
-            <span className="font-mono font-extrabold text-lg text-white">
+            <span className="font-mono font-semibold text-lg text-white">
               ₹{ltp.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
           )}
           {changePct !== null && (
-            <span className={`font-mono text-xs font-bold ${changePct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+            <span className={`font-mono text-xs font-semibold ${changePct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
               {changePct >= 0 ? '+' : ''}{changePct.toFixed(2)}%
             </span>
           )}
           {provider && (
-            <span className="px-2 py-0.5 rounded bg-white/5 text-[10px] font-mono text-slate-400">
+            <span className="px-2 py-0.5 rounded bg-white/5 text-[11px] font-mono text-slate-400">
               Source: {provider}
             </span>
           )}
@@ -234,7 +233,7 @@ export const LightweightIpoChart: React.FC<LightweightIpoChartProps> = ({
                 type="button"
                 onClick={() => setTimeframe(tf)}
                 className={`px-2 py-1 rounded text-[11px] font-mono cursor-pointer transition ${
-                  timeframe === tf ? 'bg-cyan-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-white'
+                  timeframe === tf ? 'bg-cyan-500 text-slate-950 font-semibold' : 'text-slate-400 hover:text-white'
                 }`}
               >
                 {tf}
@@ -246,7 +245,7 @@ export const LightweightIpoChart: React.FC<LightweightIpoChartProps> = ({
               type="button"
               onClick={() => setMode('candle')}
               className={`px-2 py-1 rounded text-[11px] flex items-center gap-1 cursor-pointer ${
-                mode === 'candle' ? 'bg-emerald-500 text-slate-950 font-bold' : 'text-slate-400'
+                mode === 'candle' ? 'bg-emerald-500 text-slate-950 font-semibold' : 'text-slate-400'
               }`}
             >
               <BarChart2 className="w-3 h-3" />
@@ -256,7 +255,7 @@ export const LightweightIpoChart: React.FC<LightweightIpoChartProps> = ({
               type="button"
               onClick={() => setMode('line')}
               className={`px-2 py-1 rounded text-[11px] flex items-center gap-1 cursor-pointer ${
-                mode === 'line' ? 'bg-cyan-500 text-slate-950 font-bold' : 'text-slate-400'
+                mode === 'line' ? 'bg-cyan-500 text-slate-950 font-semibold' : 'text-slate-400'
               }`}
             >
               <TrendingUp className="w-3 h-3" />

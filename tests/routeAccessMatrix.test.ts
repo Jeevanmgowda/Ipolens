@@ -94,6 +94,7 @@ const MATRIX: Record<string, Access> = {
   'GET /api/portfolio/holdings': 'user',
   'DELETE /api/portfolio/holdings': 'user',
   'POST /api/portfolio/upload': 'user',
+  'GET /api/user/data': 'user',
   'DELETE /api/user/data': 'user',
 
   // Administrative

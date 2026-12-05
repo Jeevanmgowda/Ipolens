@@ -7,7 +7,7 @@ import {
   TrendingUp,
   TrendingDown,
   BarChart2,
-  Sparkles,
+  ScanSearch,
   Search,
   ArrowUpRight,
   ArrowDownRight,
@@ -55,6 +55,7 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads server data / subscribes to the live stream when mounted; state is set by that external work
     fetchListed();
   }, []);
 
@@ -89,10 +90,10 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
           <div>
             <span className="text-xs text-slate-400 font-medium">Top Post-IPO Outperformer</span>
             <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-xl font-mono font-extrabold text-white">
+              <span className="text-xl font-mono font-semibold text-white">
                 {topGainer?.symbol || 'NETWEB'}
               </span>
-              <span className="text-xs font-mono font-bold text-emerald-400">
+              <span className="text-xs font-mono font-semibold text-emerald-400">
                 +{topGainer?.totalGainPercent || 832.9}%
               </span>
             </div>
@@ -109,10 +110,10 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
           <div>
             <span className="text-xs text-slate-400 font-medium">Average Total Return Since IPO</span>
             <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-xl font-mono font-extrabold text-cyan-300">
+              <span className="text-xl font-mono font-semibold text-cyan-300">
                 +{avgGain}%
               </span>
-              <span className="text-[10px] text-slate-400">across {items.length} issues</span>
+              <span className="text-[11px] text-slate-400">across {items.length} issues</span>
             </div>
             <p className="text-[11px] text-slate-400 mt-0.5">
               Live calculated against issue offer price
@@ -127,12 +128,12 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
           <div>
             <span className="text-xs text-slate-400 font-medium">Active Secondary Market Stream</span>
             <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-xl font-mono font-extrabold text-purple-300">
+              <span className="text-xl font-mono font-semibold text-purple-300">
                 {items.length} Listed Stocks
               </span>
             </div>
             <p className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
               NSE/BSE quotes (may be delayed up to 15 min)
             </p>
           </div>
@@ -161,7 +162,7 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
             <button
               onClick={() => setViewMode('table')}
               className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
-                viewMode === 'table' ? 'bg-cyan-500/20 text-cyan-300 font-bold' : 'text-slate-400 hover:text-white'
+                viewMode === 'table' ? 'bg-cyan-500/20 text-cyan-300 font-semibold' : 'text-slate-400 hover:text-white'
               }`}
               title="Dense Terminal Table View"
             >
@@ -171,7 +172,7 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
             <button
               onClick={() => setViewMode('grid')}
               className={`px-2.5 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
-                viewMode === 'grid' ? 'bg-cyan-500/20 text-cyan-300 font-bold' : 'text-slate-400 hover:text-white'
+                viewMode === 'grid' ? 'bg-cyan-500/20 text-cyan-300 font-semibold' : 'text-slate-400 hover:text-white'
               }`}
               title="Visual Chart Cards Grid View"
             >
@@ -184,11 +185,11 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
             <span className="text-slate-400 text-[11px]">Sort By:</span>
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
               className="bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-500 cursor-pointer"
             >
               <option value="gain">Total Return Since IPO (High to Low)</option>
-              <option value="today">Today's % Change</option>
+              <option value="today">Today&apos;s % Change</option>
               <option value="price">Current Market Price (LTP)</option>
             </select>
           </div>
@@ -222,7 +223,7 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="border-b border-white/10 bg-slate-950/70 text-slate-400 font-semibold tracking-wider uppercase text-[10px]">
+                <tr className="border-b border-white/10 bg-slate-950/70 text-slate-400 font-semibold text-[11px]">
                   <th className="py-3.5 px-4">Company & Ticker</th>
                   <th className="py-3.5 px-4">Listing Date</th>
                   <th className="py-3.5 px-4">Issue Price</th>
@@ -251,12 +252,12 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
                     >
                       {/* Company Name & Symbol */}
                       <td className="py-4 px-4">
-                        <div className="font-bold text-white text-sm group-hover:text-cyan-400 transition">
+                        <div className="font-semibold text-white text-sm group-hover:text-cyan-400 transition">
                           {item.companyName}
                         </div>
                         <div className="flex items-center gap-2 mt-1">
                           <span className="font-mono text-cyan-400 font-semibold">{item.symbol}</span>
-                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-300 font-mono">
+                          <span className="text-[11px] px-1.5 py-0.2 rounded bg-slate-800 text-slate-300 font-mono">
                             NSE: {item.ticker}
                           </span>
                         </div>
@@ -275,7 +276,7 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
                       {/* Listing Price & Listing Day Gain */}
                       <td className="py-4 px-4">
                         <span className="font-mono text-slate-200 font-semibold">₹{item.listingPrice}</span>
-                        <span className={`text-[10px] ml-1.5 font-mono ${item.listingGainPercent >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        <span className={`text-[11px] ml-1.5 font-mono ${item.listingGainPercent >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                           ({item.listingGainPercent >= 0 ? '+' : ''}{item.listingGainPercent}%)
                         </span>
                       </td>
@@ -283,8 +284,8 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
                       {/* Live Market Price (LTP) */}
                       <td className="py-4 px-4">
                         <div className="flex items-center gap-1.5">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                          <span className="font-mono text-base font-extrabold text-white">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                          <span className="font-mono text-base font-semibold text-white">
                             ₹{item.currentPrice.toFixed(2)}
                           </span>
                         </div>
@@ -292,7 +293,7 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
 
                       {/* Today's Change */}
                       <td className="py-4 px-4">
-                        <div className={`inline-flex items-center gap-1 font-mono font-bold text-xs px-2 py-0.5 rounded-lg ${
+                        <div className={`inline-flex items-center gap-1 font-mono font-semibold text-xs px-2 py-0.5 rounded-lg ${
                           isDayPositive ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'
                         }`}>
                           {isDayPositive ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
@@ -306,10 +307,10 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
                       {/* Total Gain Since IPO */}
                       <td className="py-4 px-4">
                         <div className="space-y-0.5">
-                          <span className={`font-mono text-sm font-extrabold ${isTotalPositive ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          <span className={`font-mono text-sm font-semibold ${isTotalPositive ? 'text-emerald-400' : 'text-rose-400'}`}>
                             {isTotalPositive ? '+' : ''}{item.totalGainPercent}%
                           </span>
-                          <span className="text-[10px] text-slate-400 font-mono block">
+                          <span className="text-[11px] text-slate-400 font-mono block">
                             {(item.currentPrice / item.issuePrice).toFixed(2)}x Issue Price
                           </span>
                         </div>
@@ -318,7 +319,7 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
                       {/* 52W Range Slider */}
                       <td className="py-4 px-4">
                         <div className="w-32 space-y-1">
-                          <div className="flex justify-between text-[9px] font-mono text-slate-400">
+                          <div className="flex justify-between text-[11px] font-mono text-slate-400">
                             <span>₹{item.fiftyTwoWeekLow}</span>
                             <span>₹{item.fiftyTwoWeekHigh}</span>
                           </div>
@@ -364,7 +365,7 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
                               title="AI Post-Listing Forensic Analysis"
                               className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 border border-white/10 transition cursor-pointer"
                             >
-                              <Sparkles className="w-3.5 h-3.5" />
+                              <ScanSearch className="w-3.5 h-3.5" />
                             </button>
                           )}
                         </div>
@@ -389,19 +390,19 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
               <div
                 key={item.symbol}
                 onClick={() => setSelectedChartSymbol({ symbol: item.symbol, companyName: item.companyName })}
-                className="group relative p-5 rounded-2xl bg-slate-900/60 hover:bg-slate-900/90 border border-white/10 hover:border-cyan-500/40 transition-all duration-300 cursor-pointer flex flex-col justify-between space-y-4"
+                className="group relative p-5 rounded-2xl bg-slate-900/60 hover:bg-slate-900/90 border border-white/10 hover:border-cyan-500/40 transition-colors duration-300 cursor-pointer flex flex-col justify-between space-y-4"
               >
                 {/* Header: Company & Ticker */}
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <span className="text-xs font-mono font-bold text-cyan-400 bg-cyan-500/10 px-2 py-0.5 rounded border border-cyan-500/20">
+                    <span className="text-xs font-mono font-semibold text-cyan-400 bg-cyan-500/10 px-2 py-0.5 rounded border border-cyan-500/20">
                       NSE: {item.symbol}
                     </span>
-                    <h4 className="text-sm font-bold text-white group-hover:text-cyan-300 transition mt-1.5 line-clamp-1">
+                    <h4 className="text-sm font-semibold text-white group-hover:text-cyan-300 transition mt-1.5 line-clamp-1">
                       {item.companyName}
                     </h4>
                   </div>
-                  <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                  <span className="text-[11px] font-mono text-slate-400 shrink-0">
                     {item.listingDate}
                   </span>
                 </div>
@@ -410,17 +411,17 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
                 <div className="flex items-baseline justify-between pt-1">
                   <div>
                     <div className="flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                      <span className="text-2xl font-mono font-extrabold text-white">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                      <span className="text-2xl font-mono font-semibold text-white">
                         ₹{item.currentPrice.toFixed(2)}
                       </span>
                     </div>
-                    <span className="text-[10px] text-slate-400 font-mono block mt-0.5">
+                    <span className="text-[11px] text-slate-400 font-mono block mt-0.5">
                       Live Market Quote
                     </span>
                   </div>
 
-                  <div className={`inline-flex items-center gap-0.5 font-mono font-bold text-xs px-2.5 py-1 rounded-lg ${
+                  <div className={`inline-flex items-center gap-0.5 font-mono font-semibold text-xs px-2.5 py-1 rounded-lg ${
                     isDayPositive ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'
                   }`}>
                     {isDayPositive ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
@@ -431,12 +432,12 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
                 {/* Metrics Matrix */}
                 <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-slate-950/60 border border-white/5 text-xs font-mono">
                   <div>
-                    <span className="text-[10px] text-slate-500 block">Offer Price</span>
+                    <span className="text-[11px] text-slate-500 block">Offer Price</span>
                     <span className="font-semibold text-slate-200">₹{item.issuePrice}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-500 block">Total Gain</span>
-                    <span className={`font-bold ${isTotalPositive ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    <span className="text-[11px] text-slate-500 block">Total Gain</span>
+                    <span className={`font-semibold ${isTotalPositive ? 'text-emerald-400' : 'text-rose-400'}`}>
                       {isTotalPositive ? '+' : ''}{item.totalGainPercent}%
                     </span>
                   </div>
@@ -444,7 +445,7 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
 
                 {/* 52W Range Progress */}
                 <div className="space-y-1">
-                  <div className="flex justify-between text-[10px] font-mono text-slate-400">
+                  <div className="flex justify-between text-[11px] font-mono text-slate-400">
                     <span>52W L: ₹{item.fiftyTwoWeekLow}</span>
                     <span>52W H: ₹{item.fiftyTwoWeekHigh}</span>
                   </div>
@@ -465,7 +466,7 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
                       issuePrice: item.issuePrice,
                       listingPrice: item.listingPrice,
                     })}
-                    className="flex-1 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500 text-cyan-300 hover:text-black font-bold text-xs border border-cyan-500/30 transition flex items-center justify-center gap-1.5 shadow-sm"
+                    className="flex-1 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500 text-cyan-300 hover:text-black font-semibold text-xs border border-cyan-500/30 transition flex items-center justify-center gap-1.5 shadow-sm"
                   >
                     <BarChart2 className="w-3.5 h-3.5" />
                     <span>View Live Chart</span>

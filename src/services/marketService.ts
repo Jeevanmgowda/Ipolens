@@ -1,3 +1,5 @@
+import { getNseMarketStatus } from '@/lib/marketHours';
+import { isMockMarketDataEnabled } from '@/lib/mockMode';
 import { MarketQuoteData, MarketOhlcCandle, MarketStatus } from '@/types/liveMarket';
 import { MarketDataProvider, UpstoxProvider, MockMarketProvider } from './marketDataProvider';
 import { redis } from '@/lib/redis';
@@ -11,7 +13,7 @@ export class MarketService {
    * Determine whether the service should run in simulated mock mode
    */
   static isMockMode(): boolean {
-    return process.env.USE_MOCK_MARKET_DATA === 'true';
+    return isMockMarketDataEnabled();
   }
 
   /**
@@ -29,26 +31,7 @@ export class MarketService {
    * Trading hours: 09:15 to 15:30 IST, Monday through Friday
    */
   static getMarketStatus(): MarketStatus {
-    const now = new Date();
-    // Convert to IST (UTC+5:30)
-    const istOffset = 5.5 * 60 * 60 * 1000;
-    const istDate = new Date(now.getTime() + now.getTimezoneOffset() * 60 * 1000 + istOffset);
-
-    const day = istDate.getDay(); // 0 is Sunday, 6 is Saturday
-    if (day === 0 || day === 6) {
-      return 'CLOSED';
-    }
-
-    const hour = istDate.getHours();
-    const minute = istDate.getMinutes();
-    const timeMinutes = hour * 60 + minute;
-
-    // 09:15 is 9*60+15 = 555; 15:30 is 15*60+30 = 930
-    if (timeMinutes >= 555 && timeMinutes <= 930) {
-      return 'OPEN';
-    }
-
-    return 'CLOSED';
+    return getNseMarketStatus();
   }
 
   /**

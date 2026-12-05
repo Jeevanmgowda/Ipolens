@@ -116,7 +116,7 @@ describe('Automated 1-Click Multi-PAN Registrar Allotment Scanner', () => {
       expect(result.sharesAllotted).toBe(38);
       expect(result.isSimulation).toBe(false);
       expect(result.mirrors.length).toBeGreaterThan(0);
-      expect(result.sourceBadge).toContain('OFFICIAL REGISTRAR');
+      expect(result.sourceBadge).toContain('Official registrar');
     });
 
     it('should cleanly indicate official verification required when registrar uses CAPTCHA', async () => {
@@ -137,7 +137,7 @@ describe('Automated 1-Click Multi-PAN Registrar Allotment Scanner', () => {
       expect(result.status).toBe('Pending');
       expect(result.isSimulation).toBe(false);
       expect(result.isOfficialGatewayRequired).toBe(true);
-      expect(result.sourceBadge).toContain('OFFICIAL GATEWAY REQUIRED');
+      expect(result.sourceBadge).toContain('official gateway');
     });
   });
 
