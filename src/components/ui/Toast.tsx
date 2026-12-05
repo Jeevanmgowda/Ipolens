@@ -38,7 +38,15 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const push = useCallback(
     (kind: ToastKind, message: string) => {
       const id = nextId.current++;
-      setToasts((prev) => [...prev, { id, kind, message }].slice(-MAX_VISIBLE));
+      // The same message again replaces the visible one instead of stacking copies.
+      setToasts((prev) => {
+        const same = prev.filter((t) => t.kind === kind && t.message === message);
+        for (const t of same) {
+          clearTimeout(timers.current.get(t.id));
+          timers.current.delete(t.id);
+        }
+        return [...prev.filter((t) => !same.includes(t)), { id, kind, message }].slice(-MAX_VISIBLE);
+      });
       timers.current.set(id, setTimeout(() => dismiss(id), DURATION_MS[kind]));
     },
     [dismiss]

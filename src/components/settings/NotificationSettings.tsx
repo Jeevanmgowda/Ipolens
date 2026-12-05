@@ -3,17 +3,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/components/ui/Toast';
+import { pushErrorMessage, urlBase64ToUint8Array } from '@/lib/client/webPush';
 import { SettingsCard, SettingsRow, Switch, dangerButtonClass } from './SettingsCard';
 
 interface AlertSettings {
   pushDevices: number;
   pushConfigured: boolean;
-}
-
-function urlBase64ToUint8Array(base64: string): Uint8Array {
-  const padding = '='.repeat((4 - (base64.length % 4)) % 4);
-  const raw = atob((base64 + padding).replace(/-/g, '+').replace(/_/g, '/'));
-  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 
 const pushSupported = () => typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window;
@@ -82,7 +77,7 @@ export function NotificationSettings() {
       }
       await load();
     } catch (err) {
-      toast.error((err as Error).message || 'Could not change push alerts.');
+      toast.error(on ? pushErrorMessage(err) : (err as Error).message || 'Could not turn off push alerts.');
     } finally {
       setBusy(false);
     }
