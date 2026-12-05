@@ -615,7 +615,8 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
     };
   }, [cleanSymbol]);
 
-  const currentPrice = quote?.ltp ?? initialPrice ?? 100;
+  // Null when there is no quote yet: the header shows a dash, never a made-up price.
+  const currentPrice: number | null = quote?.ltp ?? initialPrice ?? null;
   const isPositive = (quote?.change ?? 0) >= 0;
   const strokeColor = isPositive ? '#10b981' : '#f43f5e';
 
@@ -625,10 +626,12 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
   const maxPrice = candlePrices.length > 0 ? Math.ceil(Math.max(...candlePrices) * 1.02) : 'auto';
 
   // Day Range position (0 to 100%)
-  const dayLow = quote?.low || currentPrice * 0.98;
-  const dayHigh = quote?.high || currentPrice * 1.02;
+  // Shown only with the quote's real day low and high.
+  const hasDayRange = Boolean(quote?.low && quote?.high && currentPrice !== null);
+  const dayLow = quote?.low ?? 0;
+  const dayHigh = quote?.high ?? 0;
   const rangeSpan = Math.max(dayHigh - dayLow, 0.01);
-  const dayPercent = Math.min(100, Math.max(0, ((currentPrice - dayLow) / rangeSpan) * 100));
+  const dayPercent = hasDayRange ? Math.min(100, Math.max(0, (((currentPrice ?? 0) - dayLow) / rangeSpan) * 100)) : 0;
 
   return (
     <div className="space-y-4">
@@ -666,7 +669,7 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
 
           <div className="flex items-baseline gap-3">
             <span className="text-3xl sm:text-4xl font-mono font-semibold text-white tracking-tight">
-              ₹{currentPrice.toFixed(2)}
+              {currentPrice !== null ? `₹${currentPrice.toFixed(2)}` : '—'}
             </span>
             {quote && (
               <div
@@ -789,6 +792,7 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
               </div>
 
               {/* Day Range Bar */}
+              {hasDayRange && (
               <div className="hidden sm:flex items-center gap-2 bg-white/5 px-3 py-1.5 rounded-xl border border-white/5 text-[11px]">
                 <span className="text-slate-400">Day:</span>
                 <span className="text-slate-300">₹{dayLow.toFixed(1)}</span>
@@ -800,6 +804,7 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
                 </div>
                 <span className="text-slate-300">₹{dayHigh.toFixed(1)}</span>
               </div>
+              )}
             </div>
           )}
         </div>

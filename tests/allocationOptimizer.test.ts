@@ -93,6 +93,7 @@ describe('Smart Multi-PAN Allocation Engine (Probability Maximizer)', () => {
         riiMultiple: 10.0,
         totalMultiple: 14.0,
         updatedAt: '2026-09-21',
+        available: true,
       };
 
       const result = AllocationOptimizerService.optimize({
@@ -133,6 +134,7 @@ describe('Smart Multi-PAN Allocation Engine (Probability Maximizer)', () => {
         riiMultiple: 25.0,
         totalMultiple: 12.0,
         updatedAt: '2026-09-21',
+        available: true,
       };
 
       const result = AllocationOptimizerService.optimize({
@@ -194,6 +196,7 @@ describe('Smart Multi-PAN Allocation Engine (Probability Maximizer)', () => {
         riiMultiple: 18.0,
         totalMultiple: 16.0,
         updatedAt: '2026-09-21',
+        available: true,
       };
 
       const result = AllocationOptimizerService.optimize({
@@ -212,5 +215,25 @@ describe('Smart Multi-PAN Allocation Engine (Probability Maximizer)', () => {
       expect(result.smartStrategy.expectedGains).toBeGreaterThan(0);
       expect(result.smartStrategy.expectedLots).toBeGreaterThan(0);
     });
+  });
+
+  it('shows unknown odds, not invented ones, when there is no subscription data', () => {
+    const result = AllocationOptimizerService.optimize({
+      symbol: 'NEWIPO',
+      companyName: 'New IPO Ltd',
+      price: 100,
+      lotSize: 150,
+      gmp: 0,
+      totalBudget: 500_000,
+      strategy: 'max_probability',
+      pans: mockPans,
+    });
+    expect(result.telemetrySnapshot.available).toBe(false);
+    expect(result.telemetrySnapshot.retailMultiple).toBe(0);
+    for (const a of result.allocations.filter((x) => x.category !== 'Skip')) {
+      expect(a.lotteryProbability).toBe(0);
+      expect(a.oddsRatioText).toMatch(/unknown/i);
+    }
+    expect(result.recommendationRationale[0]).toMatch(/cannot be calculated/);
   });
 });

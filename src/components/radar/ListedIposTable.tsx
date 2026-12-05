@@ -91,14 +91,14 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
             <span className="text-xs text-slate-400 font-medium">Top Post-IPO Outperformer</span>
             <div className="flex items-baseline gap-2 mt-1">
               <span className="text-xl font-mono font-semibold text-white">
-                {topGainer?.symbol || 'NETWEB'}
+                {topGainer?.symbol ?? '—'}
               </span>
               <span className="text-xs font-mono font-semibold text-emerald-400">
-                +{topGainer?.totalGainPercent || 832.9}%
+                {topGainer ? `${topGainer.totalGainPercent >= 0 ? '+' : ''}${topGainer.totalGainPercent}%` : ''}
               </span>
             </div>
             <p className="text-[11px] text-slate-400 mt-0.5 truncate max-w-[180px]">
-              {topGainer?.companyName || 'Netweb Technologies'}
+              {topGainer?.companyName ?? 'No listed IPO quotes yet'}
             </p>
           </div>
           <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-400">
@@ -111,7 +111,7 @@ export const ListedIposTable: React.FC<ListedIposTableProps> = ({ onAnalyzeAi })
             <span className="text-xs text-slate-400 font-medium">Average Total Return Since IPO</span>
             <div className="flex items-baseline gap-2 mt-1">
               <span className="text-xl font-mono font-semibold text-cyan-300">
-                +{avgGain}%
+                {items.length ? `${avgGain >= 0 ? "+" : ""}${avgGain}%` : "—"}
               </span>
               <span className="text-[11px] text-slate-400">across {items.length} issues</span>
             </div>

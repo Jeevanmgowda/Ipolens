@@ -34,44 +34,6 @@ interface ActiveIpoOption {
   series: string;
 }
 
-const FEATURED_IPOS: ActiveIpoOption[] = [
-  {
-    symbol: 'SWIGGY',
-    companyName: 'Swiggy Limited',
-    price: 390,
-    lotSize: 38,
-    gmp: 45,
-    totalMultiple: 3.6,
-    series: 'EQ',
-  },
-  {
-    symbol: 'HYUNDAI',
-    companyName: 'Hyundai Motor India Limited',
-    price: 1960,
-    lotSize: 7,
-    gmp: 65,
-    totalMultiple: 2.4,
-    series: 'EQ',
-  },
-  {
-    symbol: 'BAJAJHFL',
-    companyName: 'Bajaj Housing Finance Limited',
-    price: 70,
-    lotSize: 214,
-    gmp: 82,
-    totalMultiple: 64.0,
-    series: 'EQ',
-  },
-  {
-    symbol: 'PREMIERENE',
-    companyName: 'Premier Energies Limited',
-    price: 450,
-    lotSize: 33,
-    gmp: 380,
-    totalMultiple: 74.5,
-    series: 'EQ',
-  },
-];
 
 interface SmartAllocationModalProps {
   isOpen: boolean;
@@ -99,14 +61,15 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   // Dynamic available IPOs
-  const [availableIpos, setAvailableIpos] = useState<ActiveIpoOption[]>(FEATURED_IPOS);
+  // Filled from /api/ipos/live; empty until it loads (no placeholder issues).
+  const [availableIpos, setAvailableIpos] = useState<ActiveIpoOption[]>([]);
 
   // Selected IPO details
   const activeIpo = useMemo(() => {
     return (
       availableIpos.find((i) => i.symbol === selectedSymbol) ||
       availableIpos[0] ||
-      FEATURED_IPOS[0]
+      null
     );
   }, [availableIpos, selectedSymbol]);
 
@@ -134,10 +97,12 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
           const liveActive = json.data
             .filter((i: LiveIpoSummary) => i.status === 'Active' || i.status === 'Forthcoming')
             .slice(0, 8)
-            .map((item: LiveIpoSummary) => {
-              const match = (item.issuePrice || '100').match(/(\d+(?:\.\d+)?)/g);
-              const price = match ? parseFloat(match[match.length - 1]) : 100;
-              const lotSize = item.lotSize ? Number(item.lotSize) : (item.series === 'SME' ? 1200 : 14);
+            .map((item: LiveIpoSummary): ActiveIpoOption | null => {
+              const match = (item.priceBand || item.issuePrice || '').replace(/,/g, '').match(/(\d+(?:\.\d+)?)/g);
+              const price = item.priceHigh || (match ? parseFloat(match[match.length - 1]) : 0);
+              const lotSize = Number(String(item.lotSize ?? '').replace(/,/g, ''));
+              // Without a real price band and lot size there is nothing to optimise.
+              if (!(price > 0) || !(lotSize > 0)) return null;
               return {
                 symbol: item.symbol,
                 companyName: item.companyName,
@@ -145,10 +110,11 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
                 lotSize,
                 // No quote means no premium: never assume one.
                 gmp: item.gmpEstimate ?? 0,
-                totalMultiple: parseFloat(item.noOfTime || '1.0'),
+                totalMultiple: parseFloat(item.noOfTime || '') || 0,
                 series: item.series,
               };
-            });
+            })
+            .filter((o: ActiveIpoOption | null): o is ActiveIpoOption => o !== null);
 
           if (liveActive.length > 0) {
             setAvailableIpos(liveActive);
@@ -163,7 +129,7 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
 
   // Trigger optimization whenever IPO, budget, strategy, or profiles change
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !activeIpo) return;
 
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loads server data / subscribes to the live stream when mounted; state is set by that external work
     setOptimizing(true);
@@ -301,6 +267,11 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
               <Layers className="w-3.5 h-3.5 text-cyan-400" />
               1. Select Active IPO for Optimization
             </label>
+            {availableIpos.length === 0 && (
+              <p className="rounded-xl border border-white/5 bg-slate-900/40 p-3 text-xs text-slate-400">
+                No open or upcoming IPO with a published price band and lot size right now.
+              </p>
+            )}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {availableIpos.map((ipo) => {
                 const isSelected = selectedSymbol === ipo.symbol;
@@ -325,11 +296,11 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
                       ₹{ipo.price} • Lot: {ipo.lotSize}
                     </div>
                     <div className="flex items-center justify-between text-[11px] pt-1 border-t border-white/5">
-                      <span className="text-emerald-400 font-semibold">
-                        GMP +₹{ipo.gmp}
+                      <span className={ipo.gmp > 0 ? 'text-emerald-400 font-semibold' : 'text-slate-500'}>
+                        {ipo.gmp > 0 ? `GMP +₹${ipo.gmp}` : 'No GMP quote'}
                       </span>
                       <span className="text-purple-400 font-medium">
-                        {ipo.totalMultiple}x Total
+                        {ipo.totalMultiple > 0 ? `${ipo.totalMultiple}x total` : 'Not subscribed yet'}
                       </span>
                     </div>
                   </button>
@@ -344,9 +315,15 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
               <div className="flex items-center gap-2">
                 <Zap className="w-4 h-4 text-amber-400" />
                 <span className="font-semibold text-slate-200">
-                  Live Exchange Telemetry:
+                  Subscription
                 </span>
+                {result.telemetrySnapshot.source && (
+                  <span className="text-[11px] text-slate-500">{result.telemetrySnapshot.source}</span>
+                )}
               </div>
+              {!result.telemetrySnapshot.available ? (
+                <span className="text-slate-400">No bidding data yet, so odds are not shown.</span>
+              ) : (
               <div className="flex items-center gap-3 sm:gap-6">
                 <div>
                   <span className="text-slate-400">Retail (RII): </span>
@@ -373,6 +350,7 @@ export const SmartAllocationModal: React.FC<SmartAllocationModalProps> = ({
                   </span>
                 </div>
               </div>
+              )}
             </div>
           )}
 

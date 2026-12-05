@@ -58,6 +58,8 @@ export interface OptimizationResult {
     totalMultiple: number;
     updatedAt: string;
     source?: string;
+    /** False when there is no bidding data yet, so the odds shown are unknown. */
+    available: boolean;
   };
 
   recommendationRationale: string[];
@@ -127,29 +129,36 @@ export class AllocationOptimizerService {
       subscription,
     } = input;
 
-    // Fallback subscription if not provided
-    const telemetry = subscription || {
+    // No subscription data means unknown odds, never an assumed subscription.
+    const telemetry: SubscriptionSnapshot = subscription ?? {
       symbol,
-      qibMultiple: 12.5,
-      niiMultiple: 6.0,
-      sNiiMultiple: 4.2,
-      bNiiMultiple: 7.8,
-      riiMultiple: 11.4,
-      totalMultiple: 9.8,
+      qibMultiple: 0,
+      niiMultiple: 0,
+      sNiiMultiple: 0,
+      bNiiMultiple: 0,
+      riiMultiple: 0,
+      totalMultiple: 0,
       updatedAt: new Date().toISOString(),
-      source: 'Default Telemetry Model',
+      source: 'No bidding data yet',
+      available: false,
     };
 
     const reqs = this.getCategoryRequirements(price, lotSize);
 
     // Compute category baseline lottery probabilities
-    const retailOdds = ExchangeIngestionService.calculateOdds(telemetry.riiMultiple);
-    const sniiOdds = ExchangeIngestionService.calculateOdds(telemetry.sNiiMultiple);
-    const bniiOdds = ExchangeIngestionService.calculateOdds(telemetry.bNiiMultiple);
+    const unknownOdds = { probability: 0, oddsText: 'Odds unknown until bidding data is published' };
+    const retailOdds = telemetry.available ? ExchangeIngestionService.calculateOdds(telemetry.riiMultiple) : unknownOdds;
+    const sniiOdds = telemetry.available ? ExchangeIngestionService.calculateOdds(telemetry.sNiiMultiple) : unknownOdds;
+    const bniiOdds = telemetry.available ? ExchangeIngestionService.calculateOdds(telemetry.bNiiMultiple) : unknownOdds;
 
     let remainingBudget = totalBudget;
     const allocations: PanAllocationRecommendation[] = [];
     const rationale: string[] = [];
+    if (!telemetry.available) {
+      rationale.push(
+        `No subscription figures for ${symbol} yet, so allotment odds and expected gains cannot be calculated. The plan below only spreads bids across your PANs under SEBI's lot rules.`
+      );
+    }
 
     // Prioritize primary PAN (Self) for higher category if appropriate
     const sortedPans = [...pans].sort((a, b) => {
@@ -422,7 +431,7 @@ export class AllocationOptimizerService {
         ? Math.round(((smartAllotmentProbability - naiveProbability) / naiveProbability) * 100)
         : 0;
 
-    rationale.push(
+    if (telemetry.available) rationale.push(
       `Mathematical Probability Uplift: Spreading bids across ${activeAllocations.length} independent PANs elevates combined allotment odds from ${(naiveProbability * 100).toFixed(1)}% (single retail PAN) to ${(smartAllotmentProbability * 100).toFixed(1)}% (+${upliftPercent}% boost).`
     );
 
@@ -464,6 +473,7 @@ export class AllocationOptimizerService {
         totalMultiple: telemetry.totalMultiple,
         updatedAt: telemetry.updatedAt,
         source: telemetry.source,
+        available: telemetry.available,
       },
       recommendationRationale: rationale,
     };
@@ -510,6 +520,8 @@ export class AllocationOptimizerService {
         qibMultiple: telemetry.qibMultiple,
         totalMultiple: telemetry.totalMultiple,
         updatedAt: telemetry.updatedAt,
+        source: telemetry.source,
+        available: telemetry.available,
       },
       recommendationRationale: [
         'No family PAN profiles found. Register your family PANs (Spouse, Parents, Children, HUF) to unlock probability maximization.',
