@@ -20,9 +20,14 @@ export interface AnchorTranche {
   status: TrancheStatus;
   /** Shares unlocking in this tranche (50% of anchor shares); null when not disclosed yet. */
   sharesUnlocked: number | null;
-  /** Value of those shares at the reference price, in INR crore; null when unknown. */
+  /** Value of those shares at the record's `valueBasis` price, in INR crore; null when unknown. */
   valueCr: number | null;
+  /** Value of those shares at the anchor (issue) price, in INR crore: what the anchors paid. */
+  valueAtIssueCr: number | null;
 }
+
+/** Which price the market values use: the last exchange price, or the issue price before listing. */
+export type ValueBasis = 'MARKET' | 'ISSUE';
 
 export interface AnchorLockInRecord {
   symbol: string;
@@ -38,8 +43,13 @@ export interface AnchorLockInRecord {
   /** Gain of the current price over the anchor price, %. */
   anchorGainPct: number | null;
   totalAnchorShares: number | null;
-  /** Total anchor book at the reference price (current price if listed, else issue price), INR crore. */
+  /** Anchor book as disclosed: anchor shares x anchor price, INR crore. */
+  anchorBookCr: number | null;
+  /** Anchor shares valued at `valueBasis` (current price if listed, else issue price), INR crore. */
   totalAnchorValueCr: number | null;
+  /** The price `totalAnchorValueCr` and the tranche `valueCr` use; null when no price is known. */
+  valueBasis: ValueBasis | null;
+  valuePrice: number | null;
   /** Next tranche as a % of the total issue size. */
   nextUnlockPctOfIssue: number | null;
   issueSizeCr: number | null;
@@ -79,7 +89,7 @@ export function daysBetween(fromIso: string, toIso: string): number {
 const round = (n: number, d = 2) => Number(n.toFixed(d));
 const positive = (n: number | null | undefined): number | null => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null);
 
-function tranche(expiry: string, today: string, shares: number | null, price: number | null): AnchorTranche {
+function tranche(expiry: string, today: string, shares: number | null, price: number | null, issuePrice: number | null): AnchorTranche {
   const days = daysBetween(today, expiry);
   // A lock-in "for 30 days" ends on the expiry date: the shares can trade from the next day.
   const status: TrancheStatus = days < 0 ? 'EXPIRED' : days <= 7 ? 'IMMINENT' : 'UPCOMING';
@@ -89,6 +99,7 @@ function tranche(expiry: string, today: string, shares: number | null, price: nu
     status,
     sharesUnlocked: shares,
     valueCr: shares !== null && price !== null ? round((shares * price) / 1e7) : null,
+    valueAtIssueCr: shares !== null && issuePrice !== null ? round((shares * issuePrice) / 1e7) : null,
   };
 }
 
@@ -96,7 +107,9 @@ function formatCr(n: number): string {
   return `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })} Cr`;
 }
 
-export function assessOverhang(r: Pick<AnchorLockInRecord, 'anchor30Day' | 'anchor90Day' | 'anchorGainPct' | 'nextUnlockPctOfIssue' | 'status'>): {
+export function assessOverhang(
+  r: Pick<AnchorLockInRecord, 'anchor30Day' | 'anchor90Day' | 'anchorGainPct' | 'nextUnlockPctOfIssue' | 'status'> & Partial<Pick<AnchorLockInRecord, 'valueBasis'>>
+): {
   level: OverhangRisk;
   notice: string;
 } {
@@ -104,8 +117,9 @@ export function assessOverhang(r: Pick<AnchorLockInRecord, 'anchor30Day' | 'anch
   if (!next) return { level: 'RELEASED', notice: 'Both anchor tranches have unlocked; no anchor lock-in supply remains.' };
   const which = next === r.anchor30Day ? '30-day' : '90-day';
   const when = next.daysRemaining === 0 ? 'today' : `in ${next.daysRemaining} day${next.daysRemaining === 1 ? '' : 's'}`;
-  const size = next.valueCr !== null ? `${formatCr(next.valueCr)} ` : '';
-  const base = `The ${which} tranche (${size}50% of anchor shares) unlocks ${when}`;
+  const basis = r.valueBasis === 'MARKET' ? " at today's price" : r.valueBasis === 'ISSUE' ? ' at the issue price' : '';
+  const size = next.valueCr !== null ? `, worth ${formatCr(next.valueCr)}${basis}` : '';
+  const base = `The ${which} tranche (50% of anchor shares${size}) unlocks ${when}`;
 
   if (r.status !== 'Listed' || r.anchorGainPct === null) {
     return {
@@ -137,8 +151,8 @@ export function buildAnchorRecord(row: AnchorSourceRow, today: string): AnchorLo
   const refPrice = currentPrice ?? issuePrice;
   const totalShares = positive(row.anchorShares); // 0 means "not allotted / not disclosed yet"
   const half = totalShares !== null ? Math.floor(totalShares / 2) : null;
-  const anchor30Day = tranche(row.anchorLockin30, today, half, refPrice);
-  const anchor90Day = tranche(row.anchorLockin90, today, totalShares !== null ? totalShares - (half ?? 0) : null, refPrice);
+  const anchor30Day = tranche(row.anchorLockin30, today, half, refPrice, issuePrice);
+  const anchor90Day = tranche(row.anchorLockin90, today, totalShares !== null ? totalShares - (half ?? 0) : null, refPrice, issuePrice);
   const issueSizeCr = positive(row.issueSizeCr);
   const next = anchor30Day.status !== 'EXPIRED' ? anchor30Day : anchor90Day.status !== 'EXPIRED' ? anchor90Day : null;
   const nextAtIssue = next?.sharesUnlocked && issuePrice ? (next.sharesUnlocked * issuePrice) / 1e7 : null;
@@ -154,7 +168,10 @@ export function buildAnchorRecord(row: AnchorSourceRow, today: string): AnchorLo
     priceAsOf: currentPrice !== null ? row.quoteAt : null,
     anchorGainPct: currentPrice !== null && issuePrice ? round(((currentPrice - issuePrice) / issuePrice) * 100) : null,
     totalAnchorShares: totalShares,
+    anchorBookCr: totalShares !== null && issuePrice !== null ? round((totalShares * issuePrice) / 1e7) : null,
     totalAnchorValueCr: totalShares !== null && refPrice !== null ? round((totalShares * refPrice) / 1e7) : null,
+    valueBasis: currentPrice !== null ? 'MARKET' : issuePrice !== null ? 'ISSUE' : null,
+    valuePrice: refPrice,
     nextUnlockPctOfIssue: nextAtIssue !== null && issueSizeCr ? round((nextAtIssue / issueSizeCr) * 100) : null,
     issueSizeCr,
     anchor30Day,
@@ -166,6 +183,34 @@ export function buildAnchorRecord(row: AnchorSourceRow, today: string): AnchorLo
   record.supplyRiskLevel = risk.level;
   record.supplyRiskNotice = totalShares === null ? `${risk.notice} The anchor allocation has not been disclosed yet.` : risk.notice;
   return record;
+}
+
+/**
+ * Re-values a record with a newer exchange price (from the live quotes endpoint), keeping its
+ * stored dates and disclosed anchor shares. Only listed IPOs take a price; an older quote is ignored.
+ */
+export function applyLivePrice(record: AnchorLockInRecord, ltp: number, at: string, today: string): AnchorLockInRecord {
+  if (record.status !== 'Listed' || !(ltp > 0)) return record;
+  if (record.priceAsOf && Date.parse(at) < Date.parse(record.priceAsOf)) return record;
+  return (
+    buildAnchorRecord(
+      {
+        symbol: record.symbol,
+        companyName: record.companyName,
+        series: record.series,
+        status: record.status,
+        listingDate: record.listingDate,
+        issuePrice: record.issuePrice,
+        issueSizeCr: record.issueSizeCr,
+        anchorLockin30: record.anchor30Day.expiryDate,
+        anchorLockin90: record.anchor90Day.expiryDate,
+        anchorShares: record.totalAnchorShares,
+        ltp,
+        quoteAt: at,
+      },
+      today
+    ) ?? record
+  );
 }
 
 const RISK_ORDER: Record<OverhangRisk, number> = { HIGH: 0, MEDIUM: 1, LOW: 2, RELEASED: 3 };

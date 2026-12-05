@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createTestDatabase } from './helpers/testDb';
 import { seedIpo } from './helpers/seed';
-import { buildAnchorRecord, istToday, sortAnchorRecords, type AnchorSourceRow } from '@/services/anchorLockInService';
+import { applyLivePrice, buildAnchorRecord, istToday, sortAnchorRecords, type AnchorSourceRow } from '@/services/anchorLockInService';
 
 const TODAY = '2026-12-02';
 const row = (over: Partial<AnchorSourceRow> = {}): AnchorSourceRow => ({
@@ -64,6 +64,35 @@ describe('Anchor lock-in schedule (pure)', () => {
     expect(unlisted.anchor30Day.valueCr).toBe(20);
     expect(buildAnchorRecord(row({ anchorLockin30: 'soon' }), TODAY)).toBeNull();
     expect(buildAnchorRecord(row({ anchorLockin90: null }), TODAY)).toBeNull();
+  });
+
+  it('keeps the disclosed anchor book (shares x anchor price) apart from the market value', () => {
+    // Rays of Belief: 20,92,190 anchor shares at Rs239, trading at Rs298.15.
+    const r = buildAnchorRecord(row({ anchorShares: 2_092_190, issuePrice: 239, ltp: 298.15, issueSizeCr: 125 }), TODAY)!;
+    expect(r.anchorBookCr).toBe(50); // what the anchors paid
+    expect(r.totalAnchorValueCr).toBe(62.38); // worth today
+    expect(r.valueBasis).toBe('MARKET');
+    expect(r.valuePrice).toBe(298.15);
+    expect(r.anchor30Day.valueCr).toBe(31.19);
+    expect(r.anchor30Day.valueAtIssueCr).toBe(25);
+    expect(r.supplyRiskNotice).toMatch(/at today's price/);
+    const unlisted = buildAnchorRecord(row({ status: 'Closed', ltp: null }), TODAY)!;
+    expect(unlisted.valueBasis).toBe('ISSUE');
+    expect(unlisted.supplyRiskNotice).toMatch(/at the issue price/);
+  });
+
+  it('re-values a record with a newer live price and ignores older or unlisted ones', () => {
+    const r = buildAnchorRecord(row(), TODAY)!; // Rs150 at 09:00Z
+    const live = applyLivePrice(r, 200, '2026-12-02T09:30:00.000Z', TODAY);
+    expect(live.currentPrice).toBe(200);
+    expect(live.priceAsOf).toBe('2026-12-02T09:30:00.000Z');
+    expect(live.anchorGainPct).toBe(100);
+    expect(live.anchor30Day.valueCr).toBe(40);
+    expect(live.anchorBookCr).toBe(r.anchorBookCr);
+    expect(live.anchor90Day.expiryDate).toBe(r.anchor90Day.expiryDate);
+    expect(applyLivePrice(r, 200, '2026-12-01T09:00:00.000Z', TODAY)).toBe(r);
+    const upcoming = buildAnchorRecord(row({ status: 'Upcoming', ltp: null }), TODAY)!;
+    expect(applyLivePrice(upcoming, 200, '2026-12-02T09:30:00.000Z', TODAY)).toBe(upcoming);
   });
 
   it('sorts the next unlock first and released IPOs last', () => {
@@ -131,5 +160,23 @@ describe('GET /api/ipos/anchor-lockin (PGlite)', () => {
     const route = await import('@/app/api/ipos/anchor-lockin/route');
     expect(Object.keys(route).filter((k) => ['POST', 'PUT', 'PATCH', 'DELETE'].includes(k))).toEqual([]);
     expect((await call()).status).toBe(200);
+  });
+
+  it('retains newer cached quotes in AnchorLockInTracker and ignores older incoming timestamps', async () => {
+    const { mergeLiveQuote } = await import('@/components/radar/AnchorLockInTracker');
+    const cache = new Map<string, { ltp: number; at: string }>();
+
+    mergeLiveQuote(cache, 'LIVEONE', { ltp: 180, timestamp: '2026-12-05T10:00:00.000Z' });
+    expect(cache.get('LIVEONE')).toEqual({ ltp: 180, at: '2026-12-05T10:00:00.000Z' });
+
+    // Older or equal timestamps must not overwrite the cached entry.
+    mergeLiveQuote(cache, 'LIVEONE', { ltp: 150, timestamp: '2026-12-05T09:45:00.000Z' });
+    expect(cache.get('LIVEONE')).toEqual({ ltp: 180, at: '2026-12-05T10:00:00.000Z' });
+    mergeLiveQuote(cache, 'LIVEONE', { ltp: 160, timestamp: '2026-12-05T10:00:00.000Z' });
+    expect(cache.get('LIVEONE')).toEqual({ ltp: 180, at: '2026-12-05T10:00:00.000Z' });
+
+    // Newer timestamp replaces the cached entry.
+    mergeLiveQuote(cache, 'LIVEONE', { ltp: 195, timestamp: '2026-12-05T10:05:00.000Z' });
+    expect(cache.get('LIVEONE')).toEqual({ ltp: 195, at: '2026-12-05T10:05:00.000Z' });
   });
 });
