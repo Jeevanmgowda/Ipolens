@@ -179,17 +179,15 @@ describe('Family PAN check and notifications', () => {
 
   it('sends each outcome once per channel and isolates channel failures', async () => {
     await seedApplication(userId, { id: 'a1', pan: 'AAAAA1111A' });
-    await getDb().update(schema.usersTable).set({ phone: '+919876543210', whatsappOptIn: true });
     await getDb().insert(schema.pushSubscriptionsTable).values([
       { userId, endpoint: 'https://push.example/expired', p256dh: 'k'.repeat(20), auth: 'a'.repeat(8) },
       { userId, endpoint: 'https://push.example/ok', p256dh: 'k'.repeat(20), auth: 'a'.repeat(8) },
     ]);
+    let pushDown = true;
     const senders: ChannelSenders = {
       webPush: vi.fn(async (sub) => {
         if (sub.endpoint.endsWith('expired')) throw Object.assign(new Error('gone'), { statusCode: 410 });
-      }),
-      whatsapp: vi.fn(async () => {
-        throw new Error('Twilio down');
+        if (pushDown) throw new Error('push service down');
       }),
     };
     const notice = {
@@ -203,19 +201,19 @@ describe('Family PAN check and notifications', () => {
       sharesAllotted: 150,
       refundAmount: 0,
     };
+    // A push failure does not stop the in-app alert.
     const first = await notifyAllotmentOutcome(notice, senders);
-    expect(first).toEqual({ IN_APP: 'SENT', WEB_PUSH: 'SENT', WHATSAPP: 'FAILED' });
+    expect(first).toEqual({ IN_APP: 'SENT', WEB_PUSH: 'FAILED' });
+
+    // The failed push is retried; the delivered in-app alert is not re-sent.
+    pushDown = false;
+    const second = await notifyAllotmentOutcome(notice, senders);
+    expect(second).toEqual({ IN_APP: 'DUPLICATE', WEB_PUSH: 'SENT' });
     // Expired subscription removed.
     const subs = await getDb().select().from(schema.pushSubscriptionsTable);
     expect(subs.map((s) => s.endpoint)).toEqual(['https://push.example/ok']);
 
-    // Delivered channels are never re-sent; the failed WhatsApp send is retried (up to 3 attempts in all).
-    const second = await notifyAllotmentOutcome(notice, senders);
-    expect(second).toEqual({ IN_APP: 'DUPLICATE', WEB_PUSH: 'DUPLICATE', WHATSAPP: 'FAILED' });
-    await notifyAllotmentOutcome(notice, senders);
-    const fourth = await notifyAllotmentOutcome(notice, senders);
-    expect(fourth.WHATSAPP).toBe('DUPLICATE');
-    expect(senders.whatsapp).toHaveBeenCalledTimes(3);
+    expect(await notifyAllotmentOutcome(notice, senders)).toEqual({ IN_APP: 'DUPLICATE', WEB_PUSH: 'DUPLICATE' });
     expect(await getDb().select().from(schema.notificationsTable)).toHaveLength(1);
   });
 });

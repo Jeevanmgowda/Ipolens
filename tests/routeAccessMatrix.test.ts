@@ -79,7 +79,6 @@ const MATRIX: Record<string, Access> = {
   'POST /api/push/subscribe': 'user',
   'DELETE /api/push/subscribe': 'user',
   'GET /api/user/notification-settings': 'user',
-  'PUT /api/user/notification-settings': 'user',
   'POST /api/market/ai-prediction': 'user',
   'POST /api/market/analyze-drhp': 'user',
   'POST /api/market/drhp-rag': 'user',

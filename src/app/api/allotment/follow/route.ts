@@ -44,7 +44,7 @@ export async function GET(request: Request) {
 
 /**
  * POST /api/allotment/follow { symbol } -> alert me on this IPO's allotment day and when its registrar
- * link opens (in-app, push, WhatsApp). Refused once it is too late for an alert.
+ * link opens (in-app and push). Refused once it is too late for an alert.
  */
 export async function POST(request: Request) {
   const user = await getAuthenticatedUser(request);

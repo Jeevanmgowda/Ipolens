@@ -162,7 +162,6 @@ describe('allotment cron jobs', () => {
       async webPush(_sub, payload) {
         pushed.push(JSON.parse(payload).title);
       },
-      async whatsapp() {},
     };
     const notice = {
       applicationId: linkLiveKey(userId, 'TESTIPO'),
@@ -185,16 +184,15 @@ describe('allotment cron jobs', () => {
     expect(pushed).toEqual(['Check allotment now: Test IPO Limited']);
   });
 
-  it('retries a failed WhatsApp send at most three times in all', async () => {
+  it('retries a failed push send at most three times in all', async () => {
     let attempts = 0;
     const senders: ChannelSenders = {
-      async webPush() {},
-      async whatsapp() {
+      async webPush() {
         attempts++;
-        throw new Error('twilio down');
+        throw new Error('push service down');
       },
     };
-    await getDb().update(schema.usersTable).set({ phone: '9876543210', whatsappOptIn: true });
+    await getDb().insert(schema.pushSubscriptionsTable).values({ userId, endpoint: 'https://push.example/1', p256dh: 'k', auth: 'a' });
     const notice = {
       applicationId: announcementKey(userId, 'TESTIPO'),
       userId,
