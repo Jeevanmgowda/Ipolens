@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { pushErrorMessage, urlBase64ToUint8Array } from '@/lib/client/webPush';
 import Link from 'next/link';
 import {
   CheckCircle2,
@@ -175,12 +176,6 @@ function PhaseLine({ ipo, today }: { ipo: IpoOption; today: string | null }) {
 }
 
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
-
-function urlBase64ToUint8Array(base64: string): Uint8Array {
-  const padding = '='.repeat((4 - (base64.length % 4)) % 4);
-  const raw = atob((base64 + padding).replace(/-/g, '+').replace(/_/g, '/'));
-  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
-}
 
 function StatusBadge({ status }: { status: Status }) {
   const meta = STATUS_META[status];
@@ -553,8 +548,8 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
       } else {
         toast.error('Could not register this browser for alerts.');
       }
-    } catch {
-      toast.error('Could not turn on push alerts.');
+    } catch (err) {
+      toast.error(pushErrorMessage(err));
     } finally {
       setPushBusy(false);
     }
