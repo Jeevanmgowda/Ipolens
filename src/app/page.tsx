@@ -127,7 +127,7 @@ export default function Home() {
         {/* Module 3: Family Multi-PAN Manager & Applications */}
         {activeTab === 'pans' && (
           <div className="space-y-8">
-            <PanManager onOpenMultiApply={() => setIsMultiApplyOpen(true)} />
+            <PanManager />
             <ApplicationTracker onRefreshTrigger={refreshKey} />
           </div>
         )}
