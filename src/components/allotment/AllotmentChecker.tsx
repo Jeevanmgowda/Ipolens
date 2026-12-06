@@ -610,9 +610,10 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
         {selected ? (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
-              <p className="truncate text-base font-semibold text-white">
-                {selected.companyName} <span className="font-mono text-xs text-slate-400">{selected.symbol}</span>
-                {selected.series === 'SME' && <span className="ml-2 rounded bg-white/10 px-1.5 py-0.5 text-[11px] text-slate-300">SME</span>}
+              <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-base font-semibold text-white">
+                <span className="break-words">{selected.companyName}</span>
+                <span className="whitespace-nowrap font-mono text-xs font-normal text-slate-400">{selected.symbol}</span>
+                {selected.series === 'SME' && <span className="rounded bg-white/10 px-1.5 py-0.5 text-[11px] text-slate-300">SME</span>}
               </p>
               <p className="mt-1 text-xs text-slate-400">
                 Allotment {fmtDate(selected.allotmentDate)} · Listing {fmtDate(selected.listingDate)} · Registrar: {selected.registrar}
@@ -650,7 +651,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
       </section>
 
       {/* Tabs */}
-      <div role="tablist" aria-label="Allotment tools" className="flex gap-1 overflow-x-auto no-scrollbar rounded-xl border border-white/10 bg-slate-900/80 p-1">
+      <div role="tablist" aria-label="Allotment tools" className="flex flex-wrap gap-1 rounded-xl border border-white/10 bg-slate-900/80 p-1">
         {tabs.map(({ id, label, Icon }) => (
           <button
             key={id}
