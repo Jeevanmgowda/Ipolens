@@ -56,7 +56,6 @@ test('allotment checker shows its tools when signed out', async ({ page }) => {
 test('sign-in page renders the form without submitting anything', async ({ page }) => {
   await page.goto('/signin');
   await expect(page.getByRole('heading', { name: /Sign in to your account/i })).toBeVisible();
-  await page.getByRole('tab', { name: 'Email' }).click();
   // Match by input type to keep this a render-only smoke test.
   await expect(page.locator('main input[type="email"]').first()).toBeVisible();
   await expect(page.locator('main input[type="password"]').first()).toBeVisible();

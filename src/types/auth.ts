@@ -4,8 +4,6 @@ export interface User {
   id: string;
   name: string;
   email: string;
-  /** Verified mobile number (E.164), when the account has one. */
-  phone?: string;
   avatarUrl?: string;
   role: 'retail' | 'hni' | 'institutional' | 'admin';
   investorCategory: InvestorCategory;

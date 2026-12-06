@@ -311,7 +311,6 @@ export async function getAuthenticatedUser(request: Request): Promise<User | nul
           id: r.id,
           name: r.name,
           email: r.email,
-          phone: r.phone || undefined,
           role: r.role as User['role'],
           investorCategory: r.investorCategory as User['investorCategory'],
           primaryPan,

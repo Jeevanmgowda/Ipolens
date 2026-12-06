@@ -2,7 +2,6 @@ import crypto from 'crypto';
 import { demoAccountsEnabled } from '../lib/security/guards';
 import { User, SignInCredentials, SignUpCredentials, GoogleAuthPayload } from '../types/auth';
 import { isValidEmail } from '../lib/security/sanitize';
-import { phoneAccountEmail } from '../lib/security/phone';
 import { isValidPan } from './duplicateEnforcer';
 import { hashPassword, verifyPassword } from '../lib/security/passwordHash';
 import { encryptPan, hashPanForLookup, isRawPan, maskPan } from '../lib/security/panEncryption';
@@ -76,7 +75,6 @@ export function toPublicUser(record: User & Partial<RegisteredUserRecord>): User
     id: record.id,
     name: record.name,
     email: record.email,
-    phone: record.phone,
     avatarUrl: record.avatarUrl,
     role: record.role,
     investorCategory: record.investorCategory,
@@ -511,7 +509,6 @@ async function dbRowToPublicUser(
     id: row.id,
     name: row.name,
     email: row.email,
-    phone: row.phone || undefined,
     avatarUrl: row.avatarUrl || undefined,
     role: row.role as User['role'],
     investorCategory: normalizeInvestorCategory(row.investorCategory),
@@ -822,133 +819,4 @@ export async function authenticateOrRegisterGoogleUser(
   }
 
   return registerOrLoginWithGoogle({ ...googleData, googleId: cleanSub, avatarUrl: verifiedAvatar });
-}
-
-// ---------------------------------------------------------------------------
-// Mobile number (SMS OTP) accounts
-// ---------------------------------------------------------------------------
-
-export const PHONE_IN_USE_ERROR = 'This mobile number is already linked to another IPOLENS account.';
-
-export type PhoneSignInResult =
-  | { status: 'ok'; user: User; created: boolean }
-  | { status: 'needs_profile' }
-  | { status: 'error'; error: string; statusCode: number };
-
-/**
- * Signs in the account that owns a verified mobile number, or creates one when `profile`
- * is given. Callers must have verified an OTP for `phone` first.
- */
-export async function signInOrRegisterWithPhone(
-  phone: string,
-  profile?: { name?: string; termsAccepted?: boolean; investorCategory?: unknown }
-): Promise<PhoneSignInResult> {
-  const activeDb = getActiveDb();
-
-  if (activeDb) {
-    const [existing] = await activeDb.select().from(schema.usersTable).where(eq(schema.usersTable.phone, phone)).limit(1);
-    if (existing) return { status: 'ok', user: await dbRowToPublicUser(activeDb, existing), created: false };
-  } else {
-    const existing = registeredUsersStore.find((u) => u.phone === phone);
-    if (existing) return { status: 'ok', user: toPublicUser(existing), created: false };
-  }
-
-  const name = profile?.name?.trim();
-  if (!name) return { status: 'needs_profile' };
-  if (name.length < 2 || name.length > 100) {
-    return { status: 'error', statusCode: 400, error: 'Full name must be 2 to 100 characters.' };
-  }
-  if (!profile?.termsAccepted) {
-    return { status: 'error', statusCode: 400, error: 'You must accept the terms of service and SEBI disclosures.' };
-  }
-
-  const category = normalizeInvestorCategory(profile.investorCategory);
-  const role = roleForCategory(category);
-  // No password for SMS accounts: an unguessable random one keeps password sign-in closed.
-  const { hash, salt } = hashPassword(crypto.randomBytes(32).toString('hex'));
-  const id = `usr_p_${crypto.randomUUID()}`;
-  const email = phoneAccountEmail(phone);
-  const now = new Date();
-
-  if (activeDb) {
-    try {
-      const [created] = await activeDb
-        .insert(schema.usersTable)
-        .values({
-          id,
-          name,
-          email,
-          phone,
-          passwordHash: hash,
-          salt,
-          role,
-          investorCategory: category,
-          termsAccepted: true,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .returning();
-      return { status: 'ok', user: await dbRowToPublicUser(activeDb, created), created: true };
-    } catch (err: unknown) {
-      const code = (err as { code?: string; cause?: { code?: string } })?.code || (err as { cause?: { code?: string } })?.cause?.code;
-      if (code === '23505') {
-        // Created by a parallel request for the same number.
-        const [raced] = await activeDb.select().from(schema.usersTable).where(eq(schema.usersTable.phone, phone)).limit(1);
-        if (raced) return { status: 'ok', user: await dbRowToPublicUser(activeDb, raced), created: false };
-      }
-      throw err;
-    }
-  }
-
-  const record: RegisteredUserRecord = {
-    id,
-    name,
-    email,
-    phone,
-    passwordHash: hash,
-    passwordSalt: salt,
-    role,
-    investorCategory: category,
-    panCount: 0,
-    dematCount: 0,
-    createdAt: now.toISOString(),
-  };
-  registeredUsersStore.push(record);
-  return { status: 'ok', user: toPublicUser(record), created: true };
-}
-
-/** Attaches a verified mobile number to a signed-in account, so it can sign in by OTP too. */
-export async function linkPhoneToUser(
-  userId: string,
-  phone: string
-): Promise<{ valid: true; user: User } | { valid: false; error: string; statusCode: number }> {
-  const activeDb = getActiveDb();
-  if (activeDb) {
-    const [owner] = await activeDb
-      .select({ id: schema.usersTable.id })
-      .from(schema.usersTable)
-      .where(eq(schema.usersTable.phone, phone))
-      .limit(1);
-    if (owner && owner.id !== userId) return { valid: false, statusCode: 409, error: PHONE_IN_USE_ERROR };
-    try {
-      const [updated] = await activeDb
-        .update(schema.usersTable)
-        .set({ phone, updatedAt: new Date() })
-        .where(eq(schema.usersTable.id, userId))
-        .returning();
-      if (!updated) return { valid: false, statusCode: 404, error: 'Account not found.' };
-      return { valid: true, user: await dbRowToPublicUser(activeDb, updated) };
-    } catch (err: unknown) {
-      const code = (err as { code?: string; cause?: { code?: string } })?.code || (err as { cause?: { code?: string } })?.cause?.code;
-      if (code === '23505') return { valid: false, statusCode: 409, error: PHONE_IN_USE_ERROR };
-      throw err;
-    }
-  }
-
-  const owner = registeredUsersStore.find((u) => u.phone === phone);
-  if (owner && owner.id !== userId) return { valid: false, statusCode: 409, error: PHONE_IN_USE_ERROR };
-  const record = registeredUsersStore.find((u) => u.id === userId);
-  if (!record) return { valid: false, statusCode: 404, error: 'Account not found.' };
-  record.phone = phone;
-  return { valid: true, user: toPublicUser(record) };
 }

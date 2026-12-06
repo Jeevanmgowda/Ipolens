@@ -9,8 +9,6 @@ import { isValidEmail } from '@/lib/security/sanitize';
 import { AuthShell } from '@/components/auth/AuthShell';
 import { GoogleAuthModal } from '@/components/auth/GoogleAuthModal';
 import { GoogleGIcon } from '@/components/auth/GoogleGIcon';
-import { PhoneOtpForm } from '@/components/auth/PhoneOtpForm';
-import { AuthMethodTabs, type AuthMethod } from '@/components/auth/AuthMethodTabs';
 import {
   Lock,
   Mail,
@@ -29,7 +27,6 @@ export default function SignUpPage() {
   const router = useRouter();
   const { signUp, signUpWithGoogle } = useAuth();
 
-  const [method, setMethod] = useState<AuthMethod>('phone');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -140,7 +137,7 @@ export default function SignUpPage() {
       <div className="space-y-1">
         <h2 className="text-xl font-semibold text-white tracking-tight">Create your free account</h2>
         <p className="text-xs text-slate-400">
-          Register with your mobile number, Google or email.
+          Register with Google or email.
         </p>
       </div>
 
@@ -167,23 +164,13 @@ export default function SignUpPage() {
       <div className="relative flex items-center">
         <div className="flex-1 border-t border-white/[0.08]" />
         <span className="px-3 text-[11px] font-mono text-slate-500">
-          or
+          or register with email
         </span>
         <div className="flex-1 border-t border-white/[0.08]" />
       </div>
 
-      <AuthMethodTabs
-        value={method}
-        onChange={(m) => {
-          setMethod(m);
-          setError(null);
-        }}
-      />
-
-      {method === 'phone' && <PhoneOtpForm onSuccess={() => router.push('/')} />}
-
       {/* Error Alert */}
-      {method === 'email' && error && (
+      {error && (
         <div
           role="alert"
           className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-start gap-2.5 text-rose-300 text-xs"
@@ -194,7 +181,6 @@ export default function SignUpPage() {
       )}
 
       {/* Registration Form */}
-      {method === 'email' && (
       <form onSubmit={handleSubmit} className="space-y-3.5">
         <div>
           <label htmlFor="signup-name" className="block text-xs font-medium text-slate-300 mb-1.5">
@@ -401,7 +387,6 @@ export default function SignUpPage() {
           )}
         </button>
       </form>
-      )}
 
       <p className="text-center text-xs text-slate-400 pt-2 border-t border-white/[0.07]">
         Already have an account?{' '}
