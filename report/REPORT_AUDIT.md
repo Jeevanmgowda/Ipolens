@@ -4,7 +4,16 @@ Date: 6 December 2026. Main file: `Thesis.tex` (template from `drive-download-20
 
 ## 1. Compile status
 
-**Not compiled.** There is no LaTeX installation on this machine. A static check passed:
+**Compiled on texlive.net (pdfLaTeX, TeX Live 2026) on 6 December 2026: 0 errors, 71 pages, 0 undefined references.** Image files were not uploaded to that service, so every screenshot and photo appears as its "FIGURE TO SUPPLY" placeholder box in that build. The final PDF with images still has to be built on Overleaf or a local TeX installation.
+
+What the test build turned up, now fixed:
+- `\underline` inside TikZ nodes (ER diagram) → keys shown as "id (PK)".
+- Collapsed `\\` row breaks in Appendices A and B.
+- Wide lines from long code paths → paths set with `\nolinkurl` so they can break; the listing-gain equation is split over two lines; Table 2.1 has fixed-width columns.
+
+22 overfull lines remain. The widest is 12pt; four are 5pt lines from the template's declaration page.
+
+A static check also passed:
 - Braces and environments balance in every included file.
 - Every `\ref`, `\pageref` and `\eqref` points to a label.
 - Every `\cite` has a `\bibitem`, and every `\bibitem` is cited.
@@ -16,7 +25,7 @@ To compile:
 3. Set the main document to `Thesis.tex`.
 4. Compile twice so that references, page numbers and the Appendix E page column resolve.
 
-TikZ errors are the most likely first-compile problem. If one appears, the log names the figure.
+Do not apply Overleaf's AI "suggested fix" to `Thesis.tex`; the source compiles as it is.
 
 ## 2. Structure
 

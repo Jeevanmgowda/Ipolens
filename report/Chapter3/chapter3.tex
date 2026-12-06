@@ -36,7 +36,7 @@ Figure~\ref{fig:architecture} shows the layers of the system. All parts run insi
   \node[block, text width=12.5cm, fill=orange!8] (proxy) at (0,4.9) {\textbf{Request filter} (\texttt{src/proxy.ts}): request id, CORS, body limits, rate limits, CSP nonce};
   % API layer
   \node[block, fill=green!6] (a1) at (-4.8,3.4) {IPO and market APIs\\ \texttt{api/ipos/**}, \texttt{api/market/**}};
-  \node[block, fill=green!6] (a2) at (-1.6,3.4) {DRHP APIs\\ \texttt{api/ipos/[symbol]/drhp}};
+  \node[block, fill=green!6] (a2) at (-1.6,3.4) {DRHP APIs\\ \nolinkurl{api/ipos/[symbol]/drhp}};
   \node[block, fill=green!6] (a3) at (1.6,3.4) {PAN, application and allotment APIs};
   \node[block, fill=green!6] (a4) at (4.8,3.4) {Auth, portfolio, notification and job APIs};
   % Services
@@ -62,7 +62,7 @@ Figure~\ref{fig:architecture} shows the layers of the system. All parts run insi
   \draw[flow, dashed] (pg.south) -- (pg.south |- ext.north);
   \draw[flow, dashed] (redis.south) -- (redis.south |- ext.north);
 \end{tikzpicture}}
-\caption{Layered architecture of IPOLENS (drawn from \texttt{src/} and \texttt{docs/PROJECT\_OVERVIEW.md})}
+\caption{Layered architecture of IPOLENS (drawn from \texttt{src/} and \nolinkurl{docs/PROJECT_OVERVIEW.md})}
 \label{fig:architecture}
 \end{figure}
 
@@ -106,19 +106,19 @@ Figure~\ref{fig:er} shows the main entities and the logical relationships betwee
   ent/.style={rectangle, draw, thick, align=left, font=\scriptsize, inner sep=3pt, fill=white},
   rel/.style={thin},
   card/.style={font=\tiny, fill=white, inner sep=1pt}]
-  \node[ent] (users) at (0,6) {\textbf{users}\\ \underline{id}, email, password\_hash,\\ role, primary\_pan\_hash};
-  \node[ent] (sess) at (-5,6) {\textbf{user\_sessions}\\ \underline{id} (token), user\_id,\\ expires\_at, last\_seen\_at};
-  \node[ent] (pans) at (-5,3) {\textbf{family\_pans}\\ \underline{id}, user\_id, relationship,\\ pan (masked), pan\_encrypted,\\ pan\_hash, broker};
-  \node[ent] (apps) at (0,2.6) {\textbf{ipo\_applications}\\ \underline{id}, user\_id, pan\_id,\\ ipo\_symbol, category, lots,\\ bid\_price, blocked\_amount,\\ allotment\_status};
-  \node[ent] (ipos) at (5.5,2.6) {\textbf{ipos}\\ \underline{id}, symbol (unique), status,\\ price\_low/high, lot\_size,\\ registrar\_slug, allotment\_date, raw};
-  \node[ent] (gmp) at (10.5,4.4) {\textbf{ipo\_gmp\_history}\\ \underline{id}, ipo\_id, symbol,\\ gmp, source, recorded date};
-  \node[ent] (sub) at (10.5,1.6) {\textbf{ipo\_subscription}\\ \underline{id}, ipo\_id, symbol,\\ category multiples};
-  \node[ent] (doc) at (5.5,-1.2) {\textbf{drhp\_documents}\\ \underline{id}, symbol, sha256,\\ status};
-  \node[ent] (chunk) at (10.5,-1.6) {\textbf{drhp\_chunks}\\ \underline{id}, document\_id, section,\\ page\_start/end, content,\\ fts, embedding(768)};
-  \node[ent] (ana) at (5.5,-3.8) {\textbf{drhp\_analyses}\\ \underline{id}, document\_id, model,\\ status, result};
-  \node[ent] (hold) at (0,-1.2) {\textbf{portfolio\_holdings}\\ \underline{id}, user\_id, isin, symbol,\\ quantity, average\_buy\_price};
-  \node[ent] (notif) at (5.5,6) {\textbf{notifications}\\ \underline{id}, user\_id, symbol, read};
-  \node[ent] (follow) at (-5,-0.4) {\textbf{allotment\_follows}\\ \underline{id}, user\_id, symbol};
+  \node[ent] (users) at (0,6) {\textbf{users}\\ id (PK), email, password\_hash,\\ role, primary\_pan\_hash};
+  \node[ent] (sess) at (-5,6) {\textbf{user\_sessions}\\ id (PK) (token), user\_id,\\ expires\_at, last\_seen\_at};
+  \node[ent] (pans) at (-5,3) {\textbf{family\_pans}\\ id (PK), user\_id, relationship,\\ pan (masked), pan\_encrypted,\\ pan\_hash, broker};
+  \node[ent] (apps) at (0,2.6) {\textbf{ipo\_applications}\\ id (PK), user\_id, pan\_id,\\ ipo\_symbol, category, lots,\\ bid\_price, blocked\_amount,\\ allotment\_status};
+  \node[ent] (ipos) at (5.5,2.6) {\textbf{ipos}\\ id (PK), symbol (unique), status,\\ price\_low/high, lot\_size,\\ registrar\_slug, allotment\_date, raw};
+  \node[ent] (gmp) at (10.5,4.4) {\textbf{ipo\_gmp\_history}\\ id (PK), ipo\_id, symbol,\\ gmp, source, recorded date};
+  \node[ent] (sub) at (10.5,1.6) {\textbf{ipo\_subscription}\\ id (PK), ipo\_id, symbol,\\ category multiples};
+  \node[ent] (doc) at (5.5,-1.2) {\textbf{drhp\_documents}\\ id (PK), symbol, sha256,\\ status};
+  \node[ent] (chunk) at (10.5,-1.6) {\textbf{drhp\_chunks}\\ id (PK), document\_id, section,\\ page\_start/end, content,\\ fts, embedding(768)};
+  \node[ent] (ana) at (5.5,-3.8) {\textbf{drhp\_analyses}\\ id (PK), document\_id, model,\\ status, result};
+  \node[ent] (hold) at (0,-1.2) {\textbf{portfolio\_holdings}\\ id (PK), user\_id, isin, symbol,\\ quantity, average\_buy\_price};
+  \node[ent] (notif) at (5.5,6) {\textbf{notifications}\\ id (PK), user\_id, symbol, read};
+  \node[ent] (follow) at (-5,-0.4) {\textbf{allotment\_follows}\\ id (PK), user\_id, symbol};
   \draw[rel] (users) -- node[card, near start]{1} node[card, near end]{N} (sess);
   \draw[rel] (users) -- node[card, near start]{1} node[card, near end]{N} (pans);
   \draw[rel] (users) -- node[card, near start]{1} node[card, near end]{N} (apps);
@@ -261,13 +261,13 @@ Figure~\ref{fig:dfd1} decomposes the system into seven processes and seven data 
 \toprule
 \textbf{No.} & \textbf{Process} & \textbf{Description and source} \\
 \midrule
-1.0 & Authenticate User & Signs users up and in with email and password (PBKDF2~\cite{rfc8018}) or a verified Google ID token, and issues an HttpOnly session cookie. \texttt{api/auth/*}, \texttt{lib/security/session.ts} \\
+1.0 & Authenticate User & Signs users up and in with email and password (PBKDF2~\cite{rfc8018}) or a verified Google ID token, and issues an HttpOnly session cookie. \texttt{api/auth/*}, \nolinkurl{lib/security/session.ts} \\
 2.0 & Synchronise IPO Data & Reads InvestorGain's live report and detail pages, cross-checks the BSE public-issue list, and refreshes delayed quotes for recently listed IPOs. \texttt{lib/ingestion/*}, \texttt{api/scraper/sync} \\
 3.0 & Present IPO Information & Serves IPO lists by lifecycle stage, details, GMP history, subscription and quotes, labelling each quote as live, delayed or stored. \texttt{api/ipos/**}, \texttt{api/market/**} \\
 4.0 & Analyse Offer Document & Downloads the RHP/DRHP, indexes it, retrieves evidence, extracts facts with an LLM and scores them; answers document-only questions. \texttt{lib/services/drhp/*} \\
-5.0 & Manage PANs and Applications & Stores encrypted family PANs, records bids, checks duplicate bids and suggests an allocation. \texttt{api/pans}, \texttt{api/applications}, \texttt{services/duplicateEnforcer.ts} \\
+5.0 & Manage PANs and Applications & Stores encrypted family PANs, records bids, checks duplicate bids and suggests an allocation. \texttt{api/pans}, \texttt{api/applications}, \nolinkurl{services/duplicateEnforcer.ts} \\
 6.0 & Check Allotment and Notify & Resolves the registrar, checks results (direct query or deep link), records final results once and sends alerts. \texttt{lib/services/allotment/engine/*} \\
-7.0 & Track Portfolio & Parses broker CSV exports, resolves ISINs and computes P\&L and tax impact. \texttt{api/portfolio/*}, \texttt{services/brokerParser.ts} \\
+7.0 & Track Portfolio & Parses broker CSV exports, resolves ISINs and computes P\&L and tax impact. \texttt{api/portfolio/*}, \nolinkurl{services/brokerParser.ts} \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -329,12 +329,12 @@ Figure~\ref{fig:dfd2drhp} decomposes process 4.0. Its inputs and outputs balance
   \draw[flow] (q6) -- node[lbl, above]{rating, reasons} (d3c);
   \draw[flow] (q6.west) -- (-8,-4.5) -- node[lbl, sloped]{rating out of 10, verdict, page citations, answers} (-8,8) -- (inv.west);
 \end{tikzpicture}}
-\caption{Level 2 DFD for process 4.0, Analyse Offer Document (from \texttt{lib/services/drhp/pipeline.ts}, \texttt{document.service.ts}, \texttt{retriever.ts}, \texttt{analyst.service.ts}, \texttt{scoring.ts})}
+\caption{Level 2 DFD for process 4.0, Analyse Offer Document (from \nolinkurl{lib/services/drhp/pipeline.ts}, \texttt{document.service.ts}, \texttt{retriever.ts}, \texttt{analyst.service.ts}, \texttt{scoring.ts})}
 \label{fig:dfd2drhp}
 \end{figure}
 
 \subsection{Level 2 DFD: Check Allotment and Notify (Process 6.0)}
-Figure~\ref{fig:dfd2allot} decomposes process 6.0, following \texttt{lib/services/allotment/engine/gateway.ts}. The store D8 is local to this process: it is the Redis cache of final results and the per-PAN locks. D4 is drawn twice (marked $\ast$) to avoid crossing lines.
+Figure~\ref{fig:dfd2allot} decomposes process 6.0, following \nolinkurl{lib/services/allotment/engine/gateway.ts}. The store D8 is local to this process: it is the Redis cache of final results and the per-PAN locks. D4 is drawn twice (marked $\ast$) to avoid crossing lines.
 
 \begin{figure}[H]
 \centering
@@ -499,7 +499,7 @@ Figure~\ref{fig:activity} shows the activity of checking allotment for one appli
   \draw[ar] (pend.east) -- ++(0.4,0) |- ($(ret.east)+(0,0.25)$);
   \draw[ar] (ret) -- (e);
 \end{tikzpicture}}
-\caption{Activity diagram: checking allotment for one application (\texttt{lib/services/allotment/engine/gateway.ts})}
+\caption{Activity diagram: checking allotment for one application (\nolinkurl{lib/services/allotment/engine/gateway.ts})}
 \label{fig:activity}
 \end{figure}
 
@@ -538,7 +538,7 @@ Figure~\ref{fig:sequence} shows the sequence of messages when a DRHP analysis is
   \draw[ret] (2.8,-12.9) -- node[above]{status READY} (0,-12.9);
   \draw[dashed] (2.6,-6.5) rectangle (17.0,-10.3);
 \end{tikzpicture}}
-\caption{Sequence diagram of a DRHP analysis (\texttt{lib/services/drhp/pipeline.ts})}
+\caption{Sequence diagram of a DRHP analysis (\nolinkurl{lib/services/drhp/pipeline.ts})}
 \label{fig:sequence}
 \end{figure}
 
@@ -549,7 +549,7 @@ Figure~\ref{fig:sequence} shows the sequence of messages when a DRHP analysis is
 This section gives the main algorithms in pseudocode. Following the course notes on pseudocode~\cite{nishimura_pseudocode}, each algorithm states its inputs and outputs, uses $\gets$ for assignment, and leaves out detail that does not affect the logic (such as logging and error formatting).
 
 \subsection{Duplicate-bid check}
-An investor may submit only one application per PAN for an issue; IPOLENS warns before a second one is recorded (\texttt{services/duplicateEnforcer.ts}).
+An investor may submit only one application per PAN for an issue; IPOLENS warns before a second one is recorded (\nolinkurl{services/duplicateEnforcer.ts}).
 
 \begin{algorithm}[H]
 \caption{CHECK\_DUPLICATE\_BID}
@@ -568,7 +568,7 @@ An investor may submit only one application per PAN for an issue; IPOLENS warns 
 \end{algorithm}
 
 \subsection{Hybrid retrieval with Reciprocal Rank Fusion}
-Each question to the offer document is answered from the best-matching chunks of that document only (\texttt{lib/services/drhp/retriever.ts}). Keyword and vector rankings are fused with RRF~\cite{cormack2009rrf}.
+Each question to the offer document is answered from the best-matching chunks of that document only (\nolinkurl{lib/services/drhp/retriever.ts}). Keyword and vector rankings are fused with RRF~\cite{cormack2009rrf}.
 
 \begin{algorithm}[H]
 \caption{HYBRID\_RETRIEVE}
@@ -593,7 +593,7 @@ Each question to the offer document is answered from the best-matching chunks of
 \noindent When several queries are run for one factor, \textsc{RetrieveMany} takes the results round-robin by rank, so that every query keeps its best excerpt even when the total is capped at 14 chunks.
 
 \subsection{Rule-based scoring of an offer document}\label{sec:algo-scoring}
-The LLM returns facts only; Algorithm~\ref{alg:score} turns them into a rating (\texttt{lib/services/drhp/scoring.ts}). Each of the four factors is worth 2.5 points. Algorithm~\ref{alg:valuation} shows one factor in full; the others follow the same pattern with the rules summarised in Table~\ref{tab:scoring}.
+The LLM returns facts only; Algorithm~\ref{alg:score} turns them into a rating (\nolinkurl{lib/services/drhp/scoring.ts}). Each of the four factors is worth 2.5 points. Algorithm~\ref{alg:valuation} shows one factor in full; the others follow the same pattern with the rules summarised in Table~\ref{tab:scoring}.
 
 \begin{algorithm}[H]
 \caption{SCORE\_VALUATION}
@@ -688,12 +688,15 @@ Algorithm~\ref{alg:allot} summarises the gateway decision shown in Figure~\ref{f
 \end{algorithm}
 
 \subsection{Family allocation suggestion}
-For each family PAN, the optimizer (\texttt{lib/services/allocation-optimizer.service.ts}) computes the minimum lots for each investor category from the price and lot size: one lot for retail, the smallest number of lots above Rs.~2 lakh for small NII and above Rs.~10 lakh for big NII. When subscription data is available, the chance of allotment in a category with subscription multiple $m$ is estimated as $1$ if $m \le 1$ and $1/m$ otherwise; when it is not available, the odds are reported as unknown rather than assumed. Under the ``capital efficient'' strategy one retail lot is placed on each PAN while the budget allows, because a retail applicant's chance in an oversubscribed lottery does not rise with more lots.
+For each family PAN, the optimizer (\nolinkurl{lib/services/allocation-optimizer.service.ts}) computes the minimum lots for each investor category from the price and lot size: one lot for retail, the smallest number of lots above Rs.~2 lakh for small NII and above Rs.~10 lakh for big NII. When subscription data is available, the chance of allotment in a category with subscription multiple $m$ is estimated as $1$ if $m \le 1$ and $1/m$ otherwise; when it is not available, the odds are reported as unknown rather than assumed. Under the ``capital efficient'' strategy one retail lot is placed on each PAN while the budget allows, because a retail applicant's chance in an oversubscribed lottery does not rise with more lots.
 
 \subsection{Listing-gain estimate}\label{sec:algo-mlgain}
-The IPO detail view shows a model-based listing-gain estimate from \texttt{services/mlListingGainModel.ts}, and the live-market list uses the same model in place of GMP when no market GMP is available, labelled ``GMP (model estimate)''. It is a linear model with log-transformed subscription terms:
+The IPO detail view shows a model-based listing-gain estimate from \nolinkurl{services/mlListingGainModel.ts}, and the live-market list uses the same model in place of GMP when no market GMP is available, labelled ``GMP (model estimate)''. It is a linear model with log-transformed subscription terms:
 \begin{equation}
-\hat{y} = b_0 + w_g\,g + w_q \ln(1+q) + w_n \ln(1+n) + w_r \ln(1+r) + w_s\,(\log_{10} S - 2.5) + w_m\,m + w_{e}\,[\text{SME}] - u
+\begin{split}
+\hat{y} = {} & b_0 + w_g\,g + w_q \ln(1+q) + w_n \ln(1+n) + w_r \ln(1+r) \\
+ & + w_s\,(\log_{10} S - 2.5) + w_m\,m + w_{e}\,[\text{SME}] - u
+\end{split}
 \label{eq:mlgain}
 \end{equation}
 where $g$ is the GMP as a percentage of the issue price, $q$, $n$, $r$ are the QIB, NII and retail subscription multiples (zero before bidding opens), $S$ is the issue size in crore, $m$ is the 30-day market momentum, $u$ is a penalty when retail or NII subscription is below 1, and the result is clipped to $[-20, 90]$ for SME issues and $[-25, 150]$ for mainboard issues. The weights ($b_0=1.45$, $w_g=0.52$, $w_q=7.85$, $w_n=3.10$, $w_r=1.25$, $w_s=-4.50$, $w_m=1.15$, $w_e=3.50$) are fixed constants in the code. They were not fitted by the team within this project \placeholder{CONFIRM the source of these weights}, and their accuracy has not been validated on an independent data set (see Section~\ref{sec:results-ml}).
