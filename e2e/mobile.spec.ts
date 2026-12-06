@@ -1,5 +1,10 @@
 import { test, expect } from '@playwright/test';
 
+// These cover a returning visitor; a brand-new visitor is sent to sign in first (first-visit.spec.ts).
+test.beforeEach(async ({ context, baseURL }) => {
+  await context.addCookies([{ name: 'ipolens_visited', value: '1', url: baseURL! }]);
+});
+
 /** Mobile layout: navigation moves into the menu and the page never scrolls sideways. */
 
 test('mobile menu opens the section links', async ({ page }) => {

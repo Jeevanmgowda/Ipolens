@@ -110,6 +110,25 @@ async function handle(request: NextRequest, requestId: string): Promise<NextResp
 
   // 5. /api/scraper/sync enforces admin role or CRON_SECRET itself (constant-time check).
 
+  // 5b. First visit: a new visitor (no session, never been here) starts on the sign-in page, which
+  //     also offers "Create account". The marker cookie means they are sent there only once, so
+  //     the public pages stay browsable signed out afterwards.
+  if (isFirstVisitToApp(request, pathname)) {
+    const signInUrl = new URL('/signin', request.url);
+    if (pathname !== '/' || request.nextUrl.search) {
+      signInUrl.searchParams.set('redirect', pathname + request.nextUrl.search);
+    }
+    const redirect = NextResponse.redirect(signInUrl);
+    redirect.cookies.set(VISITED_COOKIE, '1', {
+      path: '/',
+      maxAge: 60 * 60 * 24 * 365,
+      sameSite: 'lax',
+      httpOnly: true,
+      secure: request.nextUrl.protocol === 'https:',
+    });
+    return redirect;
+  }
+
   // 6. Pages: per-request nonce-based CSP (audit M3). Next.js reads the nonce from the
   //    request's CSP header and applies it to its own scripts during rendering.
   if (!pathname.startsWith('/api/')) {
@@ -142,6 +161,26 @@ export const config = {
     '/((?!api/|_next/static|_next/image|favicon.ico|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
   ],
 };
+
+/** Set once a visitor has been shown the sign-in page, so the first-visit redirect happens only once. */
+const VISITED_COOKIE = 'ipolens_visited';
+
+/** Pages a first-time visitor can open directly without being sent to sign in. */
+const FIRST_VISIT_OPEN_PATHS = ['/signin', '/signup', '/terms', '/privacy', '/disclaimer', '/contact', '/robots.txt', '/sitemap.xml'];
+
+/** Search engines and link previews get the real page, not a redirect to sign in. */
+const BOT_UA = /bot|crawl|spider|slurp|preview|lighthouse|facebookexternalhit|embedly/i;
+
+/** A browser's first page load (not a client-side navigation or prefetch) from someone with no session who has never been sent to sign in. */
+function isFirstVisitToApp(request: NextRequest, pathname: string): boolean {
+  if (pathname.startsWith('/api/') || pathname.startsWith('/_next/')) return false;
+  if (request.method !== 'GET') return false;
+  if (FIRST_VISIT_OPEN_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return false;
+  if (request.cookies.has('ipolens_session') || request.cookies.has(VISITED_COOKIE)) return false;
+  if (request.headers.get('rsc') || request.headers.get('next-router-prefetch') || request.headers.get('purpose') === 'prefetch') return false;
+  if (BOT_UA.test(request.headers.get('user-agent') ?? '')) return false;
+  return true;
+}
 
 /** Public, read-only market data the dashboard cards poll (no user data, no paid APIs). */
 function isPublicMarketRead(pathname: string): boolean {
