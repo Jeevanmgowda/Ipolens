@@ -36,11 +36,17 @@ export default function SignInPage() {
   const [googleError, setGoogleError] = useState<string | null>(null);
 
   const [notice, setNotice] = useState<string | null>(null);
+  // After "Forgot PIN?", go straight to Settings > App lock to set a new PIN.
+  const [afterSignIn, setAfterSignIn] = useState('/');
   useEffect(() => {
-    // Sent here by the app lock after too many wrong PINs.
-    if (new URLSearchParams(window.location.search).get('locked') === '1') {
+    const params = new URLSearchParams(window.location.search);
+    // Sent here by the app lock after too many wrong PINs, or from "Forgot PIN?".
+    if (params.get('locked') === '1') {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the browser-only URL once after mount
       setNotice('You were signed out after too many wrong app-lock PINs. Sign in again to continue.');
+    } else if (params.get('resetpin') === '1') {
+      setNotice('Sign in with Google or your password. You can then set a new app-lock PIN without the old one.');
+      setAfterSignIn('/settings#security');
     }
   }, []);
 
@@ -114,7 +120,7 @@ export default function SignInPage() {
       const res = await signInWithGoogle(payload);
       if (res.success) {
         setIsGoogleModalOpen(false);
-        router.push('/');
+        router.push(afterSignIn);
       } else {
         setGoogleError(res.error || 'Google sign-in failed.');
       }
@@ -138,7 +144,7 @@ export default function SignInPage() {
     try {
       const res = await signIn({ email, password, rememberMe });
       if (res.success) {
-        router.push('/');
+        router.push(afterSignIn);
       } else {
         setError(res.error || 'Invalid email or password.');
       }

@@ -243,6 +243,35 @@ export async function destroyAllSessionsForUser(userId: string): Promise<void> {
   }
 }
 
+/** A sign-in this recent (password or Google) counts as proof of identity for app-lock resets. */
+export const FRESH_SIGN_IN_MS = 10 * 60 * 1000;
+
+/**
+ * True when the request's session was created within FRESH_SIGN_IN_MS. Call after
+ * getAuthenticatedUser(), which validates the session and caches it.
+ */
+export async function isFreshSession(request: Request, now = Date.now()): Promise<boolean> {
+  const token = extractTokenFromRequest(request);
+  if (!token) return false;
+  let createdAt = inMemorySessions.get(token)?.createdAt;
+  if (!createdAt) {
+    const activeDb = getSessionDb();
+    if (activeDb) {
+      try {
+        const [row] = await activeDb
+          .select({ createdAt: schema.sessionsTable.createdAt })
+          .from(schema.sessionsTable)
+          .where(eq(schema.sessionsTable.id, token))
+          .limit(1);
+        createdAt = row?.createdAt;
+      } catch (err) {
+        reportDatabaseFailure('reading session age', err);
+      }
+    }
+  }
+  return !!createdAt && now - createdAt.getTime() >= 0 && now - createdAt.getTime() < FRESH_SIGN_IN_MS;
+}
+
 /**
  * Extract the session token from the HttpOnly session cookie.
  */

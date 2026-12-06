@@ -64,6 +64,13 @@
       "when": 1796212939833,
       "tag": "0008_allotment_link_live",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796549422047,
+      "tag": "0009_user_app_locks",
+      "breakpoints": true
     }
   ]
 }

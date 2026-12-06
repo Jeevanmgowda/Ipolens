@@ -218,6 +218,19 @@ export const sessionsTable = pgTable('user_sessions', {
   lastSeenAt: timestamp('last_seen_at').notNull().defaultNow(),    // Idle timeout: sessions unused for 24 h are revoked
 });
 
+// 12b. App lock: one PIN per account, so the same lock applies on every device the user signs in on.
+// Only a PBKDF2 hash is stored; PINs are checked on the server with a per-account attempt cap.
+export const userAppLocksTable = pgTable('user_app_locks', {
+  userId: varchar('user_id', { length: 64 }).primaryKey(),
+  pinHash: varchar('pin_hash', { length: 128 }).notNull(),
+  pinSalt: varchar('pin_salt', { length: 64 }).notNull(),
+  pinLength: integer('pin_length').notNull(),
+  autoLockSeconds: integer('auto_lock_seconds').notNull().default(60),
+  failedAttempts: integer('failed_attempts').notNull().default(0), // Wrong PINs since the last correct one
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
 // 13. In-App & Multi-Channel Notifications Table
 export const notificationsTable = pgTable('notifications', {
   id: varchar('id', { length: 64 }).primaryKey(),

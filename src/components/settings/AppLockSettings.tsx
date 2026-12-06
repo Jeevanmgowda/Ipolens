@@ -11,8 +11,7 @@ import {
   PIN_MAX_LENGTH,
   PIN_MIN_LENGTH,
   isBiometricAvailable,
-  isValidPin,
-  isWeakPin,
+  newPinProblem,
 } from '@/lib/client/appLock';
 
 type Mode = null | 'setup' | 'change' | 'disable';
@@ -69,11 +68,13 @@ export function AppLockSettings() {
   };
 
   const validateNewPin = (): string | null => {
-    if (!isValidPin(pin)) return `PIN must be ${PIN_MIN_LENGTH} to ${PIN_MAX_LENGTH} digits.`;
-    if (isWeakPin(pin)) return 'That PIN is too easy to guess. Avoid repeated or sequential digits.';
+    const problem = newPinProblem(pin);
+    if (problem) return problem;
     if (pin !== confirmPin) return 'The two PINs do not match.';
     return null;
   };
+  /** Right after a password or Google sign-in the old PIN is not needed (forgotten-PIN reset). */
+  const needsCurrent = !lock.canResetWithoutPin;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -83,18 +84,21 @@ export function AppLockSettings() {
       if (mode === 'setup') {
         const problem = validateNewPin();
         if (problem) return setError(problem);
-        await lock.enable(pin, autoLock);
-        toast.success('App lock is on for this device.');
+        const res = await lock.enable(pin, autoLock);
+        if (!res.ok) return setError(res.error);
+        toast.success('App lock is on for your account, on every device you sign in on.');
         reset();
       } else if (mode === 'change') {
         const problem = validateNewPin();
         if (problem) return setError(problem);
-        if (!(await lock.changePin(current, pin))) return setError('Current PIN is incorrect.');
+        const res = await lock.changePin(current, pin);
+        if (!res.ok) return setError(res.error);
         toast.success('PIN changed.');
         reset();
       } else if (mode === 'disable') {
-        if (!(await lock.disable(current))) return setError('PIN is incorrect.');
-        toast.success('App lock turned off.');
+        const res = await lock.disable(current);
+        if (!res.ok) return setError(res.error);
+        toast.success('App lock turned off on all your devices.');
         reset();
       }
     } catch {
@@ -120,15 +124,15 @@ export function AppLockSettings() {
 
   return (
     <SettingsCard id="security" title="App lock">
-      {isLoading ? (
+      {isLoading || (user && !lock.ready) ? (
         <div className="px-5 py-4 text-sm text-slate-400">Loading…</div>
       ) : !user ? (
-        <SettingsRow label="App lock" hint="Sign in to lock IPOLENS with a PIN on this device." />
+        <SettingsRow label="App lock" hint="Sign in to lock IPOLENS with a PIN." />
       ) : (
         <>
           <SettingsRow
             label="Lock with PIN"
-            hint="Ask for a PIN when IPOLENS is opened on this device or comes back from the background. 5 wrong PINs sign you out."
+            hint="One PIN for your account: IPOLENS asks for it on every device you sign in on, when the app is opened or comes back from the background. 5 wrong PINs in a row sign that device out."
           >
             <Switch
               checked={lock.enabled || mode === 'setup'}
@@ -144,12 +148,15 @@ export function AppLockSettings() {
 
           {mode && (
             <form onSubmit={submit} className="space-y-3 px-5 py-4" noValidate>
-              {(mode === 'change' || mode === 'disable') && (
+              {(mode === 'change' || mode === 'disable') && needsCurrent && (
                 <PinField id="applock-current" label="Current PIN" value={current} onChange={setCurrent} autoFocus />
+              )}
+              {(mode === 'change' || mode === 'disable') && !needsCurrent && (
+                <p className="text-xs text-slate-400">You signed in a few minutes ago, so your old PIN is not needed.</p>
               )}
               {(mode === 'setup' || mode === 'change') && (
                 <>
-                  <PinField id="applock-new" label={`New PIN (${PIN_MIN_LENGTH}–${PIN_MAX_LENGTH} digits)`} value={pin} onChange={setPin} autoFocus={mode === 'setup'} />
+                  <PinField id="applock-new" label={`New PIN (${PIN_MIN_LENGTH}–${PIN_MAX_LENGTH} digits)`} value={pin} onChange={setPin} autoFocus={mode === 'setup' || !needsCurrent} />
                   <PinField id="applock-confirm" label="Confirm PIN" value={confirmPin} onChange={setConfirmPin} />
                 </>
               )}
@@ -194,9 +201,10 @@ export function AppLockSettings() {
                 <select
                   aria-label="Lock automatically"
                   value={lock.autoLockSeconds}
-                  onChange={(e) => {
-                    lock.setAutoLock(Number(e.target.value));
-                    toast.success('Auto-lock updated.');
+                  onChange={async (e) => {
+                    const res = await lock.setAutoLock(Number(e.target.value));
+                    if (res.ok) toast.success('Auto-lock updated on all your devices.');
+                    else toast.error(res.error);
                   }}
                   className="rounded-lg border border-white/10 bg-canvas px-3 py-1.5 text-sm text-slate-200"
                 >
@@ -209,13 +217,13 @@ export function AppLockSettings() {
               </SettingsRow>
               <SettingsRow
                 label="Fingerprint / Face ID"
-                hint={bioAvailable ? 'Unlock with this device’s biometrics. Your PIN still works.' : 'Not available in this browser or on this device.'}
+                hint={bioAvailable ? 'Unlock with this device’s biometrics. Set up separately on each device; your PIN still works everywhere.' : 'Not available in this browser or on this device.'}
               >
                 <Switch checked={lock.biometricEnabled} label="Fingerprint / Face ID" disabled={!bioAvailable} onChange={toggleBiometric} />
               </SettingsRow>
               <SettingsRow label="PIN">
                 <button type="button" className={buttonClass} onClick={() => { reset(); setMode('change'); }}>
-                  Change PIN
+                  {needsCurrent ? 'Change PIN' : 'Set a new PIN'}
                 </button>
                 <button type="button" className={buttonClass} onClick={lock.lockNow}>
                   Lock now

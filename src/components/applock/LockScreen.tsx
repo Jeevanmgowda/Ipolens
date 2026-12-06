@@ -10,7 +10,8 @@ interface Props {
   userName?: string;
   pinLength: number;
   biometric: boolean;
-  onPin: (pin: string) => Promise<{ ok: boolean; attemptsLeft: number }>;
+  /** attemptsLeft is -1 when the PIN could not be checked (offline); `error` then says why. */
+  onPin: (pin: string) => Promise<{ ok: boolean; attemptsLeft: number; error?: string }>;
   onBiometric: () => Promise<boolean>;
   onForgot: () => void;
 }
@@ -45,7 +46,9 @@ export function LockScreen({ loading, userName, pinLength, biometric, onPin, onB
         setShake(true);
         window.setTimeout(() => setShake(false), 400);
         setError(
-          res.attemptsLeft > 0
+          res.error
+            ? res.error
+            : res.attemptsLeft > 0
             ? `Wrong PIN. ${res.attemptsLeft} attempt${res.attemptsLeft === 1 ? '' : 's'} left before you are signed out.`
             : 'Too many wrong PINs. Signing you out…'
         );
@@ -185,7 +188,7 @@ export function LockScreen({ loading, userName, pinLength, biometric, onPin, onB
             <button
               type="button"
               onClick={() => {
-                if (confirm('Forgot your PIN? You will be signed out and can sign in again with an SMS code, Google or your password.')) onForgot();
+                if (confirm('Forgot your PIN? You will be signed out. Sign in again with Google or your password, then set a new PIN in Settings.')) onForgot();
               }}
               className="mt-6 text-xs font-medium text-cyan-400 hover:text-cyan-300 cursor-pointer"
             >
