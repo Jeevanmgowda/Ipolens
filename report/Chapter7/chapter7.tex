@@ -1,0 +1,85 @@
+\chapter{Results and Discussions}\label{chap:discussion}\thispagestyle{thesisstyle} %chapter head
+\graphicspath{{Chapter7/}}
+{\setstretch{1.5}
+%--------------------------------------------------------------------------------------
+% Team decision: this file is printed as Chapter 6 (it is included before Chapter6/chapter6
+% in Thesis.tex) so that the Conclusion is the last chapter.
+
+Chapter~\ref{chap:results} presented the results module by module. This chapter discusses them against the objectives of the project, compares IPOLENS with the existing tools reviewed in Chapter~\ref{chap:litreview}, and states the limits of what has been shown.
+
+\section{Achievement of the Specific Objectives}
+Table~\ref{tab:objectives} compares each specific objective of Section~\ref{sec:specific-objectives} with the result.
+
+\begin{table}[H]
+\centering
+\caption{Specific objectives and their status}
+\label{tab:objectives}
+\small
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{2.4cm}}
+\toprule
+\textbf{Obj.} & \textbf{What was delivered} & \textbf{Status} \\
+\midrule
+O1 & IPO radar for mainboard and SME issues across four lifecycle stages, with GMP history and category-wise subscription from InvestorGain, cross-checked against the BSE issue list; unknown values kept empty. & Implemented; refresh depends on scheduler secrets \\
+O2 & DRHP pipeline with section-aware chunking, hybrid retrieval with RRF, schema-validated fact extraction with page citations, and a rule-based rating out of 10 with a three-way verdict; document-only question answering. & Implemented; accuracy not evaluated \\
+O3 & Encrypted family PANs, duplicate-bid check, allocation suggestion, registrar resolution with deep links for three registrars, allotment alerts. Direct registrar queries implemented but disabled by default. & Implemented (deep-link path in use) \\
+O4 & CSV import for Zerodha, Groww, 5paisa and CAS-style exports, duplicate rows skipped, ISIN-first matching, P\&L and tax estimate, no broker credentials. & Implemented; PDF statements not supported \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Comparison with the Targets in the Synopsis}
+The project synopsis (September 2026) set measurable targets. Table~\ref{tab:synopsis} records each target against what can be shown today. Targets that have not been measured are reported as such, not as achieved.
+
+\begin{table}[H]
+\centering
+\caption{Synopsis targets and evidence}
+\label{tab:synopsis}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{5.2cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Target in the synopsis} & \textbf{Evidence in this report} \\
+\midrule
+IPO data validated against at least two public sources & InvestorGain and the BSE issue list are both used; no systematic comparison of the two has been recorded. \\
+DRHP analysis in under one minute per document & About 20 s according to the project documentation; not measured for this report. \\
+Verdict with Subscribe / Avoid / Neutral & Verdicts are ``Apply (long term)'', ``Apply for listing gains / with caution'' and ``Avoid'', which correspond to the three synopsis labels. \\
+Top three strengths and top three risks & The analysis lists risks with severity and growth drivers as part of the overview factor; whether exactly three of each are always shown \placeholder{VERIFY in the UI}. \\
+At least four family PAN profiles with relationship tags & Relationships Self, Spouse, Parent, Child, HUF and Other are supported; no upper limit of four is imposed. \\
+Duplicate applications blocked per PAN and issue & Implemented and tested (TC01). \\
+Deep links to three registrars & Link Intime, KFin Technologies and Bigshare Services are supported. \\
+Allotment text classification $\ge$95\% accuracy & Three unit tests pass; accuracy on a test set not measured. \\
+CSV/CAS import from at least three sources without credentials & Four CSV formats supported; NSDL/CDSL CAS PDFs are not parsed. \\
+ISIN matching $\ge$95\% accuracy & Eight unit tests pass; accuracy not measured. \\
+Usability study with at least ten users & Not conducted. \\
+DRHP output benchmarked against manual summaries & Not conducted. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent The pattern in Table~\ref{tab:synopsis} is clear: every functional target was built, while every target that needs an evaluation with real data or real users is still open. The project title refers to machine learning; the parts of the system that use learned models are the LLMs (for extraction and answers) and the embedding model (for retrieval), both used through APIs. The listing-gain estimator is a fixed-weight formula whose weights were not trained in this project (Section~\ref{sec:results-ml}).
+
+\section{Comparison with Existing Systems}
+Table~\ref{tab:existing} in Chapter~\ref{chap:litreview} compared the capabilities of IPOLENS with the categories of tools that a retail investor uses today. The results of Chapter~\ref{chap:results} support the following observations.
+\begin{itemize}
+  \item \textbf{One place instead of several.} IPO information, offer-document analysis, family applications, registrar links and holdings are available after one sign-in. Whether this actually saves time for investors has not been measured; that is the purpose of the usability study planned in the synopsis.
+  \item \textbf{Traceable analysis.} Existing IPO portals give opinions or ratings without showing which page of the prospectus supports them. In IPOLENS every factor score comes from a fixed rule applied to facts that each carry a page number, so a reader can check them. This follows the lesson of the studies reviewed in Chapter~\ref{chap:litreview} that LLM output on financial documents is uneven and should be verifiable~\cite{mohsin2025financialnlp,yang2024summarization}.
+  \item \textbf{Family-level view.} Broker applications show one account. IPOLENS records applications across family PANs regardless of broker and warns about duplicates before they are made.
+  \item \textbf{Allotment.} Registrar websites remain the authoritative source. IPOLENS does not replace them: with direct queries disabled it sends the user to the correct registrar page, so no PAN is sent to a registrar automatically and the registrars receive no automated load.
+  \item \textbf{Privacy.} Portfolio aggregators commonly link to the broker account. IPOLENS works from exported files only, and PANs are encrypted at rest.
+\end{itemize}
+
+\noindent No numerical comparison with existing tools (for example, accuracy of ratings or time per task) is made, because no such measurement was carried out.
+
+\section{Limitations}
+\begin{enumerate}
+  \item \textbf{No accuracy evaluation.} The correctness of the extracted DRHP facts, the registrar text classifier, ISIN matching and the listing-gain estimate has not been measured on real data.
+  \item \textbf{No user study.} The usability of the system has not been tested with users.
+  \item \textbf{Dependence on unofficial and third-party sources.} GMP is unofficial, InvestorGain and NSE pages can change format or block requests (NSE endpoints are blocked on some networks), and the free tiers of the LLM providers limit the system to 5 automatic and 20 on-demand analyses per day.
+  \item \textbf{Allotment results are not fetched automatically} in the deployed system, because direct registrar queries are disabled.
+  \item \textbf{Code quality.} The project overview lists some duplicated legacy code and very large user-interface components that should be split, and a small usability defect (the Escape key does not close the IPO detail pop-up).
+\end{enumerate}
+
+\section{Summary}
+The four specific objectives were implemented and the full automated test suite passes. The evaluation targets in the synopsis (accuracy on real data and a usability study) remain open, and the listing-gain estimator should not be presented as a validated model. The next chapter concludes the report and describes the work that remains.
+
+%--------------------------------------------------------------------------------------
+}

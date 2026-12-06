@@ -1,0 +1,118 @@
+\chapter*{}                  % Creates the chapter without displaying the title
+\addcontentsline{toc}{chapter}{APPENDIX E - CEP Self-Assessment Checklist}
+
+% Left-aligned APPENDIX E
+\noindent{\Huge\bfseries APPENDIX E}
+
+\vspace{4mm}
+\noindent{\Large\bfseries Complex Engineering Problem (CEP) Self-Assessment Checklist}
+\vspace{2mm}
+
+% NOTE FOR THE TEAM: the levels below are a DRAFT proposed from the evidence in this report.
+% Review every level with the guide, and lower any level the guide does not accept.
+% Page numbers are filled in automatically by LaTeX (compile twice).
+
+{\small
+\noindent Based on GAPC 4.0 and Washington Accord WP/WK. Levels: 0 = not addressed, 1 = partially addressed, 2 = substantially addressed, 3 = fully addressed. \textbf{Levels are a draft for review with the guide.} \placeholder{CONFIRM LEVELS WITH GUIDE}
+
+\begin{table}[H]
+\centering
+\caption*{Project details}
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X}
+\toprule
+Project title & \ProjectTitle \\
+Team members & \StudentOneName\ (\StudentOneUSN), \StudentTwoName\ (\StudentTwoUSN), \StudentThreeName\ (\StudentThreeUSN), \StudentFourName\ (\StudentFourUSN) \\
+Department & Computer Science and Engineering \\
+Project guide & \GuideName \\
+Academic year & 2026--27 \\
+SDG addressed & SDG 8, indicator 8.10.2 (indirect; see Appendix B) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection*{Section A: Problem characteristics (WP1 to WP7)}
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.8cm} >{\raggedright\arraybackslash}p{7.4cm} c >{\raggedright\arraybackslash}p{5.0cm}}
+\toprule
+\textbf{ID} & \textbf{What is demonstrated} & \textbf{Level} & \textbf{Evidence (Ch./Pg.)} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{ID} & \textbf{What is demonstrated} & \textbf{Level} & \textbf{Evidence (Ch./Pg.)} \\
+\midrule
+\endhead
+1.1 & Knowledge beyond coursework: retrieval-augmented generation, hybrid search and rank fusion, LLM structured extraction, authenticated encryption, IPO market rules & 2 & Ch.~\ref{chap:litreview}, p.~\pageref{chap:litreview}; Ch.~\ref{chap:impl}, p.~\pageref{chap:impl} \\
+1.2 & Algorithms formulated and applied: RRF retrieval, rule-based scoring, allotment gateway, duplicate check, listing-gain formula & 3 & Sec.~\ref{sec:algorithms}, p.~\pageref{sec:algorithms} \\
+2.1 & Technical conflicts: analysis speed vs.\ free-tier API cost (embeddings deferred; daily analysis caps); freshness vs.\ load on sources & 2 & Sec.~\ref{sec:sequence}, p.~\pageref{sec:sequence}; Ch.~\ref{chap:impl} \\
+2.2 & Non-technical issues: PAN privacy, registrar querying disabled by default, GMP shown as unofficial, model output not presented as advice & 2 & Ch.~\ref{chap:impl}; Ch.~\ref{chap:discussion}, p.~\pageref{chap:discussion} \\
+3.1 & No off-the-shelf tool covers the workflow; original pipeline and data design were needed & 2 & Ch.~\ref{chap:design}, p.~\pageref{chap:design} \\
+3.2 & Alternatives compared (model-set score vs.\ rule-based score; full document vs.\ retrieval) and choice justified; \textit{not yet validated on real data} & 1 & Ch.~\ref{chap:litreview}; Ch.~\ref{chap:discussion} \\
+4.1 & Context is not a textbook problem: Indian IPO process, family multi-PAN applications & 2 & Ch.~\ref{chap:intro}, p.~\pageref{chap:intro} \\
+4.2 & Literature survey and gap analysis & 3 & Sec.~\ref{sec:specific-objectives}, p.~\pageref{sec:specific-objectives} \\
+5.1 & Codes and standards: SEBI ICDR Regulations, NIST SP 800-38D, RFC 8018, OWASP Top 10, Digital Personal Data Protection Act~2023~\cite{dpdp2023} & 2 & Ch.~\ref{chap:intro}; Ch.~\ref{chap:impl} \\
+5.2 & Where codes do not cover the problem (unofficial GMP, automated registrar queries), the approach taken is explained & 1 & Ch.~\ref{chap:discussion} \\
+6.1 & Stakeholders identified: retail investors and families, registrars, data sources, regulator & 1 & Ch.~\ref{chap:intro}; Fig.~\ref{fig:dfd0} \\
+6.2 & Stakeholder needs gathered and prioritised: \textit{no survey or interviews recorded} & 0 & -- \\
+7.1 & Sub-systems and their dependencies shown & 3 & Fig.~\ref{fig:architecture}, Fig.~\ref{fig:dfd1}, p.~\pageref{fig:dfd1} \\
+7.2 & Sub-systems tested together (integration tests on an in-memory PostgreSQL; route access matrix); browser tests not run for this report & 2 & Sec.~\ref{sec:testresults}, p.~\pageref{sec:testresults} \\
+\bottomrule
+\end{longtable}
+
+\begin{table}[H]
+\centering
+\caption*{Presence of each characteristic}
+\begin{tabularx}{\textwidth}{l c >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{WP} & \textbf{Present?} & \textbf{Short justification} \\
+\midrule
+WP1 (compulsory) & Yes & RAG, rank fusion, structured LLM extraction, encryption and market rules applied \\
+WP2 & Yes & Cost vs.\ speed vs.\ freshness; privacy and regulatory constraints \\
+WP3 & Yes & Original pipeline design; validation still pending \\
+WP4 & Yes & Indian IPO workflow across family PANs is not a standard problem \\
+WP5 & Yes & Security standards and SEBI regulations identified \\
+WP6 & No & Stakeholder needs not formally gathered \\
+WP7 & Yes & Seven interdependent processes, tested together \\
+\midrule
+\multicolumn{3}{l}{Total WPs present (including WP1): 6 \quad Qualifies as CEP (WP1 + at least two more): Yes} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection*{Section B: Knowledge profile (WK1 to WK9)}
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.8cm} >{\raggedright\arraybackslash}p{7.4cm} c >{\raggedright\arraybackslash}p{5.0cm}}
+\toprule
+\textbf{ID} & \textbf{How the knowledge area was used} & \textbf{Level} & \textbf{Evidence (Ch./Pg.)} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{ID} & \textbf{How the knowledge area was used} & \textbf{Level} & \textbf{Evidence (Ch./Pg.)} \\
+\midrule
+\endhead
+WK1 & Social science: retail investor behaviour and the IPO allotment process & 1 & Ch.~\ref{chap:intro} \\
+WK2 & Mathematics and data: rank fusion, scoring rules, log-linear estimator, allotment odds & 2 & Sec.~\ref{sec:algorithms} \\
+WK3 & Engineering fundamentals: data modelling, DFD analysis, layered architecture & 2 & Ch.~\ref{chap:design} \\
+WK4 & Specialist knowledge: information retrieval, LLM integration, web security & 3 & Ch.~\ref{chap:design}; Ch.~\ref{chap:impl} \\
+WK5 & Resource use: deferred embeddings and caps to stay within free-tier limits & 1 & Sec.~\ref{sec:sequence} \\
+WK6 & Engineering practice: Next.js, PostgreSQL/pgvector, CI, automated testing, version control & 3 & Ch.~\ref{chap:impl} \\
+WK7 & Engineering in society: protection of personal financial data; not presenting estimates as advice & 2 & Ch.~\ref{chap:impl}; Ch.~\ref{chap:discussion} \\
+WK8 & Research literacy: review of current work on financial LLMs and RAG & 2 & Ch.~\ref{chap:litreview} \\
+WK9 & Ethics and inclusion: honest reporting of unmeasured results; mobile-friendly layout & 1 & Ch.~\ref{chap:discussion} \\
+\bottomrule
+\end{longtable}
+
+\subsection*{Declaration and verification}
+\begin{tabular}{l p{5cm} p{3.5cm} p{2.5cm}}
+\toprule
+ & \textbf{Name} & \textbf{Signature} & \textbf{Date} \\
+\midrule
+Student 1 & \StudentOneName & & \\[4mm]
+Student 2 & \StudentTwoName & & \\[4mm]
+Student 3 & \StudentThreeName & & \\[4mm]
+Student 4 & \StudentFourName & & \\[4mm]
+Project Guide & \GuideName & & \\[4mm]
+HOD & & & \\[4mm]
+\bottomrule
+\end{tabular}
+
+\vspace{4mm}
+\noindent Guide's remarks: \rule{11cm}{0.4pt}
+}

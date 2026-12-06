@@ -1,0 +1,54 @@
+\chapter{Introduction}\label{chap:intro}\thispagestyle{thesisstyle} %chapter head
+
+\graphicspath{{Chapter1/figures/}}
+{\setstretch{1.5}
+%--------------------------------------------------------------------------------------
+
+This chapter introduces the problem that IPOLENS addresses, the setting in which it is used, the reasons the team took up the project, and the objective of the work. It ends with the organisation of the rest of the report.
+
+\section{Background}
+An initial public offering (IPO) is the first sale of a company's shares to the public. In India, an issue is first described in a Draft Red Herring Prospectus (DRHP) filed with the Securities and Exchange Board of India (SEBI), and later in a Red Herring Prospectus (RHP) that adds the price band and issue dates. Investors bid through their brokers during a short subscription window, usually in one of three categories: retail individual investors, non-institutional investors (NII, split into small and big NII by application size) and qualified institutional buyers (QIB). When an issue is oversubscribed in the retail category, allotment is decided by a lottery among eligible applicants, and the result is published by the issue's registrar a few days after the issue closes~\cite{sebi_icdr2018}.
+
+Around each issue there is also an unofficial ``grey market premium'' (GMP), which is the premium at which the shares are informally traded before listing. GMP is not regulated or endorsed by SEBI or the exchanges, but many retail investors follow it, and research on Indian IPOs has used it as one of the inputs for predicting listing outcomes~\cite{ghosh2024multimodal}. SEBI itself has studied how investors behave in IPOs~\cite{sebi2024ipostudy}, which shows that the regulator regards retail participation in the primary market as a matter of interest.
+
+\section{Overview}
+IPOLENS is a web application for Indian retail investors that covers an IPO from discovery to the position held after listing. It is organised into five core modules, each aimed at one step of that journey:
+
+\begin{enumerate}
+  \item \textbf{IPO radar.} A list of upcoming, open, closed and recently listed mainboard and SME issues, with price band, lot size, issue size, GMP history and category-wise subscription. The data is synchronised on a schedule from InvestorGain and cross-checked against the BSE public-issue list.
+  \item \textbf{DRHP analyst.} An analysis of each issue's offer document (the RHP when available, otherwise the DRHP). Relevant passages are retrieved from the document, a large language model (LLM) extracts facts with page numbers, and a fixed set of rules turns these facts into a rating out of 10. Signed-in users can also ask questions that are answered only from the document.
+  \item \textbf{Family PAN manager.} A place to store the PANs of family members in encrypted form, record each application, warn about duplicate applications under the same PAN, and suggest how to spread bids across family members.
+  \item \textbf{Allotment checker.} For each issue, the correct registrar (Link Intime, KFin Technologies or Bigshare Services) and a direct link to its result page, a check across all family applications, and alerts when results are published.
+  \item \textbf{Portfolio tracker.} Import of holdings from broker CSV exports (Zerodha, Groww, 5paisa and CAS-style statements) without asking for broker login credentials, with profit-and-loss and tax-impact views.
+\end{enumerate}
+
+Supporting features include a live market page with quotes and candlestick charts for listed IPO stocks, a watchlist, an anchor lock-in tracker, in-app and browser push notifications, and a settings page. The system is a Next.js 16 application written in TypeScript and backed by a PostgreSQL database with the pgvector extension. Its design is described in Chapter~\ref{chap:design} and its implementation in Chapter~\ref{chap:impl}.
+
+\section{Motivation}
+The project grew out of difficulties the team members observed while applying for IPOs themselves and with their families. The main ones were:
+
+\begin{itemize}
+  \item Families often apply for the same issue from several PAN accounts (self, spouse, parents) to improve the chance of allotment. These applications were tracked on paper or in spreadsheets, which made mistakes such as a second application under the same PAN easy to make.
+  \item On allotment day, registrar websites are slow under heavy load, and the investor has to know which registrar handles the issue and enter the same details again for each PAN.
+  \item Judging whether an issue is worth applying for requires reading a DRHP or RHP that can run to several hundred pages of legal and financial text. Few retail investors can do this for every issue.
+  \item Tracking how allotted shares perform after listing usually means linking a third-party application to a broker account, which some investors are unwilling to do for privacy reasons.
+\end{itemize}
+
+These points are the team's own observations rather than survey results; the planned user study that would quantify them is discussed in Chapter~\ref{chap:conclusion}.
+
+\section{Problem Statement}
+The information and tasks a retail investor needs for one IPO application are spread across several independent services. IPO-information portals provide GMP and subscription data but do not track a family's applications or check allotment. Broker applications place bids and show one account's portfolio but do not combine applications made through other family members' brokers, and do not summarise offer documents. Registrar portals hold the authoritative allotment result but are separate for each registrar and require repeated data entry. Portfolio trackers that do combine holdings often ask for broker credentials.
+
+The problem addressed in this project is therefore to design and build a single, secure web application that brings together IPO discovery, offer-document analysis with traceable evidence, family application management with duplicate-bid checks, allotment verification, and credential-free portfolio tracking, while being honest about the limits of the data it uses.
+
+\section{Overall Objective of the Project}
+The overall objective is to build and evaluate a working prototype of IPOLENS that lets a retail investor follow an IPO from discovery to post-listing performance in one application. The prototype must use real public data rather than invented figures, keep personal data such as PANs protected, and show where each number or conclusion comes from. The specific objectives derived from the literature review are listed in Section~\ref{sec:specific-objectives}.
+
+\section{Summary}
+This chapter introduced the Indian IPO process, the fragmented set of services a retail investor currently relies on, and the five modules through which IPOLENS addresses this. It stated the problem and the overall objective of the project.
+
+\section{Organization of Report}
+The rest of this report is organised as follows. Chapter~\ref{chap:litreview} reviews related work on IPO prediction, financial language models and retrieval-augmented generation, compares existing IPO tools, and sets out the specific objectives. Chapter~\ref{chap:design} presents the system design, including the architecture, database design, data flow diagrams, UML diagrams and the main algorithms. Chapter~\ref{chap:impl} describes the implementation, the test cases and the data used. Chapter~\ref{chap:results} presents the results module by module. Chapter~\ref{chap:discussion} discusses the results against the objectives and compares IPOLENS with existing tools. Chapter~\ref{chap:conclusion} concludes the report and outlines future work.
+
+%--------------------------------------------------------------------------------------
+}

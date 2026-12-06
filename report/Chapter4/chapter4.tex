@@ -1,0 +1,131 @@
+\chapter{Implementation and Experimental Setup}\label{chap:impl}\thispagestyle{thesisstyle} %chapter head
+\graphicspath{{Chapter4/}}
+{\setstretch{1.5}
+%--------------------------------------------------------------------------------------
+
+This chapter describes how the design of Chapter~\ref{chap:design} was implemented, the environment in which it was built and tested, the test cases, and the data the system works with.
+
+\section{Development Environment and Technology Stack}
+Table~\ref{tab:stack} lists the main technologies, taken from \texttt{package.json} and the deployment configuration of the repository.
+
+\begin{table}[H]
+\centering
+\caption{Technology stack of IPOLENS}
+\label{tab:stack}
+\small
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Layer} & \textbf{Technology and purpose} \\
+\midrule
+Framework & Next.js 16 (App Router) with React 19 and TypeScript; Tailwind CSS 4 for styling \\
+Database & PostgreSQL on Supabase with the pgvector extension; Drizzle ORM and SQL migrations \\
+Cache and limits & Redis (Upstash) for rate limits, caches, locks and circuit-breaker state, with an in-memory fallback \\
+Language models & Groq (open-weight GPT-OSS models) for fact extraction and answers; Google Gemini (\texttt{gemini-embedding-001}, 768 dimensions) for embeddings \\
+Documents & \texttt{unpdf} for PDF text extraction; \texttt{zod} for validating model output and request bodies \\
+Charts & \texttt{lightweight-charts} (candlesticks) and \texttt{recharts} (GMP and P\&L charts) \\
+Notifications & In-app notifications and Web Push (\texttt{web-push}, VAPID keys) \\
+Market data & Upstox (when a token is configured), Yahoo Finance (delayed), NSE public endpoints \\
+Hosting and jobs & Vercel (Mumbai region), Vercel Cron for daily jobs, GitHub Actions for jobs every 15--30 minutes \\
+Testing & Vitest with PGlite (in-memory PostgreSQL with pgvector) for unit and integration tests; Playwright for browser tests \\
+Version control & Git and GitHub; continuous integration in \texttt{.github/workflows/ci.yml} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent The development machines used by the team were \placeholder{INSERT development machine OS, CPU, RAM and Node.js version}. The repository history contains 211 commits between 23 September 2026 and 5 December 2026.
+
+\section{Implementation of the Modules}
+
+\subsection{Request handling and security}
+All 61 API route handlers live under \texttt{src/app/api}. Before a handler runs, the request filter in \texttt{src/proxy.ts} gives the request an id, rejects cross-origin writes, caps the body size, and applies rate limits (10 per minute for authentication, 30 per minute for other writes, and 30 AI requests per hour per user). Each page response carries a Content Security Policy with a fresh nonce. Passwords are hashed with PBKDF2~\cite{rfc8018} and must be at least 10 characters long. Sessions are random tokens stored in \texttt{user\_sessions} and sent as HttpOnly cookies, with a 24-hour idle timeout. Outgoing requests to third-party hosts go through a \texttt{safeFetch} helper that accepts only HTTPS URLs on the standard port and refuses local, private and cloud-metadata addresses, including host names whose DNS answer points to such an address; this protects against server-side request forgery~\cite{owasp2021}. A security review of the code on 27 November 2026 (\texttt{docs/security/AUDIT\_2026-11-27.md}) recorded 32 findings (3 critical, 11 high, 10 medium, 8 low). The audit file records all 32 as addressed by 28 November 2026, with one (M10, credentials held by local developer scripts) only partly fixed; regression tests for the fixes are in the \texttt{securityRemediation} and \texttt{authHardening} test files.
+
+\subsection{IPO radar (objective O1)}
+The ingestion code in \texttt{src/lib/ingestion} reads InvestorGain's live IPO report and issue pages, parses the price band, lot size, issue size, dates, registrar, GMP and category-wise subscription, and upserts them into \texttt{ipos}, \texttt{ipo\_gmp\_history} and \texttt{ipo\_subscription}. The BSE public-issue list is used as a second source to confirm issues and their dates. Values that a source does not provide are stored as \texttt{null}, and the user interface shows them as not available. The lifecycle stage of each issue (upcoming, open, closed, listed) is computed from its dates in Indian Standard Time. A synchronisation job is started by the scheduler; page requests never trigger it.
+
+\subsection{DRHP analyst (objective O2)}
+The pipeline in \texttt{src/lib/services/drhp} follows Figure~\ref{fig:dfd2drhp} and Figure~\ref{fig:sequence}:
+\begin{enumerate}
+  \item \textbf{Select and download.} The RHP is used if its link is known, otherwise the DRHP. The file is downloaded through \texttt{safeFetch} with a size limit, and its SHA-256 hash is used to skip documents already processed.
+  \item \textbf{Extract and chunk.} Text is extracted page by page with \texttt{unpdf}. Pages are grouped into sections (for example ``Risk Factors'', ``Financial Information'', ``Basis for Offer Price'') and split into chunks of about 450 words with an 80-word overlap. A chunk never crosses a section boundary, and each chunk keeps its first and last page numbers.
+  \item \textbf{Index.} Chunks are stored with a PostgreSQL full-text vector. Embeddings are added later in batches, so analysis can begin with full-text search alone.
+  \item \textbf{Retrieve.} For each of the four factors, several queries are run with hybrid search and fused with RRF (Algorithm~\ref{alg:rrf}). Queries for financial tables give extra weight to chunks with many digits.
+  \item \textbf{Extract.} Four extraction calls run in parallel. Each asks the model to return JSON that matches a schema and to cite the page of every fact. The result is validated with \texttt{zod}; facts without a valid page are discarded.
+  \item \textbf{Score.} Algorithm~\ref{alg:score} computes the rating and verdict. The rating, the reasons and the citations are stored in \texttt{drhp\_analyses}.
+\end{enumerate}
+\noindent Signed-in users can also ask free-text questions. The question is answered only from retrieved chunks of that document, with page citations, and the model is told to say when the document does not contain the answer. On the free tiers of the LLM providers, the application limits itself to 5 automatic and 20 on-demand analyses per day.
+
+\subsection{Family PAN manager and applications (objective O3)}
+A PAN entered by the user is checked against the format \texttt{[A-Z]\{5\}[0-9]\{4\}[A-Z]}, encrypted with AES-256-GCM~\cite{nist_gcm} using a server-side key, and stored together with a masked value and an HMAC hash. The full PAN is decrypted only when it is needed for a registrar query and is never sent to the browser. When an application is recorded, Algorithm~\ref{alg:dup} checks for a previous application under the same PAN for the same issue. The allocation optimizer suggests how many lots to place on each PAN under three strategies (maximum probability, maximum expected profit, capital efficient), using the category limits described in Section~\ref{sec:algorithms}.
+
+\subsection{Allotment checker (objective O3)}
+The allotment engine in \texttt{src/lib/services/allotment/engine} implements Algorithm~\ref{alg:allot}. It has adapters for Link Intime, KFin Technologies and Bigshare Services. Each adapter can read the registrar's public list of companies (to resolve the registrar's id for the issue) and, when direct queries are enabled, query the result for a PAN. Direct queries are switched off by default (\texttt{REGISTRAR\_DIRECT\_QUERY=false}), so in the deployed system the user receives a one-click link to the registrar's result page. Users can follow an issue and receive one alert per channel (in-app and push) when its results are published.
+
+\subsection{Portfolio tracker (objective O4)}
+The portfolio importer (\texttt{src/services/brokerParser.ts}) detects the broker from the CSV header row (Zerodha, Groww, 5paisa or a CAS-style export) and maps the columns to a common holding format. Each holding is matched to a security by ISIN first, then by symbol or alias, then by normalised company name (\texttt{isinResolver.ts}); an ISIN must match the pattern \texttt{IN[A-Z0-9]\{9\}[0-9]}, and the resolver never invents one. Current prices come from the market-data layer, and the module computes profit and loss and an estimate of short-term capital gains tax. Only CSV files are supported; PDF statements are not parsed.
+
+\section{Experimental Setup}
+The system was tested at three levels.
+\begin{enumerate}
+  \item \textbf{Unit and integration tests} with Vitest. Database tests run against PGlite, an in-memory PostgreSQL that supports pgvector, so the real SQL migrations are applied and no external database is needed. Parsers are tested on responses captured from the real sources and stored in the repository. External services (LLMs, registrars) are replaced by test doubles.
+  \item \textbf{Browser tests} with Playwright (\texttt{e2e/smoke.spec.ts}, \texttt{e2e/mobile.spec.ts}) that load the built application and check the main pages, security headers and the mobile layout.
+  \item \textbf{Continuous integration} on every push: dependency audit, type check, lint, security tests, unit tests, production build, link check and Playwright tests.
+\end{enumerate}
+\noindent The unit and integration suite was run for this report on 6 December 2026 at commit \texttt{5b423da} with the command \texttt{npx vitest run}. The raw output is kept in \texttt{report/evidence/} (\texttt{vitest-run-2026-12-06.log} and \texttt{vitest-results-2026-12-06.json}). The Playwright tests were not run for this report \placeholder{RUN npx playwright test AND RECORD THE RESULT, or state that the CI run of date X passed}.
+
+\section{Test Cases}\label{sec:testcases}
+Table~\ref{tab:testcases} lists representative test cases from the suite. Each row names the test file, the condition tested and the expected behaviour; the result column is taken from the run described above.
+
+{\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.9cm} >{\raggedright\arraybackslash}p{3.0cm} >{\raggedright\arraybackslash}p{5.6cm} >{\centering\arraybackslash}p{1.4cm}}
+\caption{Representative test cases}\label{tab:testcases}\\
+\toprule
+\textbf{ID} & \textbf{Test file} & \textbf{Condition and expected behaviour} & \textbf{Result} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{ID} & \textbf{Test file} & \textbf{Condition and expected behaviour} & \textbf{Result} \\
+\midrule
+\endhead
+TC01 & duplicateBid & Second application with the same PAN for the same issue is blocked; PAN shown masked & Pass \\
+TC02 & duplicateBid & Invalid PAN format is rejected & Pass \\
+TC03 & allocationOptimizer & Small NII and big NII minimum lots computed from the Rs.~2 lakh and Rs.~10 lakh limits & Pass \\
+TC04 & allocationOptimizer & With no subscription data, odds are reported as unknown & Pass \\
+TC05 & allotmentGateway & A final result is stored once and served from cache afterwards & Pass \\
+TC06 & allotmentGateway & PENDING and MANUAL results are never cached & Pass \\
+TC07 & allotmentGateway & No registrar query before the allotment date & Pass \\
+TC08 & allotmentGateway & With direct queries disabled, the registrar link (Path B) is returned & Pass \\
+TC09 & allotmentGateway & Circuit breaker opens after repeated registrar failures & Pass \\
+TC10 & allotmentGateway & A user cannot check another user's application & Pass \\
+TC11 & allotmentGateway & An allotment alert is sent once per channel & Pass \\
+TC12 & allotmentScanner & Registrar text for allotted, not allotted and technical rejection is classified correctly & Pass \\
+TC13 & isinResolver & Resolution by ISIN, then symbol, then name; a conflicting ISIN wins over a symbol guess & Pass \\
+TC14 & brokerParser & Zerodha, Groww, 5paisa and CAS headers are detected and mapped & Pass \\
+TC15 & ingestion & InvestorGain parsers on captured real responses; upsert into PGlite & Pass \\
+TC16 & drhpPipeline & Chunks stay within sections and keep page numbers; scoring rules applied & Pass \\
+TC17 & mlModelAndSecurity & PBKDF2 hash verifies; AES-GCM detects a tampered ciphertext & Pass \\
+TC18 & routeAccessMatrix & Every protected API route refuses anonymous access (44 cases) & Pass \\
+TC19 & safeFetch & Non-HTTPS, loopback, private, metadata and credential-bearing URLs and private DNS answers are refused (39 cases) & Pass \\
+TC20 & marketHours & NSE market shown open from 09:15 to 15:30 IST on weekdays and closed otherwise & Pass \\
+\bottomrule
+\end{longtable}}
+
+\noindent The complete suite has 60 test files and 577 tests; all 577 passed in the run of 6 December 2026 (Chapter~\ref{chap:results}). These tests check that the code behaves as designed. They do not measure how accurate the system is on real-world data, which is discussed in Chapter~\ref{chap:discussion}.
+
+\section{Data Set}\label{sec:dataset}
+IPOLENS does not use a fixed training data set. It works on live public data collected by its own jobs:
+\begin{itemize}
+  \item \textbf{IPO records} from InvestorGain and the BSE public-issue list: issue details, dated GMP points and category-wise subscription. Number of issues tracked on 6 December 2026: 1031, as shown on the radar of the deployed site (Figure~\ref{fig:res-radar}); GMP points: \placeholder{INSERT count of ipo\_gmp\_history}.
+  \item \textbf{Offer documents}: RHP and DRHP PDFs published on the SEBI, BSE and NSE websites. Documents processed: \placeholder{INSERT count of drhp\_documents}; chunks indexed: \placeholder{INSERT count of drhp\_chunks}; analyses completed: \placeholder{INSERT count of drhp\_analyses with status READY}.
+  \item \textbf{Market quotes} for listed IPO stocks from Upstox and Yahoo Finance.
+  \item \textbf{Test fixtures} in the repository: captured InvestorGain and BSE responses, sample broker CSV files and registrar result texts, used only by the tests.
+\end{itemize}
+\noindent The listing-gain estimator has no training data in the repository. The file contains a list of four past IPOs (Tata Technologies, Bajaj Housing Finance, Hyundai Motor India and Swiggy) used as a reference set, which is too small to support any claim about accuracy.
+
+\section{Usage}
+The application is deployed at \url{https://ipolens-nu.vercel.app}. A visitor opens the home page and sees the IPO radar, grouped by lifecycle stage. Selecting an issue opens its details: price band, lot size, dates, registrar, GMP chart and subscription table, and, once an analysis is ready, the DRHP rating with the reasons and page citations for each factor. After signing up, the user can add family PANs in the PAN manager, record applications from the issue page (receiving a warning if the PAN already has an application for that issue), and see an allocation suggestion. On allotment day the allotment page lists all the family's applications for an issue with a link to the correct registrar page, and followers are alerted when results are out. The portfolio page accepts a broker CSV export and shows holdings, profit and loss, and the tax estimate. Screenshots of each of these screens are given in Chapter~\ref{chap:results}.
+
+\section{Summary}
+This chapter described the technology stack, the implementation of each module, the test setup, representative test cases, the data the system uses, and how a user works with the application.
+
+%--------------------------------------------------------------------------------------
+}

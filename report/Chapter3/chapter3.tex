@@ -1,0 +1,704 @@
+\chapter{Proposed Methodology/ System Design}\label{chap:design} %chapter head
+\graphicspath{{Chapter3/figures/}}
+{\setstretch{1.5}
+%--------------------------------------------------------------------------------------
+% All diagrams in this chapter are drawn from the IPOLENS source code (paths are given in
+% the text). They use Yourdon-DeMarco notation for DFDs, as recommended by the department's
+% DFD manual: rectangles = external entities, circles = processes, open boxes = data stores.
+
+\tikzset{
+  dfdproc/.style={circle, draw, thick, align=center, minimum size=2.1cm, inner sep=1pt, font=\scriptsize},
+  dfdent/.style={rectangle, draw, thick, align=center, minimum width=3cm, minimum height=0.9cm, font=\scriptsize, fill=gray!10},
+  dfdstore/.style={rectangle, draw=none, align=left, minimum width=3cm, minimum height=0.7cm, font=\scriptsize, inner xsep=4pt},
+  flow/.style={-{Stealth[length=2mm]}, thin},
+  lbl/.style={font=\tiny, fill=white, inner sep=1pt, align=center},
+  block/.style={rectangle, draw, rounded corners=2pt, align=center, font=\scriptsize, minimum height=0.8cm, text width=2.6cm},
+  layer/.style={rectangle, draw, dashed, rounded corners=4pt, inner sep=6pt},
+}
+% Draws the two horizontal lines and left edge of a Yourdon data store around node #1.
+\newcommand{\storelines}[1]{%
+  \draw[thick] (#1.north west) -- (#1.north east) (#1.south west) -- (#1.south east)
+               (#1.north west) -- (#1.south west);%
+}
+
+The design of IPOLENS follows the order recommended in the department's DFD manual: the problem and requirements (Chapters~\ref{chap:intro} and~\ref{chap:litreview}) come first, then the system architecture, the database design, the data flow diagrams, and finally the module-level design shown through UML diagrams and algorithms.
+
+\subsection*{System Architecture}
+Figure~\ref{fig:architecture} shows the layers of the system. All parts run inside one Next.js 16 application deployed on Vercel. Every request first passes through a request filter (\texttt{src/proxy.ts}) that assigns a request id, checks the origin, limits body size, applies rate limits and sets a per-request Content Security Policy. Route handlers under \texttt{src/app/api} call service modules in \texttt{src/lib}, which read and write a Supabase PostgreSQL database through the Drizzle ORM. Redis (Upstash) holds rate-limit counters, caches, locks and circuit-breaker state, and the code falls back to memory when Redis is not configured. Scheduled jobs are triggered by Vercel Cron (daily) and GitHub Actions (every 15 to 30 minutes), never by page requests.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[node distance=0.5cm]
+  % Client
+  \node[block, text width=12.5cm, fill=blue!5] (client) at (0,6.2) {\textbf{Browser (React 19 client)}\\ Radar $\cdot$ DRHP analyst $\cdot$ Family PANs $\cdot$ Allotment $\cdot$ Portfolio $\cdot$ Live market $\cdot$ Settings};
+  % Proxy
+  \node[block, text width=12.5cm, fill=orange!8] (proxy) at (0,4.9) {\textbf{Request filter} (\texttt{src/proxy.ts}): request id, CORS, body limits, rate limits, CSP nonce};
+  % API layer
+  \node[block, fill=green!6] (a1) at (-4.8,3.4) {IPO and market APIs\\ \texttt{api/ipos/**}, \texttt{api/market/**}};
+  \node[block, fill=green!6] (a2) at (-1.6,3.4) {DRHP APIs\\ \texttt{api/ipos/[symbol]/drhp}};
+  \node[block, fill=green!6] (a3) at (1.6,3.4) {PAN, application and allotment APIs};
+  \node[block, fill=green!6] (a4) at (4.8,3.4) {Auth, portfolio, notification and job APIs};
+  % Services
+  \node[block] (s1) at (-4.8,1.8) {Ingestion and IPO repository\\ \texttt{lib/ingestion}};
+  \node[block] (s2) at (-1.6,1.8) {DRHP pipeline\\ \texttt{lib/services/drhp}};
+  \node[block] (s3) at (1.6,1.8) {Allotment engine, duplicate check, optimizer};
+  \node[block] (s4) at (4.8,1.8) {Session, PAN encryption, P\&L, notifications};
+  % Data
+  \node[block, text width=5.5cm, fill=yellow!10] (pg) at (-2.2,0.1) {\textbf{PostgreSQL + pgvector} (Supabase)\\ 25 tables, accessed via Drizzle ORM};
+  \node[block, text width=3.6cm, fill=yellow!10] (redis) at (3.6,0.1) {\textbf{Redis} (Upstash)\\ rate limits, cache, locks};
+  % External
+  \node[block, text width=12.5cm, fill=gray!10] (ext) at (0,-1.5) {\textbf{External services:} InvestorGain and BSE (IPO data) $\cdot$ SEBI/BSE/NSE (offer documents) $\cdot$ Groq and Gemini (LLMs) $\cdot$ Link Intime, KFintech, Bigshare (registrars) $\cdot$ Upstox and Yahoo Finance (quotes)};
+  \node[block, text width=2.4cm, fill=red!5] (cron) at (7.9,4.15) {\textbf{Scheduler}\\ Vercel Cron, GitHub Actions};
+  % arrows
+  \draw[flow] (client) -- (proxy);
+  \foreach \n in {a1,a2,a3,a4} { \draw[flow] (proxy.south -| \n.north) -- (\n.north); }
+  \draw[flow] (a1) -- (s1); \draw[flow] (a2) -- (s2); \draw[flow] (a3) -- (s3); \draw[flow] (a4) -- (s4);
+  \draw[flow] (s1.south) -- (s1.south |- pg.north);
+  \draw[flow] (s2.south) -- (s2.south |- pg.north);
+  \draw[flow] (s3.south) -- (s3.south |- redis.north);
+  \draw[flow] (s4.south) -- (s4.south |- redis.north);
+  \draw[flow] (cron.west) -- (a4.east);
+  \draw[flow, dashed] (pg.south) -- (pg.south |- ext.north);
+  \draw[flow, dashed] (redis.south) -- (redis.south |- ext.north);
+\end{tikzpicture}}
+\caption{Layered architecture of IPOLENS (drawn from \texttt{src/} and \texttt{docs/PROJECT\_OVERVIEW.md})}
+\label{fig:architecture}
+\end{figure}
+
+\noindent Service modules also call the external services directly (for example, the DRHP pipeline calls the LLM providers); the dashed arrows only indicate that the data layer and the external services sit at the bottom of the stack. Figures~\ref{fig:gitdiagram} and~\ref{fig:gitdiagram2} give two alternative views of the same code, generated automatically from the repository with the gitdiagram tool (December 2026). Because they are generated, a few labels are approximate: for example, both label the IPO discovery screen \texttt{AiResearchView.tsx}, although the radar list is rendered by \texttt{LiveIpoRadar.tsx}.
+
+\evidencefigure{Chapter3/figures/gitdiagram-architecture.png}{\textwidth}{Component map of the IPOLENS repository by feature area (generated with gitdiagram.com, 5 Dec 2026)}{fig:gitdiagram}{gitdiagram export}
+
+\evidencefigure{Chapter3/figures/gitdiagram-modules.png}{0.85\textwidth}{Component map of IPOLENS by user-facing module (generated with gitdiagram.com, 2 Dec 2026)}{fig:gitdiagram2}{gitdiagram export}
+
+%======================================================================================
+\section{Database Design}\label{sec:db}
+The schema is defined in \texttt{src/db/schema.ts} and created by nine SQL migrations in \texttt{drizzle/} (\texttt{0000\_baseline} to \texttt{0008\_allotment\_link\_live}). It has 25 tables, grouped by domain in Table~\ref{tab:tables}. The tables do not declare foreign-key constraints; they are linked logically through \texttt{user\_id}, \texttt{symbol} or \texttt{ipo\_id}, and \texttt{document\_id}, and the application enforces ownership in its queries. Every table has row-level security enabled with no policies, and the default Supabase roles have no access (migrations 0003 and 0005), so the database can only be reached through the application's server-side connection.
+
+\begin{table}[H]
+\centering
+\caption{Database tables of IPOLENS by domain}
+\label{tab:tables}
+\small
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Domain} & \textbf{Tables (purpose)} \\
+\midrule
+IPO data & \texttt{ipos} (one row per issue; \texttt{raw} JSON keeps source links including RHP/DRHP), \texttt{ipo\_subscription} (category-wise subscription snapshots), \texttt{ipo\_gmp\_history} (dated GMP points with source), \texttt{exchange\_snapshots} \\
+Market & \texttt{market\_quotes}, \texttt{market\_ohlc}, \texttt{market\_watchlist}, \texttt{provider\_tokens} \\
+Users and auth & \texttt{users} (email, PBKDF2 password hash, role, hashed primary PAN), \texttt{user\_sessions} (random token, expiry, last seen) \\
+Applications & \texttt{family\_pans} (masked PAN, AES-256-GCM ciphertext, HMAC hash, relationship, broker), \texttt{ipo\_applications} (lots, shares, bid price, blocked amount, allotment status, attempts) \\
+Allotment & \texttt{allotment\_follows}, \texttt{allotment\_notes} \\
+Portfolio & \texttt{portfolio\_holdings} (ISIN, quantity, average and current price), \texttt{portfolio\_pnl\_journal} \\
+Notifications & \texttt{notifications}, \texttt{push\_subscriptions}, \texttt{notification\_log} \\
+DRHP and AI & \texttt{drhp\_documents}, \texttt{drhp\_pages}, \texttt{drhp\_chunks} (text, full-text vector, 768-dimension embedding), \texttt{drhp\_analyses} (status, result JSON), \texttt{gmp\_predictions}, \texttt{gmp\_models} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Figure~\ref{fig:er} shows the main entities and the logical relationships between them.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  ent/.style={rectangle, draw, thick, align=left, font=\scriptsize, inner sep=3pt, fill=white},
+  rel/.style={thin},
+  card/.style={font=\tiny, fill=white, inner sep=1pt}]
+  \node[ent] (users) at (0,6) {\textbf{users}\\ \underline{id}, email, password\_hash,\\ role, primary\_pan\_hash};
+  \node[ent] (sess) at (-5,6) {\textbf{user\_sessions}\\ \underline{id} (token), user\_id,\\ expires\_at, last\_seen\_at};
+  \node[ent] (pans) at (-5,3) {\textbf{family\_pans}\\ \underline{id}, user\_id, relationship,\\ pan (masked), pan\_encrypted,\\ pan\_hash, broker};
+  \node[ent] (apps) at (0,2.6) {\textbf{ipo\_applications}\\ \underline{id}, user\_id, pan\_id,\\ ipo\_symbol, category, lots,\\ bid\_price, blocked\_amount,\\ allotment\_status};
+  \node[ent] (ipos) at (5.5,2.6) {\textbf{ipos}\\ \underline{id}, symbol (unique), status,\\ price\_low/high, lot\_size,\\ registrar\_slug, allotment\_date, raw};
+  \node[ent] (gmp) at (10.5,4.4) {\textbf{ipo\_gmp\_history}\\ \underline{id}, ipo\_id, symbol,\\ gmp, source, recorded date};
+  \node[ent] (sub) at (10.5,1.6) {\textbf{ipo\_subscription}\\ \underline{id}, ipo\_id, symbol,\\ category multiples};
+  \node[ent] (doc) at (5.5,-1.2) {\textbf{drhp\_documents}\\ \underline{id}, symbol, sha256,\\ status};
+  \node[ent] (chunk) at (10.5,-1.6) {\textbf{drhp\_chunks}\\ \underline{id}, document\_id, section,\\ page\_start/end, content,\\ fts, embedding(768)};
+  \node[ent] (ana) at (5.5,-3.8) {\textbf{drhp\_analyses}\\ \underline{id}, document\_id, model,\\ status, result};
+  \node[ent] (hold) at (0,-1.2) {\textbf{portfolio\_holdings}\\ \underline{id}, user\_id, isin, symbol,\\ quantity, average\_buy\_price};
+  \node[ent] (notif) at (5.5,6) {\textbf{notifications}\\ \underline{id}, user\_id, symbol, read};
+  \node[ent] (follow) at (-5,-0.4) {\textbf{allotment\_follows}\\ \underline{id}, user\_id, symbol};
+  \draw[rel] (users) -- node[card, near start]{1} node[card, near end]{N} (sess);
+  \draw[rel] (users) -- node[card, near start]{1} node[card, near end]{N} (pans);
+  \draw[rel] (users) -- node[card, near start]{1} node[card, near end]{N} (apps);
+  \draw[rel] (pans) -- node[card, near start]{1} node[card, near end]{N} (apps);
+  \draw[rel] (ipos) -- node[card, near start]{1} node[card, near end]{N} (apps);
+  \draw[rel] (ipos) -- node[card, near start]{1} node[card, near end]{N} (gmp);
+  \draw[rel] (ipos) -- node[card, near start]{1} node[card, near end]{N} (sub);
+  \draw[rel] (ipos) -- node[card, near start]{1} node[card, near end]{N} (doc);
+  \draw[rel] (doc) -- node[card, near start]{1} node[card, near end]{N} (chunk);
+  \draw[rel] (doc) -- node[card, near start]{1} node[card, near end]{N} (ana);
+  \draw[rel] (users) -- node[card, near start]{1} node[card, near end]{N} (hold);
+  \draw[rel] (users) -- node[card, near start]{1} node[card, near end]{N} (notif);
+  \draw[rel] (users.south west) -- node[card, near start]{1} node[card, near end]{N} (follow);
+\end{tikzpicture}}
+\caption{Entity--relationship view of the main IPOLENS tables (logical relationships; derived from \texttt{src/db/schema.ts})}
+\label{fig:er}
+\end{figure}
+
+Three design decisions in the schema are worth noting.
+\begin{itemize}
+  \item \textbf{PANs are never stored in plain text.} \texttt{family\_pans} keeps a masked display value (\texttt{ABCDE****F}), the AES-256-GCM ciphertext~\cite{nist_gcm}, and an HMAC-SHA256 hash (\texttt{pan\_hash}) so the server can check ownership without decrypting.
+  \item \textbf{Unknown values stay empty.} IPO columns such as price band, lot size and dates are nullable, and the ingestion code writes \texttt{null} instead of a default when a source does not provide a value.
+  \item \textbf{Documents are de-duplicated.} \texttt{drhp\_documents} stores the SHA-256 hash of each downloaded PDF, so the same document is never parsed twice, and \texttt{drhp\_chunks} carries both a full-text vector and an embedding so that analysis can begin before embeddings are available.
+\end{itemize}
+
+%======================================================================================
+\section{Data Flow Diagrams}\label{sec:dfd}
+The data flow diagrams follow the department's DFD manual: a context diagram, a Level~1 diagram, and Level~2 diagrams for the two most complex processes. They use Yourdon--DeMarco notation~\cite{demarco1979structured}. Every flow between an external entity and a data store passes through a process.
+
+\subsection{Context Diagram (Level 0)}
+Figure~\ref{fig:dfd0} shows IPOLENS as a single process and the seven external entities it exchanges data with.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}
+  \node[dfdproc, minimum size=3.2cm, font=\small] (sys) at (0,0) {\textbf{0}\\ IPOLENS\\ System};
+  \node[dfdent] (inv) at (-7.5,0) {Investor};
+  \node[dfdent] (sch) at (-5,4.6) {Scheduler\\ (Vercel Cron,\\ GitHub Actions)};
+  \node[dfdent] (src) at (0,5.2) {IPO Data Sources\\ (InvestorGain, BSE)};
+  \node[dfdent] (mkt) at (5,4.6) {Market Data Providers\\ (Upstox, Yahoo Finance)};
+  \node[dfdent] (doc) at (7.5,1.4) {Offer Document Hosts\\ (SEBI, BSE, NSE)};
+  \node[dfdent] (llm) at (7.5,-1.6) {LLM Providers\\ (Groq, Gemini)};
+  \node[dfdent] (reg) at (0,-4.8) {Registrars\\ (Link Intime, KFintech,\\ Bigshare)};
+  \draw[flow] (inv.north east) to[bend left=12] node[lbl, above=1pt]{credentials, PAN and bid details,\\ analysis requests, questions, broker CSV} (sys.150);
+  \draw[flow] (sys.210) to[bend left=12] node[lbl, below=1pt]{IPO list, GMP, subscription, quotes,\\ DRHP rating with citations, duplicate-bid\\ warnings, allotment status and links,\\ alerts, holdings and P\&L} (inv.south east);
+  \draw[flow] (sch) -- node[lbl]{scheduled\\ job trigger} (sys.135);
+  \draw[flow] (src) -- node[lbl]{issue details, GMP,\\ subscription, issue list} (sys.north);
+  \draw[flow] (mkt) -- node[lbl]{quotes and\\ candles} (sys.45);
+  \draw[flow] (doc) -- node[lbl]{RHP / DRHP PDF} (sys.10);
+  \draw[flow] (sys.-15) to[bend left=10] node[lbl, above=2pt]{excerpts and prompts} (llm.west);
+  \draw[flow] (llm.south west) to[bend left=10] node[lbl, below=2pt]{extracted facts (JSON),\\ embeddings, answers} (sys.-40);
+  \draw[flow] (sys.-80) to[bend left=12] node[lbl, right=2pt]{PAN query\\ (only if enabled)} (reg.north east);
+  \draw[flow] (reg.north west) to[bend left=12] node[lbl, left=2pt]{allotment result,\\ public company list} (sys.-100);
+\end{tikzpicture}}
+\caption{Context diagram (Level 0 DFD) of IPOLENS}
+\label{fig:dfd0}
+\end{figure}
+
+\noindent The investor is the only human entity. The scheduler is treated as an external entity because the jobs are started by Vercel Cron and GitHub Actions, outside the application. The flow to the registrars exists only when direct registrar queries are enabled (\texttt{REGISTRAR\_DIRECT\_QUERY=true}); by default IPOLENS reads only the registrars' public company lists and sends the investor to the registrar's own page.
+
+\subsection{Level 1 DFD}
+Figure~\ref{fig:dfd1} decomposes the system into seven processes and seven data stores. Each process corresponds to a group of route handlers and services in the code, listed in Table~\ref{tab:processes}.
+
+\begin{figure}[p]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}
+  % Investor as a tall entity on the left
+  \node[dfdent, minimum width=1.6cm, minimum height=16.4cm] (inv) at (0,6.5) {\rotatebox{90}{\small INVESTOR}};
+  % Processes
+  \node[dfdproc] (p1) at (5,14)   {\textbf{1.0}\\ Authenticate\\ User};
+  \node[dfdproc] (p2) at (5,11.5) {\textbf{2.0}\\ Synchronise\\ IPO Data};
+  \node[dfdproc] (p3) at (5,9)    {\textbf{3.0}\\ Present IPO\\ Information};
+  \node[dfdproc] (p4) at (5,6.5)  {\textbf{4.0}\\ Analyse Offer\\ Document};
+  \node[dfdproc] (p5) at (5,4)    {\textbf{5.0}\\ Manage PANs and\\ Applications};
+  \node[dfdproc] (p6) at (5,1.5)  {\textbf{6.0}\\ Check Allotment\\ and Notify};
+  \node[dfdproc] (p7) at (5,-1)   {\textbf{7.0}\\ Track\\ Portfolio};
+  % Data stores
+  \node[dfdstore] (d1) at (10,14)  {D1 \quad Users and Sessions}; \storelines{d1}
+  \node[dfdstore] (d2) at (10,10)  {D2 \quad IPO Data}; \storelines{d2}
+  \node[dfdstore] (d5) at (10,8)   {D5 \quad Market Quotes}; \storelines{d5}
+  \node[dfdstore] (d3) at (10,5)   {D3 \quad DRHP Store}; \storelines{d3}
+  \node[dfdstore] (d4) at (10,3)   {D4 \quad PANs and Applications}; \storelines{d4}
+  \node[dfdstore] (d6) at (10,0.3) {D6 \quad Notifications}; \storelines{d6}
+  \node[dfdstore] (d7) at (10,-1)  {D7 \quad Portfolio Holdings}; \storelines{d7}
+  % External entities on the right
+  \node[dfdent] (sch) at (15.5,14.6) {Scheduler};
+  \node[dfdent] (mkt) at (15.5,12.7) {Market Data Providers};
+  \node[dfdent] (src) at (15.5,11.1) {IPO Data Sources};
+  \node[dfdent] (doc) at (15.5,7.4)  {Offer Document Hosts};
+  \node[dfdent] (llm) at (15.5,5.6)  {LLM Providers};
+  \node[dfdent] (reg) at (15.5,1.5)  {Registrars};
+  % Investor <-> processes (horizontal pairs)
+  \foreach \p/\y/\a/\b in {p1/14/{credentials}/{session status},
+                           p3/9/{IPO query}/{IPO list, GMP, quotes},
+                           p4/6.5/{request, question}/{rating, citations},
+                           p5/4/{PAN, bid details}/{warnings, allocation},
+                           p6/1.5/{IPO, PAN choice}/{status, link, alerts},
+                           p7/-1/{broker CSV}/{holdings, P\&L}} {
+    \draw[flow] (0.8,\y+0.25) -- node[lbl, above]{\a} (\p.west |- 0,\y+0.25);
+    \draw[flow] (\p.west |- 0,\y-0.25) -- node[lbl, below]{\b} (0.8,\y-0.25);
+  }
+  % Process <-> stores
+  \draw[flow, <->] (p1) -- node[lbl]{user, session} (d1);
+  \draw[flow] (p2) -- node[lbl, sloped]{IPO, GMP, subscription} (d2);
+  \draw[flow] (p2) -- node[lbl, sloped, near end]{quotes} (d5);
+  \draw[flow] (d2) -- node[lbl, sloped]{IPO records} (p3);
+  \draw[flow] (d5) -- node[lbl, sloped]{quotes} (p3);
+  \draw[flow] (d2) -- node[lbl, sloped, near start]{offer links} (p4);
+  \draw[flow, <->] (p4) -- node[lbl, sloped]{pages, chunks, analysis} (d3);
+  \draw[flow] (d2) -- node[lbl, sloped, near end]{price, lot size} (p5);
+  \draw[flow, <->] (p5) -- node[lbl, sloped]{encrypted PANs, bids} (d4);
+  \draw[flow, <->] (d4) -- node[lbl, sloped]{bids, results} (p6);
+  \draw[flow] (p6) -- node[lbl, sloped]{alert log} (d6);
+  \draw[flow, <->] (p7) -- node[lbl]{holdings} (d7);
+  % Externals -> processes
+  \draw[flow] (sch.west) -- node[lbl, sloped, near start]{job trigger} (p2);
+  \draw[flow] (mkt.west) -- node[lbl, sloped, near start]{quotes} (p2);
+  \draw[flow] (src.west) -- node[lbl, near start]{issue data, GMP} (p2);
+  \draw[flow] (doc.west) -- node[lbl, sloped, near start]{RHP/DRHP PDF} (p4);
+  \draw[flow] (p4.-5) -- node[lbl, sloped, near end, above]{excerpts, prompts} (llm.165);
+  \draw[flow] (llm.195) -- node[lbl, sloped, near start, below]{facts, embeddings} (p4.-25);
+  \draw[flow] (p6.east |- 0,1.75) -- node[lbl, near end, above]{PAN query} (reg.west |- 0,1.75);
+  \draw[flow] (reg.west |- 0,1.25) -- node[lbl, near start, below]{result, company list} (p6.east |- 0,1.25);
+\end{tikzpicture}}
+\caption{Level 1 DFD of IPOLENS}
+\label{fig:dfd1}
+\end{figure}
+
+\noindent The same scheduler also starts the DRHP analysis queue (process 4.0) and the allotment jobs (process 6.0); to keep the diagram readable, only the trigger to process 2.0 is drawn.
+
+\subsubsection*{Process descriptions}
+\begin{table}[H]
+\centering
+\caption{Level 1 processes and their implementation}
+\label{tab:processes}
+\small
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}p{3.2cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{No.} & \textbf{Process} & \textbf{Description and source} \\
+\midrule
+1.0 & Authenticate User & Signs users up and in with email and password (PBKDF2~\cite{rfc8018}) or a verified Google ID token, and issues an HttpOnly session cookie. \texttt{api/auth/*}, \texttt{lib/security/session.ts} \\
+2.0 & Synchronise IPO Data & Reads InvestorGain's live report and detail pages, cross-checks the BSE public-issue list, and refreshes delayed quotes for recently listed IPOs. \texttt{lib/ingestion/*}, \texttt{api/scraper/sync} \\
+3.0 & Present IPO Information & Serves IPO lists by lifecycle stage, details, GMP history, subscription and quotes, labelling each quote as live, delayed or stored. \texttt{api/ipos/**}, \texttt{api/market/**} \\
+4.0 & Analyse Offer Document & Downloads the RHP/DRHP, indexes it, retrieves evidence, extracts facts with an LLM and scores them; answers document-only questions. \texttt{lib/services/drhp/*} \\
+5.0 & Manage PANs and Applications & Stores encrypted family PANs, records bids, checks duplicate bids and suggests an allocation. \texttt{api/pans}, \texttt{api/applications}, \texttt{services/duplicateEnforcer.ts} \\
+6.0 & Check Allotment and Notify & Resolves the registrar, checks results (direct query or deep link), records final results once and sends alerts. \texttt{lib/services/allotment/engine/*} \\
+7.0 & Track Portfolio & Parses broker CSV exports, resolves ISINs and computes P\&L and tax impact. \texttt{api/portfolio/*}, \texttt{services/brokerParser.ts} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection*{Data store descriptions}
+\begin{table}[H]
+\centering
+\caption{Level 1 data stores}
+\label{tab:stores}
+\small
+\begin{tabularx}{\textwidth}{l l >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Id} & \textbf{Data store} & \textbf{Tables and contents} \\
+\midrule
+D1 & Users and Sessions & \texttt{users}, \texttt{user\_sessions}: accounts, password hashes, session tokens with idle timeout \\
+D2 & IPO Data & \texttt{ipos}, \texttt{ipo\_gmp\_history}, \texttt{ipo\_subscription}: issue calendar, prices, registrar, offer-document links, GMP and subscription history \\
+D3 & DRHP Store & \texttt{drhp\_documents}, \texttt{drhp\_pages}, \texttt{drhp\_chunks}, \texttt{drhp\_analyses}: document text, indexed chunks with embeddings, analysis results \\
+D4 & PANs and Applications & \texttt{family\_pans}, \texttt{ipo\_applications}, \texttt{allotment\_notes}: encrypted PANs, bids, allotment status \\
+D5 & Market Quotes & \texttt{market\_quotes}, \texttt{market\_ohlc}: last price, OHLC and candles for listed IPOs \\
+D6 & Notifications & \texttt{notifications}, \texttt{push\_subscriptions}, \texttt{notification\_log}: in-app alerts, push endpoints, delivery log \\
+D7 & Portfolio Holdings & \texttt{portfolio\_holdings}, \texttt{portfolio\_pnl\_journal}: imported holdings and listing-day P\&L \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Level 2 DFD: Analyse Offer Document (Process 4.0)}
+Figure~\ref{fig:dfd2drhp} decomposes process 4.0. Its inputs and outputs balance with the parent: the request from the investor, offer links from D2, the PDF from the document hosts and the facts from the LLM providers come in; the rating with citations goes to the investor and the stored results go to D3. Document-only questions follow the path 4.4 $\rightarrow$ 4.5 $\rightarrow$ 4.6 without re-indexing.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.92\textwidth}{!}{%
+\begin{tikzpicture}
+  \node[dfdent] (inv) at (-5.5,8) {Investor};
+  \node[dfdent] (doc) at (-5.5,5.5) {Offer Document Hosts};
+  \node[dfdent] (llm) at (-5.5,-0.75) {LLM Providers};
+  \node[dfdproc] (q1) at (0,8)    {\textbf{4.1}\\ Select Offer\\ Document};
+  \node[dfdproc] (q2) at (0,5.5)  {\textbf{4.2}\\ Download and\\ Register};
+  \node[dfdproc] (q3) at (0,3)    {\textbf{4.3}\\ Chunk and\\ Index};
+  \node[dfdproc] (q4) at (0,0.5)  {\textbf{4.4}\\ Retrieve\\ Evidence};
+  \node[dfdproc] (q5) at (0,-2)   {\textbf{4.5}\\ Extract\\ Facts};
+  \node[dfdproc] (q6) at (0,-4.5) {\textbf{4.6}\\ Score and\\ Store};
+  \node[dfdstore] (d2) at (5.5,8)    {D2 \quad IPO Data}; \storelines{d2}
+  \node[dfdstore] (d3a) at (5.5,5.5) {D3a \quad Documents, Pages}; \storelines{d3a}
+  \node[dfdstore] (d3b) at (5.5,1.75) {D3b \quad Chunks}; \storelines{d3b}
+  \node[dfdstore] (d3c) at (5.5,-4.5) {D3c \quad Analyses}; \storelines{d3c}
+  \draw[flow] (inv) -- node[lbl, above]{analysis request} (q1);
+  \draw[flow] (d2) -- node[lbl, above]{RHP / DRHP links} (q1);
+  \draw[flow] (q1) -- node[lbl, right]{selected document URL} (q2);
+  \draw[flow] (doc) -- node[lbl, above]{PDF / ZIP} (q2);
+  \draw[flow] (q2) -- node[lbl, above]{SHA-256, page text} (d3a);
+  \draw[flow] (d3a) -- node[lbl, sloped]{page text} (q3);
+  \draw[flow] (q3) -- node[lbl, sloped]{chunks, full-text vectors} (d3b);
+  \draw[flow] (d3b) -- node[lbl, sloped]{matching chunks} (q4);
+  \draw[flow] (llm.north east) -- node[lbl, sloped]{query embeddings} (q4.west);
+  \draw[flow] (q4) -- node[lbl, right]{ranked excerpts with pages} (q5);
+  \draw[flow] (q5.west) -- node[lbl, sloped, above]{excerpts, prompt} (llm.east);
+  \draw[flow] (llm.south east) -- node[lbl, sloped, below]{facts with page numbers} (q5.south west);
+  \draw[flow] (q5) -- node[lbl, right]{validated facts} (q6);
+  \draw[flow] (q6) -- node[lbl, above]{rating, reasons} (d3c);
+  \draw[flow] (q6.west) -- (-8,-4.5) -- node[lbl, sloped]{rating out of 10, verdict, page citations, answers} (-8,8) -- (inv.west);
+\end{tikzpicture}}
+\caption{Level 2 DFD for process 4.0, Analyse Offer Document (from \texttt{lib/services/drhp/pipeline.ts}, \texttt{document.service.ts}, \texttt{retriever.ts}, \texttt{analyst.service.ts}, \texttt{scoring.ts})}
+\label{fig:dfd2drhp}
+\end{figure}
+
+\subsection{Level 2 DFD: Check Allotment and Notify (Process 6.0)}
+Figure~\ref{fig:dfd2allot} decomposes process 6.0, following \texttt{lib/services/allotment/engine/gateway.ts}. The store D8 is local to this process: it is the Redis cache of final results and the per-PAN locks. D4 is drawn twice (marked $\ast$) to avoid crossing lines.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.92\textwidth}{!}{%
+\begin{tikzpicture}
+  \node[dfdent] (inv) at (-5.5,8) {Investor};
+  \node[dfdent] (reg) at (-5.5,0.5) {Registrars};
+  \node[dfdproc] (r1) at (0,8)    {\textbf{6.1}\\ Validate\\ Ownership};
+  \node[dfdproc] (r2) at (0,5.5)  {\textbf{6.2}\\ Check Cached\\ Result};
+  \node[dfdproc] (r3) at (0,3)    {\textbf{6.3}\\ Choose\\ Query Path};
+  \node[dfdproc] (r4) at (0,0.5)  {\textbf{6.4}\\ Query\\ Registrar};
+  \node[dfdproc] (r5) at (0,-2)   {\textbf{6.5}\\ Record Final\\ Result};
+  \node[dfdproc] (r6) at (0,-4.5) {\textbf{6.6}\\ Respond and\\ Notify};
+  \node[dfdstore] (d4) at (5.5,8)   {D4 \quad PANs, Applications}; \storelines{d4}
+  \node[dfdstore] (d8) at (5.5,5.5) {D8 \quad Result Cache, Locks}; \storelines{d8}
+  \node[dfdstore] (d2) at (5.5,3)   {D2 \quad IPO Data}; \storelines{d2}
+  \node[dfdstore] (d4b) at (5.5,-2) {D4$\ast$ \quad PANs, Applications}; \storelines{d4b}
+  \node[dfdstore] (d6) at (5.5,-4.5) {D6 \quad Notifications}; \storelines{d6}
+  \draw[flow] (inv) -- node[lbl, above]{IPO, PAN choice} (r1);
+  \draw[flow] (d4) -- node[lbl, above]{saved PANs, bids} (r1);
+  \draw[flow] (r1) -- node[lbl, right]{verified (IPO, PAN)} (r2);
+  \draw[flow, <->] (r2) -- node[lbl, above]{final result} (d8);
+  \draw[flow] (r2) -- node[lbl, right]{cache miss} (r3);
+  \draw[flow] (d2) -- node[lbl, above]{registrar, allotment date} (r3);
+  \draw[flow] (r3) -- node[lbl, right]{query allowed} (r4);
+  \draw[flow] (r4.150) -- node[lbl, above]{PAN query} (reg.20);
+  \draw[flow] (reg.-20) -- node[lbl, below]{allotment response} (r4.210);
+  \draw[flow] (r4) -- node[lbl, right]{ALLOTTED / NOT\_ALLOTTED} (r5);
+  \draw[flow] (r5) -- node[lbl, above]{status, shares, refund} (d4b);
+  \draw[flow] (r5.40) -- (7.6,-1.36) -- node[lbl, sloped]{final result} (7.6,5.5) -- (d8.east);
+  \draw[flow] (r5) -- node[lbl, right]{final result} (r6);
+  \draw[flow] (r3.west) .. controls (-2.6,2) and (-2.6,-3.5) .. node[lbl, pos=0.5]{deep link\\ (manual path)} (r6.north west);
+  \draw[flow] (r2.east) .. controls (2.6,4.5) and (2.6,-3.5) .. node[lbl, pos=0.55]{cached\\ result} (r6.north east);
+  \draw[flow] (r6) -- node[lbl, above]{alert log} (d6);
+  \draw[flow] (r6.west) -- (-8,-4.5) -- node[lbl, sloped]{status, registrar link, alert} (-8,8) -- (inv.west);
+\end{tikzpicture}}
+\caption{Level 2 DFD for process 6.0, Check Allotment and Notify}
+\label{fig:dfd2allot}
+\end{figure}
+
+\subsection{DFD Validation}
+Table~\ref{tab:dfdcheck} applies the validation checklist from the department's DFD manual to Figures~\ref{fig:dfd0}--\ref{fig:dfd2allot}.
+
+\begin{table}[H]
+\centering
+\caption{DFD validation checklist}
+\label{tab:dfdcheck}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}X c}
+\toprule
+\textbf{Check} & \textbf{Status} \\
+\midrule
+Context diagram shows the whole system as one process with all external entities & Yes \\
+All incoming and outgoing flows are labelled; no data stores in the context diagram & Yes \\
+Level 1 processes have unique numbers and verb--noun names & Yes \\
+All Level 1 data stores are identified and described (Table~\ref{tab:stores}) & Yes \\
+No direct entity--store, store--store or entity--entity flows & Yes \\
+Every process has at least one input and one output & Yes \\
+Level 2 diagrams use hierarchical numbering (4.1--4.6, 6.1--6.6) & Yes \\
+Level 2 inputs and outputs balance with the parent process & Yes (see text) \\
+One notation (Yourdon--DeMarco) used throughout & Yes \\
+All diagrams are titled and numbered & Yes \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%======================================================================================
+\section{Use Case Diagram}\label{sec:usecase}
+Figure~\ref{fig:usecase} shows the actors and their main use cases. An anonymous visitor can browse public IPO data; a signed-in investor can also use the features that involve personal data. Scheduled jobs act as a separate system actor.
+
+% Draws a UML stick-figure actor at coordinate #1 with label #2.
+\newcommand{\actor}[2]{%
+  \draw[thick] (#1) ++(0,0.55) circle (0.18);
+  \draw[thick] (#1) ++(0,0.37) -- ++(0,-0.5);
+  \draw[thick] (#1) ++(-0.3,0.2) -- ++(0.6,0);
+  \draw[thick] (#1) ++(0,-0.13) -- ++(-0.25,-0.35);
+  \draw[thick] (#1) ++(0,-0.13) -- ++(0.25,-0.35);
+  \node[actorlbl, below] at ($(#1)+(0,-0.5)$) {#2};}
+
+\begin{figure}[H]
+\centering
+\resizebox{0.95\textwidth}{!}{%
+\begin{tikzpicture}[
+  uc/.style={ellipse, draw, thick, align=center, font=\scriptsize, minimum width=3.6cm, minimum height=0.85cm},
+  actorlbl/.style={font=\scriptsize, align=center}]
+  \draw[thick, rounded corners] (-3.2,-6.2) rectangle (6.4,5.8);
+  \node[font=\small\bfseries] at (1.6,5.4) {IPOLENS};
+  \coordinate (vis) at (-6,3.6);  \actor{vis}{Visitor};
+  \coordinate (invc) at (-6,-1.6); \actor{invc}{Signed-in\\ Investor};
+  \coordinate (sch) at (9.4,0);  \actor{sch}{Scheduler\\ (system)};
+  \node[uc] (u1) at (0,4.5)  {Browse IPOs, GMP\\ and subscription};
+  \node[uc] (u2) at (0,3.2)  {View IPO details\\ and live quotes};
+  \node[uc] (u3) at (0,1.9)  {View DRHP rating\\ with citations};
+  \node[uc] (u4) at (0,0.6)  {Sign up / sign in};
+  \node[uc] (u5) at (0,-0.7) {Ask questions about\\ an offer document};
+  \node[uc] (u6) at (0,-2.0) {Manage family PANs\\ and applications};
+  \node[uc] (u7) at (0,-3.3) {Check allotment\\ for family};
+  \node[uc] (u8) at (0,-4.6) {Import portfolio\\ and view P\&L};
+  \node[uc] (u9) at (3.6,-0.7) {Get duplicate-bid\\ warning};
+  \node[uc] (u10) at (3.6,-3.3) {Receive allotment\\ alerts};
+  \node[uc] (u11) at (3.6,3.2) {Sync IPO data};
+  \node[uc] (u12) at (3.6,1.9) {Run DRHP\\ analysis queue};
+  \node[uc] (u13) at (3.6,-5.4) {Run allotment\\ checks and alerts};
+  \foreach \u in {u1,u2,u3,u4} \draw (-5.6,3.6) -- (\u.west);
+  \foreach \u in {u1,u2,u3,u5,u6,u7,u8} \draw (-5.6,-1.6) -- (\u.west);
+  \foreach \u in {u11,u12,u13} \draw (9.0,0) -- (\u.east);
+  \draw[dashed, -{Stealth[length=2mm]}] (u6) -- node[font=\tiny, above, sloped]{$\ll$include$\gg$} (u9);
+  \draw[dashed, -{Stealth[length=2mm]}] (u10) -- node[font=\tiny, above]{$\ll$extend$\gg$} (u7);
+\end{tikzpicture}}
+\caption{Use case diagram of IPOLENS}
+\label{fig:usecase}
+\end{figure}
+
+%======================================================================================
+\section{Activity Diagram}\label{sec:activity}
+Figure~\ref{fig:activity} shows the activity of checking allotment for one application, as implemented in \texttt{AllotmentGatewayService}. Only final outcomes (\texttt{ALLOTTED}, \texttt{NOT\_ALLOTTED}) are cached and stored, so a pending or manual result can be retried later.
+
+\begin{figure}[H]
+\centering
+\resizebox{!}{0.62\textheight}{%
+\begin{tikzpicture}[
+  act/.style={rectangle, rounded corners=6pt, draw, thick, align=center, font=\scriptsize, minimum width=4.2cm, minimum height=0.75cm},
+  dec/.style={diamond, draw, thick, align=center, font=\tiny, aspect=2.2, inner sep=1pt},
+  st/.style={circle, fill=black, minimum size=0.35cm, inner sep=0},
+  en/.style={circle, draw, thick, minimum size=0.45cm, inner sep=0, path picture={\fill (path picture bounding box.center) circle (0.13);}},
+  ar/.style={-{Stealth[length=2mm]}}]
+  \node[st] (s) at (0,0) {};
+  \node[act] (a1) at (0,-1.1) {Receive IPO symbol and PAN choice};
+  \node[dec] (d1) at (0,-2.6) {PAN owned by\\ user?};
+  \node[act] (rej) at (5,-2.6) {Refuse request (404)};
+  \node[dec] (d2) at (0,-4.3) {Final result\\ cached?};
+  \node[dec] (d3) at (0,-6.0) {Before allotment\\ date?};
+  \node[act] (pend) at (5,-6.0) {Return PENDING};
+  \node[dec] (d4) at (0,-7.7) {Direct query\\ enabled and\\ breaker closed?};
+  \node[act] (link) at (-5.2,-7.7) {Return registrar deep link\\ (MANUAL\_VERIFICATION)};
+  \node[dec] (d5) at (0,-9.5) {Per-PAN lock\\ acquired?};
+  \node[act] (a2) at (0,-11.0) {Query registrar adapter (8 s timeout)};
+  \node[dec] (d6) at (0,-12.6) {Final outcome?};
+  \node[act] (fail) at (-5.2,-12.6) {Record failure; open breaker\\ after 5 failures in 300 s};
+  \node[act] (a3) at (0,-14.1) {Persist result once, cache 24 h};
+  \node[act] (a4) at (0,-15.3) {Notify user once per channel};
+  \node[act] (ret) at (5,-15.3) {Return result to user};
+  \node[en] (e) at (5,-16.6) {};
+  \draw[ar] (s) -- (a1); \draw[ar] (a1) -- (d1);
+  \draw[ar] (d1) -- node[font=\tiny, above]{no} (rej);
+  \draw[ar] (d1) -- node[font=\tiny, right]{yes} (d2);
+  \draw[ar] (d2.east) -- node[font=\tiny, above, near start]{yes} (7.6,-4.3) |- (ret.east);
+  \draw[ar] (d2) -- node[font=\tiny, right]{no} (d3);
+  \draw[ar] (d3) -- node[font=\tiny, above]{yes} (pend);
+  \draw[ar] (d3) -- node[font=\tiny, right]{no} (d4);
+  \draw[ar] (d4) -- node[font=\tiny, above]{no} (link);
+  \draw[ar] (d4) -- node[font=\tiny, right]{yes} (d5);
+  \draw[ar] (d5.east) -- node[font=\tiny, above, near start]{no} (3.4,-9.5) |- (pend.south);
+  \draw[ar] (d5) -- node[font=\tiny, right]{yes} (a2);
+  \draw[ar] (a2) -- (d6);
+  \draw[ar] (d6) -- node[font=\tiny, above]{no} (fail);
+  \draw[ar] (fail) -- (link);
+  \draw[ar] (d6) -- node[font=\tiny, right]{yes} (a3);
+  \draw[ar] (a3) -- (a4); \draw[ar] (a4) -- (ret);
+  \draw[ar] (link.south) |- ($(ret.west)+(0,-0.25)$);
+  \draw[ar] (rej) -- (ret.north -| rej) ;
+  \draw[ar] (pend.east) -- ++(0.4,0) |- ($(ret.east)+(0,0.25)$);
+  \draw[ar] (ret) -- (e);
+\end{tikzpicture}}
+\caption{Activity diagram: checking allotment for one application (\texttt{lib/services/allotment/engine/gateway.ts})}
+\label{fig:activity}
+\end{figure}
+
+%======================================================================================
+\section{Sequence Diagram}\label{sec:sequence}
+Figure~\ref{fig:sequence} shows the sequence of messages when a DRHP analysis is run, from the trigger to the stored result.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  hd/.style={rectangle, draw, thick, align=center, font=\scriptsize, minimum width=2.2cm, minimum height=0.8cm, fill=gray!10},
+  msg/.style={-{Stealth[length=2mm]}, font=\tiny},
+  ret/.style={-{Stealth[length=2mm]}, dashed, font=\tiny}]
+  \foreach \x/\n/\t in {0/T/{Trigger\\ (cron or user)}, 2.8/P/{Pipeline}, 5.6/D/{Document\\ service}, 8.4/H/{Document\\ host}, 11.2/DB/{Postgres +\\ pgvector}, 14/R/{Retriever}, 16.8/L/{LLM\\ (Groq/Gemini)}, 19.6/S/{Scoring}} {
+    \node[hd] (\n) at (\x,0) {\t};
+    \draw[dashed, gray] (\x,-0.4) -- (\x,-13.2);
+  }
+  \draw[msg] (0,-1.0) -- node[above]{analyseIpo(symbol)} (2.8,-1.0);
+  \draw[msg] (2.8,-1.7) -- node[above]{download RHP, else DRHP} (5.6,-1.7);
+  \draw[msg] (5.6,-2.3) -- node[above]{GET PDF (safeFetch, size cap)} (8.4,-2.3);
+  \draw[ret] (8.4,-2.9) -- node[above]{PDF bytes} (5.6,-2.9);
+  \draw[msg] (5.6,-3.6) -- node[above]{store document and pages (dedupe by SHA-256)} (11.2,-3.6);
+  \draw[msg] (2.8,-4.4) -- node[above]{indexDocument} (5.6,-4.4);
+  \draw[msg] (5.6,-5.0) -- node[above]{insert chunks + full-text vectors} (11.2,-5.0);
+  \node[draw, font=\tiny, fill=white, align=left] at (9.8,-6.1) {\textbf{par} four extractions: offer, financials, valuation, overview};
+  \draw[msg] (2.8,-6.9) -- node[above]{retrieveMany(queries, sections)} (14,-6.9);
+  \draw[msg] (14,-7.5) -- node[above]{hybrid search, RRF $k=60$} (11.2,-7.5);
+  \draw[ret] (11.2,-8.1) -- node[above]{ranked chunks} (14,-8.1);
+  \draw[ret] (14,-8.7) -- node[above]{excerpts with page numbers} (2.8,-8.7);
+  \draw[msg] (2.8,-9.4) -- node[above]{extract facts as JSON (schema-constrained)} (16.8,-9.4);
+  \draw[ret] (16.8,-10.0) -- node[above]{facts with page citations (validated by zod)} (2.8,-10.0);
+  \draw[msg] (2.8,-10.8) -- node[above]{buildScorecard(facts)} (19.6,-10.8);
+  \draw[ret] (19.6,-11.4) -- node[above]{rating /10, verdict, reasons} (2.8,-11.4);
+  \draw[msg] (2.8,-12.2) -- node[above]{save to drhp\_analyses} (11.2,-12.2);
+  \draw[ret] (2.8,-12.9) -- node[above]{status READY} (0,-12.9);
+  \draw[dashed] (2.6,-6.5) rectangle (17.0,-10.3);
+\end{tikzpicture}}
+\caption{Sequence diagram of a DRHP analysis (\texttt{lib/services/drhp/pipeline.ts})}
+\label{fig:sequence}
+\end{figure}
+
+\noindent Embeddings are not created during this sequence. The chunks are searchable by full text as soon as they are stored, and embeddings are added later in small batches (\texttt{topUpEmbeddings}) to stay within the free-tier limits of the embedding API. The project documentation records that this change reduced a typical RHP analysis from about five minutes to about twenty seconds \placeholder{VERIFY: measure and record actual timings for a sample of documents}.
+
+%======================================================================================
+\section{Algorithms}\label{sec:algorithms}
+This section gives the main algorithms in pseudocode. Following the course notes on pseudocode~\cite{nishimura_pseudocode}, each algorithm states its inputs and outputs, uses $\gets$ for assignment, and leaves out detail that does not affect the logic (such as logging and error formatting).
+
+\subsection{Duplicate-bid check}
+An investor may submit only one application per PAN for an issue; IPOLENS warns before a second one is recorded (\texttt{services/duplicateEnforcer.ts}).
+
+\begin{algorithm}[H]
+\caption{CHECK\_DUPLICATE\_BID}
+\label{alg:dup}
+\begin{algorithmic}[1]
+\REQUIRE list $Applications$ of the user, chosen $PanId$, issue $Symbol$
+\ENSURE whether a duplicate exists, with a masked PAN in the message
+\STATE $S \gets$ \textsc{Upper}(\textsc{Trim}($Symbol$))
+\FORALL{$A$ in $Applications$}
+  \IF{\textsc{Upper}($A.symbol$) $= S$ \textbf{and} $A.panId = PanId$}
+    \RETURN (\TRUE, \textsc{MaskPan}($A.pan$))
+  \ENDIF
+\ENDFOR
+\RETURN (\FALSE, ---)
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Hybrid retrieval with Reciprocal Rank Fusion}
+Each question to the offer document is answered from the best-matching chunks of that document only (\texttt{lib/services/drhp/retriever.ts}). Keyword and vector rankings are fused with RRF~\cite{cormack2009rrf}.
+
+\begin{algorithm}[H]
+\caption{HYBRID\_RETRIEVE}
+\label{alg:rrf}
+\begin{algorithmic}[1]
+\REQUIRE document $D$, query text $Q$, optional query embedding $E$, result count $k$ (default 8)
+\ENSURE up to $k$ chunks of $D$ ordered by fused score
+\STATE $T \gets$ OR-query of the distinct words of $Q$ with at least 3 letters, without stop words (at most 14)
+\STATE $L \gets$ chunks of $D$ matching $T$, ranked by full-text rank, first $4k$
+\IF{$E$ is given}
+  \STATE $V \gets$ chunks of $D$ that have embeddings, ranked by cosine distance to $E$, first $4k$
+\ELSE
+  \STATE $V \gets [\,]$ \COMMENT{full-text only before embeddings exist}
+\ENDIF
+\FORALL{chunk $c$ in $L \cup V$}
+  \STATE $score(c) \gets \frac{1}{60 + rank_V(c)} + \frac{1}{60 + rank_L(c)}$ \COMMENT{a missing rank contributes 0}
+\ENDFOR
+\RETURN the $k$ chunks with the highest $score$
+\end{algorithmic}
+\end{algorithm}
+
+\noindent When several queries are run for one factor, \textsc{RetrieveMany} takes the results round-robin by rank, so that every query keeps its best excerpt even when the total is capped at 14 chunks.
+
+\subsection{Rule-based scoring of an offer document}\label{sec:algo-scoring}
+The LLM returns facts only; Algorithm~\ref{alg:score} turns them into a rating (\texttt{lib/services/drhp/scoring.ts}). Each of the four factors is worth 2.5 points. Algorithm~\ref{alg:valuation} shows one factor in full; the others follow the same pattern with the rules summarised in Table~\ref{tab:scoring}.
+
+\begin{algorithm}[H]
+\caption{SCORE\_VALUATION}
+\label{alg:valuation}
+\begin{algorithmic}[1]
+\REQUIRE issue P/E at the upper price band $P$ (or computed from price and EPS), list of listed peers' P/E ratios $Peers$
+\ENSURE score in $[0, 2.5]$ with reasons
+\IF{$P$ is unknown}
+  \RETURN 0.5
+\ENDIF
+\STATE $M \gets$ \textsc{Median}(positive values in $Peers$)
+\IF{$M$ is unknown}
+  \RETURN 1.0
+\ENDIF
+\STATE $premium \gets (P / M - 1) \times 100$
+\IF{$premium \le -20$} \STATE $s \gets 2.5$
+\ELSIF{$premium \le 0$} \STATE $s \gets 2.0$
+\ELSIF{$premium \le 25$} \STATE $s \gets 1.25$
+\ELSIF{$premium \le 50$} \STATE $s \gets 0.75$
+\ELSE \STATE $s \gets 0.25$
+\ENDIF
+\RETURN $s$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{BUILD\_SCORECARD}
+\label{alg:score}
+\begin{algorithmic}[1]
+\REQUIRE extracted facts $F$ (offer structure, financials, valuation, overview)
+\ENSURE total rating out of 10 and verdict
+\STATE $total \gets$ \textsc{ScoreOffer}($F$) $+$ \textsc{ScoreFinancials}($F$) $+$ \textsc{ScoreValuation}($F$) $+$ \textsc{ScoreOverview}($F$)
+\IF{$total \ge 7$}
+  \STATE $verdict \gets$ ``Apply (long term)''
+\ELSIF{$total \ge 5$}
+  \STATE $verdict \gets$ ``Apply only for listing gains / with caution''
+\ELSE
+  \STATE $verdict \gets$ ``Avoid''
+\ENDIF
+\RETURN ($total$, $verdict$)
+\end{algorithmic}
+\end{algorithm}
+
+\begin{table}[H]
+\centering
+\caption{Scoring rules of the four factors (each out of 2.5)}
+\label{tab:scoring}
+\small
+\begin{tabularx}{\textwidth}{l >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Factor} & \textbf{Rule} \\
+\midrule
+Offer structure & Offer-for-sale share of the issue: $\le$25\% $\to$ 2.5, $\le$50\% $\to$ 1.75, $\le$75\% $\to$ 1.0, else 0.5; $-0.25$ if promoters sell and OFS share exceeds 25\%. Split not found $\to$ 1.0. \\
+Financials (last 3 full years) & $+0.75$ if latest profit after tax (PAT) $>0$; $+0.5$ if PAT improved; revenue CAGR $\ge$15\% $\to +0.5$, $\ge$5\% $\to +0.25$; $+0.5$ if latest operating cash flow $>0$; $+0.25$ if cumulative cash flow $\ge$70\% of cumulative PAT; $-0.25$ if debt/equity $>1.5$. Fewer than two years $\to$ 0.75. \\
+Valuation & Algorithm~\ref{alg:valuation}. \\
+Risks and growth & $2.5 - 0.4\times$(high-severity risks) $- 0.15\times$(medium-severity risks); $-0.25$ for material litigation; $-0.25$ for high customer concentration; $+0.25$ for two or more growth drivers; minimum 0.25. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Allotment check}
+Algorithm~\ref{alg:allot} summarises the gateway decision shown in Figure~\ref{fig:activity}.
+
+\begin{algorithm}[H]
+\caption{CHECK\_ALLOTMENT}
+\label{alg:allot}
+\begin{algorithmic}[1]
+\REQUIRE issue $I$, PAN $p$ owned by the user
+\ENSURE status in \{ALLOTTED, NOT\_ALLOTTED, PENDING, MANUAL\_VERIFICATION\_REQUIRED\}
+\STATE $h \gets$ \textsc{HashPan}($p$)
+\IF{cache holds a final result for $(I, h)$}
+  \RETURN cached result
+\ENDIF
+\IF{today (IST) $<$ $I.allotmentDate$}
+  \RETURN PENDING
+\ENDIF
+\IF{direct query disabled \textbf{or} breaker for $I.registrar$ is open}
+  \RETURN MANUAL\_VERIFICATION\_REQUIRED with registrar link
+\ENDIF
+\IF{\textbf{not} \textsc{AcquireLock}($I, h$, 30 s)}
+  \RETURN PENDING \COMMENT{another check is running}
+\ENDIF
+\STATE $r \gets$ \textsc{RegistrarAdapter}($I.registrar$).\textsc{CheckStatus}($I.companyId$, $p$) with 8 s timeout
+\IF{$r$ is MANUAL\_VERIFICATION\_REQUIRED}
+  \STATE \textsc{RecordFailure}($I.registrar$) \COMMENT{breaker opens after 5 failures in 300 s}
+\ELSIF{$r$ is ALLOTTED \textbf{or} NOT\_ALLOTTED}
+  \STATE store $r$ once; cache $r$ for 24 h; notify the user once
+\ENDIF
+\STATE \textsc{ReleaseLock}($I, h$)
+\RETURN $r$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Family allocation suggestion}
+For each family PAN, the optimizer (\texttt{lib/services/allocation-optimizer.service.ts}) computes the minimum lots for each investor category from the price and lot size: one lot for retail, the smallest number of lots above Rs.~2 lakh for small NII and above Rs.~10 lakh for big NII. When subscription data is available, the chance of allotment in a category with subscription multiple $m$ is estimated as $1$ if $m \le 1$ and $1/m$ otherwise; when it is not available, the odds are reported as unknown rather than assumed. Under the ``capital efficient'' strategy one retail lot is placed on each PAN while the budget allows, because a retail applicant's chance in an oversubscribed lottery does not rise with more lots.
+
+\subsection{Listing-gain estimate}\label{sec:algo-mlgain}
+The IPO detail view shows a model-based listing-gain estimate from \texttt{services/mlListingGainModel.ts}, and the live-market list uses the same model in place of GMP when no market GMP is available, labelled ``GMP (model estimate)''. It is a linear model with log-transformed subscription terms:
+\begin{equation}
+\hat{y} = b_0 + w_g\,g + w_q \ln(1+q) + w_n \ln(1+n) + w_r \ln(1+r) + w_s\,(\log_{10} S - 2.5) + w_m\,m + w_{e}\,[\text{SME}] - u
+\label{eq:mlgain}
+\end{equation}
+where $g$ is the GMP as a percentage of the issue price, $q$, $n$, $r$ are the QIB, NII and retail subscription multiples (zero before bidding opens), $S$ is the issue size in crore, $m$ is the 30-day market momentum, $u$ is a penalty when retail or NII subscription is below 1, and the result is clipped to $[-20, 90]$ for SME issues and $[-25, 150]$ for mainboard issues. The weights ($b_0=1.45$, $w_g=0.52$, $w_q=7.85$, $w_n=3.10$, $w_r=1.25$, $w_s=-4.50$, $w_m=1.15$, $w_e=3.50$) are fixed constants in the code. They were not fitted by the team within this project \placeholder{CONFIRM the source of these weights}, and their accuracy has not been validated on an independent data set (see Section~\ref{sec:results-ml}).
+
+\section{Summary}
+This chapter presented the architecture of IPOLENS, its database design, the context, Level~1 and Level~2 data flow diagrams with process and data store descriptions, the use case, activity and sequence diagrams, and the main algorithms. The next chapter describes how this design was implemented and tested.
+
+}

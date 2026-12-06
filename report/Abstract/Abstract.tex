@@ -1,0 +1,20 @@
+\begin{center}\vspace{1.5in}
+\bfseries\LARGE{ABSTRACT} \\
+\end{center}\vspace{0.2in}
+%\begin{abstract}
+
+\normalsize{\begin{spacing}{1.5}
+% ----------------------------------------------------------------------
+\noindent
+A retail investor who applies for an Indian initial public offering (IPO) usually has to visit several unconnected places: news portals for the grey market premium (GMP), exchange pages for subscription figures, a several-hundred-page offer document for the fundamentals, a registrar website for the allotment result, and a broker application for the holding after listing. When the same family applies through several PANs, the bids are usually tracked by hand. IPOLENS is a web application that brings these steps into one place. It is built with Next.js 16, React 19 and TypeScript, and stores its data in PostgreSQL with the pgvector extension.
+
+The system has five main modules. An IPO radar synchronises issue details, GMP history and category-wise subscription for mainboard and SME issues from public sources on a schedule. A DRHP analyst downloads an issue's offer document, splits it into page-numbered chunks, retrieves the relevant passages with a hybrid full-text and vector search fused by Reciprocal Rank Fusion, and asks a large language model to extract facts with page citations. A fixed, rule-based scorer then turns these facts into a rating out of 10 across four factors (offer structure, financials, valuation against peers, and risks), so the language model never sets the score. A family PAN manager stores PANs encrypted with AES-256-GCM, warns about duplicate applications under one PAN, and suggests how to spread bids across family members. An allotment module maps each issue to its registrar, gives a one-click link to the registrar's result page, and alerts followers when results are published; direct registrar queries are implemented but switched off by default. A portfolio module imports broker CSV files and computes profit and loss. A regression-style estimator with fixed weights gives a labelled listing-gain estimate where no market GMP is available.
+
+The implementation is covered by 577 automated unit and integration tests in 60 test files, all of which passed on 6 December 2026. Accuracy targets stated in the project synopsis, such as allotment-text classification and ISIN matching accuracy, and the planned user study, have not yet been measured; they are reported as open items.
+
+\vspace{3mm}
+\noindent\textbf{Keywords:} IPO, retrieval-augmented generation, hybrid search, prospectus analysis, multi-PAN tracking, web application.
+
+\end{spacing}}
+	
+%\end{abstract}

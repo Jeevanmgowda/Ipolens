@@ -1,0 +1,155 @@
+\chapter{Results, Analysis and Discussion}\label{chap:results}\thispagestyle{thesisstyle} %chapter head
+\graphicspath{{Chapter5/}}
+{\setstretch{1.5}
+%--------------------------------------------------------------------------------------
+
+This chapter presents the results of the project module by module: what each module produces, screenshots of the working system, and the outcome of the automated tests. The results are discussed against the objectives, and compared with existing tools, in Chapter~\ref{chap:discussion}.
+
+% Screenshots radar, ipo-detail, gmp, drhp-analyst-page, allotment and portfolio were taken
+% from the deployed site (https://ipolens-nu.vercel.app) while signed out, on 6 Dec 2026.
+% Every other \evidencefigure prints a red placeholder box until the named file is saved in
+% Chapter5/figures/. Signed-in screens need a team member's account: use test PANs only and
+% crop out e-mail addresses.
+
+\section{Automated Test Results}\label{sec:testresults}
+The full unit and integration suite was run on 6 December 2026 at commit \texttt{5b423da} (Section~\ref{sec:testcases}). All 577 tests in 60 test files passed, with no failures and no skipped tests; the run took 120.6 seconds. Table~\ref{tab:testsummary} groups the test files by module, and Figure~\ref{fig:testchart} shows the same numbers as a chart.
+
+\begin{table}[H]
+\centering
+\caption{Automated test results by module (run of 6 December 2026)}
+\label{tab:testsummary}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.6cm} >{\raggedright\arraybackslash}X c c c}
+\toprule
+\textbf{Module} & \textbf{Main test files} & \textbf{Files} & \textbf{Tests} & \textbf{Passed} \\
+\midrule
+Security and authentication & routeAccessMatrix, safeFetch, auth, authHardening, securityRemediation*, sessionIdleAndPanHash & 12 & 203 & 203 \\
+Market data & liveMarket, upstox*, marketHours, watchlistDetails & 10 & 91 & 91 \\
+DRHP analyst and AI & drhpPipeline, drhpLlmProviders, drhpAnalyst, drhpRagService, aiPrediction, mlModelAndSecurity & 9 & 79 & 79 \\
+IPO radar and data & ingestion, ipoSync, ipoMarketData, anchorLockIn, ipoServiceFallback & 12 & 77 & 77 \\
+PANs, applications and allotment & allotmentJobs, allotmentAdapters, allotmentGateway, allocationOptimizer, duplicateBid & 9 & 67 & 67 \\
+Infrastructure & observability, backendDecoupling, dbSchema & 5 & 32 & 32 \\
+Portfolio & brokerParser, isinResolver, portfolioPanRepository & 3 & 28 & 28 \\
+\midrule
+\textbf{Total} & & \textbf{60} & \textbf{577} & \textbf{577} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  xbar, xmin=0, xmax=230, width=0.8\textwidth, height=7cm,
+  bar width=10pt, enlarge y limits=0.1,
+  xlabel={Number of tests (all passed)},
+  symbolic y coords={Portfolio,Infrastructure,{PANs, applications, allotment},{IPO radar and data},{DRHP analyst and AI},{Market data},{Security and authentication}},
+  ytick=data, yticklabel style={font=\small},
+  nodes near coords, nodes near coords align={horizontal}, every node near coord/.append style={font=\small},
+]
+\addplot[fill=gray!40] coordinates {(28,Portfolio) (32,Infrastructure) (67,{PANs, applications, allotment}) (77,{IPO radar and data}) (79,{DRHP analyst and AI}) (91,{Market data}) (203,{Security and authentication})};
+\end{axis}
+\end{tikzpicture}
+\caption{Number of automated tests per module in the run of 6 December 2026}
+\label{fig:testchart}
+\end{figure}
+
+\noindent More than a third of the tests (203 of 577) cover security and authentication. This reflects the security review of November 2026: each fixed finding was given a regression test that fails on the code before the fix. The 44 cases of the route access matrix check that every protected API route refuses a request without a valid session.
+
+These results show that the code behaves as its tests specify. They are not a measure of real-world accuracy: the parsers are tested on a limited set of captured responses, and the LLM calls are replaced by test doubles. The browser tests (Playwright) and the continuous-integration run are not included in these numbers \placeholder{INSERT Playwright / CI result with date, or remove this sentence}.
+
+\section{IPO Radar}
+The screenshots in this chapter marked ``deployed site'' were taken from the public deployment of IPOLENS at \url{https://ipolens-nu.vercel.app} on 6 December 2026, without signing in. Figure~\ref{fig:res-radar} shows the IPO radar. At that time it tracked 1031 mainboard and SME issues: 6 open, 11 upcoming, 6 recently closed and 1008 listed. For each issue the card shows the lifecycle stage, exchange, price band, lot size, category-wise subscription, the latest GMP with its source and time (for example ``InvestorGain $\cdot$ 08:20 am''), and the stored DRHP rating. Where no market GMP exists, the summary card labels the figure ``Model estimate''. Figure~\ref{fig:res-detail} shows the detail view of one issue, with the issue structure, bidding window, allotment and listing dates, the designated registrar, and subscription by category with its timestamp. Figure~\ref{fig:res-gmp} shows the GMP trend of the same issue, marked as an unofficial indicator with its source.
+
+\evidencefigure{Chapter5/figures/radar.png}{0.95\textwidth}{IPO radar on the deployed site (6 Dec 2026)}{fig:res-radar}{screenshot of the IPO radar}
+
+\evidencefigure{Chapter5/figures/ipo-detail.png}{0.95\textwidth}{Issue detail view with category-wise subscription and registrar (deployed site, 6 Dec 2026)}{fig:res-detail}{screenshot of an IPO detail view}
+
+\evidencefigure{Chapter5/figures/gmp.png}{0.95\textwidth}{GMP trend of an issue, labelled as an unofficial indicator with its source (deployed site, 6 Dec 2026)}{fig:res-gmp}{screenshot of the GMP trend view}
+
+\noindent The number of stored GMP points and the period over which they were collected are \placeholder{INSERT count of ipo\_gmp\_history and its date range}. The scheduled GitHub Actions jobs need the \texttt{APP\_URL} and \texttt{CRON\_SECRET} repository secrets, which were not yet set when the project overview was last updated, so the frequent refreshes depend on that configuration \placeholder{CONFIRM whether the secrets are now set}.
+
+\section{DRHP Analyst}
+Figure~\ref{fig:res-drhpPage} shows the DRHP analyst page. An issue is chosen from the lifecycle lists or by search; a document can also be uploaded or pasted. Running an analysis requires signing in, and the ratings already computed are shown on the radar cards (Figure~\ref{fig:res-radar}, for example ``DRHP 3.4/10''). Figure~\ref{fig:res-drhp} shows a completed analysis. The rating out of 10 is broken down into the four factors of Table~\ref{tab:scoring}, each with its reasons and the page numbers of the offer document that support them. Figure~\ref{fig:res-qa} shows a question answered from the document with citations.
+
+\evidencefigure{Chapter5/figures/drhp-analyst-page.png}{0.95\textwidth}{DRHP analyst page (deployed site, signed out, 6 Dec 2026)}{fig:res-drhpPage}{screenshot of the DRHP analyst page}
+
+\evidencefigure{Chapter5/figures/drhp-analysis.png}{0.9\textwidth}{DRHP analysis with factor scores, verdict and page citations}{fig:res-drhp}{screenshot (signed in) of a completed DRHP analysis for a real issue, with the score breakdown and citations}
+
+\evidencefigure{Chapter5/figures/drhp-qa.png}{0.9\textwidth}{Question answered from the offer document with page citations}{fig:res-qa}{screenshot of a question and its cited answer on the DRHP page}
+
+\noindent Table~\ref{tab:drhpsample} is for a small set of analyses, so that the reader can see the output for real issues. The team should fill it from the stored analyses and check two or three cited pages per issue against the PDF.
+
+\begin{table}[H]
+\centering
+\caption{Sample DRHP analyses \protect\placeholder{FILL FROM drhp\_analyses}}
+\label{tab:drhpsample}
+\small
+\begin{tabular}{l c c c c c l}
+\toprule
+\textbf{Issue} & \textbf{Offer} & \textbf{Financials} & \textbf{Valuation} & \textbf{Risks} & \textbf{Total} & \textbf{Verdict} \\
+\midrule
+\placeholder{ISSUE 1} & -- & -- & -- & -- & -- & -- \\
+\placeholder{ISSUE 2} & -- & -- & -- & -- & -- & -- \\
+\placeholder{ISSUE 3} & -- & -- & -- & -- & -- & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent The project documentation records that a typical RHP analysis takes about 20 seconds once the document is downloaded, after embeddings were moved out of the critical path; this figure has not been measured for this report \placeholder{MEASURE: time from start to READY for 5 documents, report mean and range}. The accuracy of the extracted facts has not been compared with a manual reading of the documents (Chapter~\ref{chap:discussion}).
+
+\section{Family PAN Manager and Applications}
+Figure~\ref{fig:res-pans} shows the PAN manager, where each PAN is displayed only in masked form, and Figure~\ref{fig:res-dup} the warning shown when a second application is recorded under the same PAN for the same issue. Tests TC01--TC04 and TC17 (Table~\ref{tab:testcases}) confirm the duplicate check, the PAN format check, the category limits used by the allocation optimizer, and that a modified ciphertext is detected.
+
+\evidencefigure{Chapter5/figures/pan-manager.png}{0.9\textwidth}{Family PAN manager with masked PANs}{fig:res-pans}{screenshot of the PAN manager with test PANs only (never real PANs)}
+
+\evidencefigure{Chapter5/figures/duplicate-warning.png}{0.7\textwidth}{Duplicate-bid warning for a second application under the same PAN}{fig:res-dup}{screenshot of the duplicate-bid warning}
+
+\section{Allotment Checker}
+Figure~\ref{fig:res-allot} shows the allotment page. For the selected issue it shows the allotment and listing dates, the registrar (here MUFG Intime India, formerly Link Intime) and an ``Open registrar site'' button. Signed-in users can check their own PAN or the family's saved PANs, see their results, set alerts and paste a result copied from the registrar's page. The page states that the PAN is sent only to that issue's registrar, is not stored by the check, and is shown masked. Whether direct registrar queries are enabled on this deployment is \placeholder{CONFIRM the value of REGISTRAR\_DIRECT\_QUERY in production}; with the default setting the result is confirmed on the registrar's page. Tests TC05--TC12 confirm the gateway behaviour of Algorithm~\ref{alg:allot}, including that no result is cached unless it is final, and that a user cannot check another user's application.
+
+\evidencefigure{Chapter5/figures/allotment.png}{0.95\textwidth}{Allotment check page with the issue's registrar and registrar link (deployed site, signed out, 6 Dec 2026)}{fig:res-allot}{screenshot of the allotment page}
+
+\noindent The project synopsis set a target of at least 95\% accuracy for classifying registrar result text. The registrar text scanner is covered by three tests (allotted, not allotted, technical rejection), but its accuracy has not been measured on a set of real registrar pages \placeholder{MEASURE or state as future work}.
+
+\section{Portfolio Tracker}
+Figure~\ref{fig:res-portfolio} shows the demat portfolio page before any file is imported: the ``Import Broker CSV'' action and the tax estimate, which computes short-term or long-term capital gains tax and cess on a listing gain. Figure~\ref{fig:res-portfolio2} shows holdings after a sample CSV file is imported. Tests TC13 and TC14 confirm broker detection and ISIN resolution on the sample files in the repository.
+
+\evidencefigure{Chapter5/figures/portfolio.png}{0.95\textwidth}{Demat portfolio page with the tax estimate, before import (deployed site, 6 Dec 2026)}{fig:res-portfolio}{screenshot of the portfolio page}
+
+\evidencefigure{Chapter5/figures/portfolio-imported.png}{0.9\textwidth}{Portfolio tracker after importing a sample broker CSV file}{fig:res-portfolio2}{screenshot (signed in) of the portfolio page after importing a sample CSV; use sample data, not a real account}
+
+\noindent The synopsis also set a target for ISIN matching accuracy. It has not been measured; the resolver is tested on 8 cases.
+
+\section{Listing-Gain Estimate}\label{sec:results-ml}
+The IPO detail view has an ``ML Gain Model'' tab (Figure~\ref{fig:res-detail}) that shows a listing-gain estimate from Equation~\eqref{eq:mlgain} with the contribution of each input, and the lists show the estimate as a ``Model estimate'' when no market GMP is available. The tab carries a ``58\% Better'' badge and displays comparison figures (a mean absolute error of 14.8 percentage points for GMP alone and 6.2 for the model, a 58.1\% reduction). These numbers are constants in \texttt{mlListingGainModel.ts}; they are not computed by the application, and the reference set in the file contains only four IPOs, which are not independent of the model. The test named ``superior accuracy over naive GMP on historical benchmark'' checks these constants, not a measured result. \textbf{The report therefore makes no claim about the accuracy of this estimate.} A proper evaluation would need a held-out set of past IPOs with their GMP, subscription and actual listing gains (Chapter~\ref{chap:conclusion}).
+
+\section{Security Results}
+Table~\ref{tab:securityresults} summarises the security controls and the evidence for each.
+
+\begin{table}[H]
+\centering
+\caption{Security controls and evidence}
+\label{tab:securityresults}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.2cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Control} & \textbf{Evidence} \\
+\midrule
+PAN encryption (AES-256-GCM) and HMAC hash & mlModelAndSecurity, sessionIdleAndPanHash tests \\
+Password hashing (PBKDF2, minimum 10 characters) & auth, mlModelAndSecurity tests \\
+Session idle timeout (24 h), HttpOnly cookies & sessionIdleAndPanHash, authHardening tests \\
+Access control on every protected route & routeAccessMatrix (44 cases) \\
+Server-side request forgery protection & safeFetch (39 cases) \\
+Rate limits and Content Security Policy & securityHardening, securityRemediationHigh tests \\
+Database access only through the server & Row-level security enabled, default roles revoked (migrations 0003, 0005) \\
+Security review & 32 findings recorded on 27 Nov 2026; all recorded as addressed by 28 Nov 2026, one partly \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Summary}
+All 577 automated tests passed, and each module produces the output described in its design. The measurements that would show how well the system works on real data (accuracy of extracted facts, registrar text classification, ISIN matching, the listing-gain estimate, and user feedback) have not yet been made; they are listed with the other open items in the next two chapters.
+
+%--------------------------------------------------------------------------------------
+}
