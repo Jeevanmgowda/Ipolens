@@ -56,6 +56,8 @@ const MATRIX: Record<string, Access> = {
   'POST /api/auth/google': 'public',
   'GET /api/auth/google/nonce': 'public',
   'POST /api/auth/signout': 'public',
+  'POST /api/auth/otp/send': 'public', // SMS code; per-number + per-IP limits, Indian mobiles only; purpose 'link' needs a session
+  'POST /api/auth/otp/verify': 'public', // per-code attempt cap + per-number throttle; purpose 'link' needs a session
   'GET /api/auth/upstox/callback': 'public', // redirect alias to the guarded callback
 
   // Signed-in user only

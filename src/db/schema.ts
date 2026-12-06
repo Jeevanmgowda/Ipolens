@@ -205,7 +205,7 @@ export const usersTable = pgTable('users', {
   termsAccepted: boolean('terms_accepted').default(true),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
-  phone: varchar('phone', { length: 20 }),
+  phone: varchar('phone', { length: 20 }).unique(),                 // Verified mobile number (E.164, +91…) for OTP sign-in
   whatsappOptIn: boolean('whatsapp_opt_in').notNull().default(false), // unused: WhatsApp alerts were removed
 });
 
@@ -217,6 +217,18 @@ export const sessionsTable = pgTable('user_sessions', {
   createdAt: timestamp('created_at').notNull().defaultNow(),
   lastSeenAt: timestamp('last_seen_at').notNull().defaultNow(),    // Idle timeout: sessions unused for 24 h are revoked
 });
+
+// 12b. Mobile OTP challenges (SMS sign-in). Only an HMAC of the code is stored.
+export const phoneOtpChallengesTable = pgTable('phone_otp_challenges', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  phone: varchar('phone', { length: 20 }).notNull(),               // E.164 number the code was sent to
+  codeHash: varchar('code_hash', { length: 64 }).notNull(),        // HMAC-SHA256(challenge id, phone, code)
+  purpose: varchar('purpose', { length: 16 }).notNull(),           // 'signin' | 'link'
+  attempts: integer('attempts').notNull().default(0),
+  expiresAt: timestamp('expires_at').notNull(),
+  consumedAt: timestamp('consumed_at'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+}, (t) => [index('phone_otp_challenges_phone_idx').on(t.phone, t.createdAt)]);
 
 // 13. In-App & Multi-Channel Notifications Table
 export const notificationsTable = pgTable('notifications', {

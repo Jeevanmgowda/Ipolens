@@ -8,6 +8,8 @@ import { Footer } from '@/components/Footer';
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, SITE_URL } from '@/lib/site';
 import { ACCENT_COOKIE, MODE_COOKIE, MODE_THEME_COLOR, parseAccent, parseMode } from '@/lib/theme';
 import { MOTION_COOKIE } from '@/lib/client/preferences';
+import { APP_LOCK_COOKIE } from '@/lib/client/appLock';
+import { AppLockProvider } from '@/context/AppLockContext';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -64,7 +66,10 @@ export default async function RootLayout({
   await connection();
   // Theme comes from a cookie so the first paint already uses the saved choice.
   const { mode, accent } = await readTheme();
-  const reduceMotion = (await cookies()).get(MOTION_COOKIE)?.value === 'reduce';
+  const cookieStore = await cookies();
+  const reduceMotion = cookieStore.get(MOTION_COOKIE)?.value === 'reduce';
+  // App lock is set up on this device: cover the page until the PIN is checked on the client.
+  const appLockOn = cookieStore.get(APP_LOCK_COOKIE)?.value === '1';
   return (
     <html
       lang="en-IN"
@@ -77,8 +82,10 @@ export default async function RootLayout({
       <body className="min-h-full flex flex-col bg-canvas text-slate-100 font-sans overflow-x-hidden">
         <AuthProvider>
           <ToastProvider>
-            <div className="flex flex-1 flex-col">{children}</div>
-            <Footer />
+            <AppLockProvider initialLocked={appLockOn}>
+              <div className="flex flex-1 flex-col">{children}</div>
+              <Footer />
+            </AppLockProvider>
           </ToastProvider>
         </AuthProvider>
       </body>

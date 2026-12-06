@@ -25,6 +25,7 @@ import {
 import { NotificationDrawer } from '@/components/notifications/NotificationDrawer';
 import { MarketIndexTicker } from '@/components/MarketIndexTicker';
 import { useToast } from '@/components/ui/Toast';
+import { accountContactLabel } from '@/lib/security/phone';
 
 export type ActiveTab = 'radar' | 'analyst' | 'pans' | 'allotment' | 'portfolio' | 'watchlist' | 'lockin';
 
@@ -196,7 +197,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   >
                     <div className="p-2.5 border-b border-white/10">
                       <p className="text-xs font-semibold text-white truncate">{user.name}</p>
-                      <p className="text-[11px] text-slate-400 font-mono truncate">{user.email}</p>
+                      <p className="text-[11px] text-slate-400 font-mono truncate">{accountContactLabel(user)}</p>
                       <div className="mt-1.5 flex flex-wrap items-center gap-2">
                         <span className="text-[11px] text-slate-400">{user.investorCategory} investor</span>
                         {user.primaryPan && <span className="text-[11px] text-slate-400 font-mono">PAN: {user.primaryPan}</span>}

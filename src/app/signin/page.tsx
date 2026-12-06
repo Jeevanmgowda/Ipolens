@@ -9,6 +9,9 @@ import { GoogleAuthPayload } from '@/types/auth';
 import { AuthShell } from '@/components/auth/AuthShell';
 import { GoogleAuthModal } from '@/components/auth/GoogleAuthModal';
 import { GoogleGIcon } from '@/components/auth/GoogleGIcon';
+import { PhoneOtpForm } from '@/components/auth/PhoneOtpForm';
+import { AuthMethodTabs, type AuthMethod } from '@/components/auth/AuthMethodTabs';
+import { accountContactLabel } from '@/lib/security/phone';
 import {
   Lock,
   Mail,
@@ -24,6 +27,7 @@ export default function SignInPage() {
   const router = useRouter();
   const { signIn, signInWithGoogle, isAuthenticated, user } = useAuth();
 
+  const [method, setMethod] = useState<AuthMethod>('phone');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -34,6 +38,15 @@ export default function SignInPage() {
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [googleError, setGoogleError] = useState<string | null>(null);
+
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    // Sent here by the app lock after too many wrong PINs.
+    if (new URLSearchParams(window.location.search).get('locked') === '1') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the browser-only URL once after mount
+      setNotice('You were signed out after too many wrong app-lock PINs. Sign in again to continue.');
+    }
+  }, []);
 
   const forgotTriggerRef = useRef<HTMLButtonElement>(null);
   const forgotDialogRef = useRef<HTMLDivElement>(null);
@@ -146,16 +159,23 @@ export default function SignInPage() {
       <div className="space-y-1">
         <h2 className="text-xl font-semibold text-white tracking-tight">Sign in to your account</h2>
         <p className="text-xs text-slate-400">
-          Sign in with Google or email.
+          Sign in with your mobile number, Google or email.
         </p>
       </div>
+
+      {notice && (
+        <div role="status" className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-amber-200 text-xs">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span className="leading-relaxed">{notice}</span>
+        </div>
+      )}
 
       {/* Already signed-in helper */}
       {isAuthenticated && user && (
         <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2 text-emerald-300 min-w-0">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span className="truncate">Signed in as {user.email}</span>
+            <span className="truncate">Signed in as {accountContactLabel(user)}</span>
           </div>
           <Link
             href="/"
@@ -189,13 +209,25 @@ export default function SignInPage() {
       <div className="relative flex items-center">
         <div className="flex-1 border-t border-white/[0.08]" />
         <span className="px-3 text-[11px] font-mono text-slate-500">
-          or with email
+          or
         </span>
         <div className="flex-1 border-t border-white/[0.08]" />
       </div>
 
+      <AuthMethodTabs
+        value={method}
+        onChange={(m) => {
+          setMethod(m);
+          setError(null);
+        }}
+      />
+
+      {method === 'phone' && (
+        <PhoneOtpForm showRememberMe onSuccess={() => router.push('/')} />
+      )}
+
       {/* Error Banner */}
-      {error && (
+      {method === 'email' && error && (
         <div
           role="alert"
           className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-start gap-2.5 text-rose-300 text-xs"
@@ -206,6 +238,7 @@ export default function SignInPage() {
       )}
 
       {/* Email / Password Form */}
+      {method === 'email' && (
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label htmlFor="signin-email" className="block text-xs font-medium text-slate-300 mb-1.5">
@@ -291,6 +324,7 @@ export default function SignInPage() {
           )}
         </button>
       </form>
+      )}
 
       <p className="text-center text-xs text-slate-400 pt-2 border-t border-white/[0.07]">
         New to IPOLENS?{' '}
@@ -331,6 +365,7 @@ export default function SignInPage() {
                 <p>Self-service email password resets are not configured on this server.</p>
                 <ul className="list-disc pl-5 space-y-1.5 text-slate-400">
                   <li>If you created your account with Google, click &ldquo;Continue with Google&rdquo;.</li>
+                  <li>If your mobile number is on your account, sign in with &ldquo;Mobile OTP&rdquo; instead.</li>
                   <li>
                     Otherwise{' '}
                     {CONTACT_EMAIL ? (

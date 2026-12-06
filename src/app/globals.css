@@ -411,3 +411,10 @@ h2 {
 :root[data-mode='light'] .brand-logo {
   filter: invert(1) hue-rotate(180deg);
 }
+
+/* App lock: wrong-PIN shake */
+@keyframes applock-shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-8px); }
+  40%, 80% { transform: translateX(8px); }
+}
