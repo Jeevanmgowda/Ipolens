@@ -128,7 +128,7 @@ export function NotificationSettings() {
         <Switch
           label="Push alerts on this device"
           checked={Boolean(pushHere)}
-          disabled={busy || pushHere === null || !settings?.pushConfigured || (!pushHere && !pushPublicKey)}
+          disabled={busy || pushHere === null || !settings?.pushConfigured}
           onChange={togglePush}
         />
       </SettingsRow>
