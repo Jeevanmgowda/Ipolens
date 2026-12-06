@@ -21,11 +21,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 
-interface PanManagerProps {
-  onOpenMultiApply: () => void;
-}
-
-export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
+export const PanManager: React.FC = () => {
   const toast = useToast();
   const [profiles, setProfiles] = useState<FamilyPanProfile[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -159,7 +155,7 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
         </div>
       </div>
 
-      {/* Header with Add Button and Multi-Apply Trigger */}
+      {/* Header with Add Button */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-slate-900/60 border border-white/10">
         <div>
           <h3 className="text-base font-semibold text-white flex items-center gap-2">
@@ -167,20 +163,11 @@ export const PanManager: React.FC<PanManagerProps> = ({ onOpenMultiApply }) => {
             Family PANs
           </h3>
           <p className="text-xs text-slate-400 mt-1">
-            Add the PANs you apply with, then plan bids across them.
+            Add the PANs you apply with.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {profiles.length > 0 && (
-            <button
-              onClick={onOpenMultiApply}
-              className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs cursor-pointer transition"
-            >
-              Plan bids across PANs
-            </button>
-          )}
-
           <button
             onClick={() => {
               setError(null);
