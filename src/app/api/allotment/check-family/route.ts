@@ -36,7 +36,8 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           success: false,
-          error: `No family applications are recorded for ${summary.companyName}. Add them in Family PANs first, or check one PAN at a time.`,
+          code: 'NO_FAMILY_APPLICATIONS',
+          error: `No family applications are recorded for ${summary.companyName.trim().replace(/\.+$/, '')}. Add them in Family PANs first, or check one PAN at a time.`,
           data: { registrar: summary.registrar, fallbackUrl: summary.fallbackUrl },
         },
         { status: 404 }

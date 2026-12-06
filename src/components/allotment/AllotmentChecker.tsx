@@ -239,6 +239,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
   const [family, setFamily] = useState<FamilySummary | null>(null);
   const [familyLoading, setFamilyLoading] = useState(false);
   const [familyError, setFamilyError] = useState<string | null>(null);
+  const [familyNeedsPans, setFamilyNeedsPans] = useState(false);
 
   // alerts
   const [alerts, setAlerts] = useState<AlertSettings | null>(null);
@@ -492,6 +493,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
     if (!symbol) return;
     setFamilyLoading(true);
     setFamilyError(null);
+    setFamilyNeedsPans(false);
     setFamily(null);
     try {
       const res = await fetch('/api/allotment/check-family', {
@@ -506,6 +508,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
         if (t.allotted + t.notAllotted > 0) toast.success(`${t.allotted} of ${t.applications} applications allotted.`);
       } else {
         setFamilyError(json.error || 'The family check could not be completed.');
+        setFamilyNeedsPans(json.code === 'NO_FAMILY_APPLICATIONS');
       }
     } catch {
       setFamilyError('Could not reach the server. Use the registrar link instead.');
@@ -671,9 +674,10 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
         {selected ? (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
-              <p className="truncate text-base font-semibold text-white">
-                {selected.companyName} <span className="font-mono text-xs text-slate-400">{selected.symbol}</span>
-                {selected.series === 'SME' && <span className="ml-2 rounded bg-white/10 px-1.5 py-0.5 text-[11px] text-slate-300">SME</span>}
+              <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-base font-semibold text-white">
+                <span className="break-words">{selected.companyName}</span>
+                <span className="whitespace-nowrap font-mono text-xs font-normal text-slate-400">{selected.symbol}</span>
+                {selected.series === 'SME' && <span className="rounded bg-white/10 px-1.5 py-0.5 text-[11px] text-slate-300">SME</span>}
               </p>
               <p className="mt-1 text-xs text-slate-400">
                 Allotment {fmtDate(selected.allotmentDate)} · Listing {fmtDate(selected.listingDate)} · Registrar: {selected.registrar}
@@ -711,7 +715,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
       </section>
 
       {/* Tabs */}
-      <div role="tablist" aria-label="Allotment tools" className="flex gap-1 overflow-x-auto no-scrollbar rounded-xl border border-white/10 bg-slate-900/80 p-1">
+      <div role="tablist" aria-label="Allotment tools" className="flex flex-wrap gap-1 rounded-xl border border-white/10 bg-slate-900/80 p-1">
         {tabs.map(({ id, label, Icon }) => (
           <button
             key={id}
@@ -838,10 +842,15 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
             <p role="alert" className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
-                {familyError}{' '}
-                <Link href="/?tab=pans" className="text-cyan-300 underline underline-offset-2">
-                  Go to Family PANs
-                </Link>
+                {familyError}
+                {familyNeedsPans && (
+                  <>
+                    {' '}
+                    <Link href="/?tab=pans" className="text-cyan-300 underline underline-offset-2">
+                      Go to Family PANs
+                    </Link>
+                  </>
+                )}
               </span>
             </p>
           )}
