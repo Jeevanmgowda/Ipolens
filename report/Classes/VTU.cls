@@ -217,7 +217,7 @@
 %  \null\vfill
   \begin{center}
      {{\submittedtext} \par}
- {\includegraphics[width=1.2in,keepaspectratio]{VTU}}  \par %university logo
+ {\includegraphics[height=1.25in,keepaspectratio]{VTU}}  \par %university logo
     
  
    { \Large {\bfseries {\@title}} \par}
@@ -236,7 +236,7 @@
 %\vspace*{15mm}
 %{\large \vspace*{1mm} {{\includegraphics[width=1.5in,height=1.5in,keepaspectratio]{logo}} \par} %college/ R&D center logo
 %}
-\includegraphics[width=1.3in,keepaspectratio]{logo}
+\includegraphics[height=1.1in,keepaspectratio]{logo}
  {{\@dept} \par}
  %\vspace*{1mm}
     {{\@degreedate}}

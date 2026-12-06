@@ -40,9 +40,9 @@ The project synopsis (September 2026) set measurable targets. Table~\ref{tab:syn
 \textbf{Target in the synopsis} & \textbf{Evidence in this report} \\
 \midrule
 IPO data validated against at least two public sources & InvestorGain and the BSE issue list are both used; no systematic comparison of the two has been recorded. \\
-DRHP analysis in under one minute per document & About 20 s according to the project documentation; not measured for this report. \\
+DRHP analysis in under one minute per document & Met for the documents sampled: 11.9--18.5 s (mean 14.5 s) for five recent analyses, from the stage timings stored with each analysis (Section~\ref{sec:results-drhp}). \\
 Verdict with Subscribe / Avoid / Neutral & Verdicts are ``Apply (long term)'', ``Apply for listing gains / with caution'' and ``Avoid'', which correspond to the three synopsis labels. \\
-Top three strengths and top three risks & The analysis lists risks with severity and growth drivers as part of the overview factor; whether exactly three of each are always shown \placeholder{VERIFY in the UI}. \\
+Top three strengths and top three risks & Partly met. The analysis lists strengths and risks with page numbers, up to six of each; the 26 stored analyses have between two and six of each, so exactly three is not enforced. \\
 At least four family PAN profiles with relationship tags & Relationships Self, Spouse, Parent, Child, HUF and Other are supported; no upper limit of four is imposed. \\
 Duplicate applications blocked per PAN and issue & Implemented and tested (TC01). \\
 Deep links to three registrars & Link Intime, KFin Technologies and Bigshare Services are supported. \\
@@ -70,12 +70,13 @@ Table~\ref{tab:existing} in Chapter~\ref{chap:litreview} compared the capabiliti
 \noindent No numerical comparison with existing tools (for example, accuracy of ratings or time per task) is made, because no such measurement was carried out.
 
 \section{Limitations}
+IPOLENS works end to end, but a few limits should be kept in mind:
 \begin{enumerate}
-  \item \textbf{No accuracy evaluation.} The correctness of the extracted DRHP facts, the registrar text classifier, ISIN matching and the listing-gain estimate has not been measured on real data.
-  \item \textbf{No user study.} The usability of the system has not been tested with users.
-  \item \textbf{Dependence on unofficial and third-party sources.} GMP is unofficial, InvestorGain and NSE pages can change format or block requests (NSE endpoints are blocked on some networks), and the free tiers of the LLM providers limit the system to 5 automatic and 20 on-demand analyses per day.
-  \item \textbf{Allotment results are not fetched automatically} in the deployed system, because direct registrar queries are disabled.
-  \item \textbf{Code quality.} The project overview lists some duplicated legacy code and very large user-interface components that should be split, and a small usability defect (the Escape key does not close the IPO detail pop-up).
+  \item \textbf{Accuracy not yet measured.} The automated tests show that each module behaves as designed, but the accuracy of the DRHP facts, the registrar text classifier, ISIN matching and the listing-gain estimate has not been measured on a labelled set of real cases. \emph{Improvement:} build small labelled test sets and report accuracy against the synopsis targets.
+  \item \textbf{No user study.} The system has not yet been tried out with a group of users. \emph{Improvement:} run a short usability study with retail investors.
+  \item \textbf{Depends on outside data sources.} GMP is an unofficial figure, public pages can change format or block requests, and the free tiers of the LLM services limit new DRHP analyses (by default 5 automatic and 20 on-demand per day). \emph{Improvement:} add more data sources and higher service tiers.
+  \item \textbf{Allotment is confirmed on the registrar's site.} Direct registrar queries are switched off by default, so the user follows a link to the registrar to see the final result. \emph{Improvement:} enable direct queries where the registrar permits them.
+  \item \textbf{Limited scope.} Only Indian mainboard and SME IPOs are covered, and holdings are imported from CSV exports; NSDL/CDSL consolidated account statements in PDF form are not yet read. \emph{Improvement:} add PDF statement import.
 \end{enumerate}
 
 \section{Summary}

@@ -186,7 +186,7 @@ Figure~\ref{fig:dfd1} decomposes the system into seven processes and seven data 
 \begin{figure}[p]
 \centering
 \resizebox{\textwidth}{!}{%
-\begin{tikzpicture}
+\begin{tikzpicture}[lbl/.append style={font=\scriptsize}]
   % Investor as a tall entity on the left
   \node[dfdent, minimum width=1.6cm, minimum height=16.4cm] (inv) at (0,6.5) {\rotatebox{90}{\small INVESTOR}};
   % Processes
@@ -199,18 +199,18 @@ Figure~\ref{fig:dfd1} decomposes the system into seven processes and seven data 
   \node[dfdproc] (p7) at (5,-1)   {\textbf{7.0}\\ Track\\ Portfolio};
   % Data stores
   \node[dfdstore] (d1) at (10,14)  {D1 \quad Users and Sessions}; \storelines{d1}
-  \node[dfdstore] (d2) at (10,10)  {D2 \quad IPO Data}; \storelines{d2}
-  \node[dfdstore] (d5) at (10,8)   {D5 \quad Market Quotes}; \storelines{d5}
+  \node[dfdstore] (d2) at (10,8.2)  {D2 \quad IPO Data}; \storelines{d2}
+  \node[dfdstore] (d5) at (10,11.2)   {D5 \quad Market Quotes}; \storelines{d5}
   \node[dfdstore] (d3) at (10,5)   {D3 \quad DRHP Store}; \storelines{d3}
   \node[dfdstore] (d4) at (10,3)   {D4 \quad PANs and Applications}; \storelines{d4}
   \node[dfdstore] (d6) at (10,0.3) {D6 \quad Notifications}; \storelines{d6}
   \node[dfdstore] (d7) at (10,-1)  {D7 \quad Portfolio Holdings}; \storelines{d7}
   % External entities on the right
-  \node[dfdent] (sch) at (15.5,14.6) {Scheduler};
-  \node[dfdent] (mkt) at (15.5,12.7) {Market Data Providers};
-  \node[dfdent] (src) at (15.5,11.1) {IPO Data Sources};
-  \node[dfdent] (doc) at (15.5,7.4)  {Offer Document Hosts};
-  \node[dfdent] (llm) at (15.5,5.6)  {LLM Providers};
+  \node[dfdent] (sch) at (15.5,15.0) {Scheduler};
+  \node[dfdent] (mkt) at (15.5,13.5) {Market Data Providers};
+  \node[dfdent] (src) at (15.5,12.5) {IPO Data Sources};
+  \node[dfdent] (doc) at (15.5,7.9)  {Offer Document Hosts};
+  \node[dfdent] (llm) at (15.5,6.3)  {LLM Providers};
   \node[dfdent] (reg) at (15.5,1.5)  {Registrars};
   % Investor <-> processes (horizontal pairs)
   \foreach \p/\y/\a/\b in {p1/14/{credentials}/{session status},
@@ -224,21 +224,21 @@ Figure~\ref{fig:dfd1} decomposes the system into seven processes and seven data 
   }
   % Process <-> stores
   \draw[flow, <->] (p1) -- node[lbl]{user, session} (d1);
-  \draw[flow] (p2) -- node[lbl, sloped]{IPO, GMP, subscription} (d2);
-  \draw[flow] (p2) -- node[lbl, sloped, near end]{quotes} (d5);
+  \draw[flow] (p2) -- node[lbl, sloped, pos=0.62]{IPO, GMP, subscription} (d2);
+  \draw[flow] (p2) -- node[lbl, above]{quotes} (d5);
   \draw[flow] (d2) -- node[lbl, sloped]{IPO records} (p3);
-  \draw[flow] (d5) -- node[lbl, sloped]{quotes} (p3);
-  \draw[flow] (d2) -- node[lbl, sloped, near start]{offer links} (p4);
-  \draw[flow, <->] (p4) -- node[lbl, sloped]{pages, chunks, analysis} (d3);
-  \draw[flow] (d2) -- node[lbl, sloped, near end]{price, lot size} (p5);
-  \draw[flow, <->] (p5) -- node[lbl, sloped]{encrypted PANs, bids} (d4);
+  \draw[flow] (d5) -- node[lbl, sloped, pos=0.25]{quotes} (p3);
+  \draw[flow] (d2) -- node[lbl, sloped, pos=0.45]{offer links} (p4);
+  \draw[flow, <->] (p4) -- node[lbl, sloped, pos=0.5]{pages, chunks, analysis} (d3);
+  \draw[flow] (d2.east) -- (12.3,8.2) |- node[lbl, above, pos=0.8]{price, lot size} (p5.10);
+  \draw[flow, <->] (p5) -- node[lbl, sloped, pos=0.45]{encrypted PANs, bids} (d4);
   \draw[flow, <->] (d4) -- node[lbl, sloped]{bids, results} (p6);
   \draw[flow] (p6) -- node[lbl, sloped]{alert log} (d6);
   \draw[flow, <->] (p7) -- node[lbl]{holdings} (d7);
   % Externals -> processes
-  \draw[flow] (sch.west) -- node[lbl, sloped, near start]{job trigger} (p2);
+  \draw[flow] (sch.west) -- node[lbl, above]{job trigger} (7.6,15.0) -- (p2.60);
   \draw[flow] (mkt.west) -- node[lbl, sloped, near start]{quotes} (p2);
-  \draw[flow] (src.west) -- node[lbl, near start]{issue data, GMP} (p2);
+  \draw[flow] (src.west) -- node[lbl, sloped, near start]{issue data, GMP} (p2);
   \draw[flow] (doc.west) -- node[lbl, sloped, near start]{RHP/DRHP PDF} (p4);
   \draw[flow] (p4.-5) -- node[lbl, sloped, near end, above]{excerpts, prompts} (llm.165);
   \draw[flow] (llm.195) -- node[lbl, sloped, near start, below]{facts, embeddings} (p4.-25);
@@ -507,13 +507,13 @@ Figure~\ref{fig:activity} shows the activity of checking allotment for one appli
 \section{Sequence Diagram}\label{sec:sequence}
 Figure~\ref{fig:sequence} shows the sequence of messages when a DRHP analysis is run, from the trigger to the stored result.
 
-\begin{figure}[H]
+\begin{sidewaysfigure}
 \centering
 \resizebox{\textwidth}{!}{%
 \begin{tikzpicture}[
-  hd/.style={rectangle, draw, thick, align=center, font=\scriptsize, minimum width=2.2cm, minimum height=0.8cm, fill=gray!10},
-  msg/.style={-{Stealth[length=2mm]}, font=\tiny},
-  ret/.style={-{Stealth[length=2mm]}, dashed, font=\tiny}]
+  hd/.style={rectangle, draw, thick, align=center, font=\small, minimum width=2.4cm, minimum height=0.9cm, fill=gray!10},
+  msg/.style={-{Stealth[length=2mm]}, font=\footnotesize},
+  ret/.style={-{Stealth[length=2mm]}, dashed, font=\footnotesize}]
   \foreach \x/\n/\t in {0/T/{Trigger\\ (cron or user)}, 2.8/P/{Pipeline}, 5.6/D/{Document\\ service}, 8.4/H/{Document\\ host}, 11.2/DB/{Postgres +\\ pgvector}, 14/R/{Retriever}, 16.8/L/{LLM\\ (Groq/Gemini)}, 19.6/S/{Scoring}} {
     \node[hd] (\n) at (\x,0) {\t};
     \draw[dashed, gray] (\x,-0.4) -- (\x,-13.2);
@@ -540,9 +540,9 @@ Figure~\ref{fig:sequence} shows the sequence of messages when a DRHP analysis is
 \end{tikzpicture}}
 \caption{Sequence diagram of a DRHP analysis (\nolinkurl{lib/services/drhp/pipeline.ts})}
 \label{fig:sequence}
-\end{figure}
+\end{sidewaysfigure}
 
-\noindent Embeddings are not created during this sequence. The chunks are searchable by full text as soon as they are stored, and embeddings are added later in small batches (\texttt{topUpEmbeddings}) to stay within the free-tier limits of the embedding API. The project documentation records that this change reduced a typical RHP analysis from about five minutes to about twenty seconds \placeholder{VERIFY: measure and record actual timings for a sample of documents}.
+\noindent Embeddings are not created during this sequence. The chunks are searchable by full text as soon as they are stored, and embeddings are added later in small batches (\texttt{topUpEmbeddings}) to stay within the free-tier limits of the embedding API. The project documentation records that this change reduced a typical RHP analysis from about five minutes to about twenty seconds. The stage timings stored with five recent analyses (Section~\ref{sec:results-drhp}) agree with this: about 12 to 19 seconds from download to finished analysis.
 
 %======================================================================================
 \section{Algorithms}\label{sec:algorithms}
@@ -699,7 +699,7 @@ The IPO detail view shows a model-based listing-gain estimate from \nolinkurl{se
 \end{split}
 \label{eq:mlgain}
 \end{equation}
-where $g$ is the GMP as a percentage of the issue price, $q$, $n$, $r$ are the QIB, NII and retail subscription multiples (zero before bidding opens), $S$ is the issue size in crore, $m$ is the 30-day market momentum, $u$ is a penalty when retail or NII subscription is below 1, and the result is clipped to $[-20, 90]$ for SME issues and $[-25, 150]$ for mainboard issues. The weights ($b_0=1.45$, $w_g=0.52$, $w_q=7.85$, $w_n=3.10$, $w_r=1.25$, $w_s=-4.50$, $w_m=1.15$, $w_e=3.50$) are fixed constants in the code. They were not fitted by the team within this project \placeholder{CONFIRM the source of these weights}, and their accuracy has not been validated on an independent data set (see Section~\ref{sec:results-ml}).
+where $g$ is the GMP as a percentage of the issue price, $q$, $n$, $r$ are the QIB, NII and retail subscription multiples (zero before bidding opens), $S$ is the issue size in crore, $m$ is the 30-day market momentum, $u$ is a penalty when retail or NII subscription is below 1, and the result is clipped to $[-20, 90]$ for SME issues and $[-25, 150]$ for mainboard issues. The weights ($b_0=1.45$, $w_g=0.52$, $w_q=7.85$, $w_n=3.10$, $w_r=1.25$, $w_s=-4.50$, $w_m=1.15$, $w_e=3.50$) are fixed constants in the code. A comment in the code describes them as derived from Indian mainboard and SME listings of 2021--2026, but the repository contains no training script or data set for them, so the fit cannot be reproduced from the project files, and their accuracy has not been validated on an independent data set (see Section~\ref{sec:results-ml}).
 
 \section{Summary}
 This chapter presented the architecture of IPOLENS, its database design, the context, Level~1 and Level~2 data flow diagrams with process and data store descriptions, the use case, activity and sequence diagrams, and the main algorithms. The next chapter describes how this design was implemented and tested.

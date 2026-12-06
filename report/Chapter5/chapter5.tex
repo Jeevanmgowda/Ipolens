@@ -56,10 +56,10 @@ Portfolio & brokerParser, isinResolver, portfolioPanRepository & 3 & 28 & 28 \\
 
 \noindent More than a third of the tests (203 of 577) cover security and authentication. This reflects the security review of November 2026: each fixed finding was given a regression test that fails on the code before the fix. The 44 cases of the route access matrix check that every protected API route refuses a request without a valid session.
 
-These results show that the code behaves as its tests specify. They are not a measure of real-world accuracy: the parsers are tested on a limited set of captured responses, and the LLM calls are replaced by test doubles. The browser tests (Playwright) and the continuous-integration run are not included in these numbers \placeholder{INSERT Playwright / CI result with date, or remove this sentence}.
+These results show that the code behaves as its tests specify. They are not a measure of real-world accuracy: the parsers are tested on a limited set of captured responses, and the LLM calls are replaced by test doubles. The browser tests (Playwright) are not included in these numbers. They run in the continuous-integration pipeline against a built server without signing in: in the run on 5 December 2026 at the same commit (\texttt{5b423da}), all 9 browser tests (7 desktop, 2 mobile) passed, together with type checking, linting, the build and the 577 unit tests (log kept as \nolinkurl{report/evidence/ci-run-47525936166-2026-12-05.log}).
 
 \section{IPO Radar}
-The screenshots in this chapter marked ``deployed site'' were taken from the public deployment of IPOLENS at \url{https://ipolens-nu.vercel.app} on 6 December 2026, without signing in. Figure~\ref{fig:res-radar} shows the IPO radar. At that time it tracked 1031 mainboard and SME issues: 6 open, 11 upcoming, 6 recently closed and 1008 listed. For each issue the card shows the lifecycle stage, exchange, price band, lot size, category-wise subscription, the latest GMP with its source and time (for example ``InvestorGain $\cdot$ 08:20 am''), and the stored DRHP rating. Where no market GMP exists, the summary card labels the figure ``Model estimate''. Figure~\ref{fig:res-detail} shows the detail view of one issue, with the issue structure, bidding window, allotment and listing dates, the designated registrar, and subscription by category with its timestamp. Figure~\ref{fig:res-gmp} shows the GMP trend of the same issue, marked as an unofficial indicator with its source.
+The screenshots in this chapter marked ``deployed site'' were taken from the public deployment of IPOLENS at \url{https://ipolens-nu.vercel.app} on 6 December 2026, without signing in unless the caption says ``signed in''. Figure~\ref{fig:res-radar} shows the IPO radar. At that time it tracked 1031 mainboard and SME issues: 6 open, 11 upcoming, 6 recently closed and 1008 listed. For each issue the card shows the lifecycle stage, exchange, price band, lot size, category-wise subscription, the latest GMP with its source and time (for example ``InvestorGain $\cdot$ 08:20 am''), and the stored DRHP rating. Where no market GMP exists, the summary card labels the figure ``Model estimate''. Figure~\ref{fig:res-detail} shows the detail view of one issue, with the issue structure, bidding window, allotment and listing dates, the designated registrar, and subscription by category with its timestamp. Figure~\ref{fig:res-gmp} shows the GMP trend of the same issue, marked as an unofficial indicator with its source.
 
 \evidencefigure{Chapter5/figures/radar.png}{0.95\textwidth}{IPO radar on the deployed site (6 Dec 2026)}{fig:res-radar}{screenshot of the IPO radar}
 
@@ -67,36 +67,37 @@ The screenshots in this chapter marked ``deployed site'' were taken from the pub
 
 \evidencefigure{Chapter5/figures/gmp.png}{0.95\textwidth}{GMP trend of an issue, labelled as an unofficial indicator with its source (deployed site, 6 Dec 2026)}{fig:res-gmp}{screenshot of the GMP trend view}
 
-\noindent The number of stored GMP points and the period over which they were collected are \placeholder{INSERT count of ipo\_gmp\_history and its date range}. The scheduled GitHub Actions jobs need the \texttt{APP\_URL} and \texttt{CRON\_SECRET} repository secrets, which were not yet set when the project overview was last updated, so the frequent refreshes depend on that configuration \placeholder{CONFIRM whether the secrets are now set}.
+\noindent On 6 December 2026 the database held 2990 stored GMP points for 1040 issues, dated from 9 December 2023 to 6 December 2026. The scheduled GitHub Actions jobs that refresh this data need the \texttt{APP\_URL} and \texttt{CRON\_SECRET} repository secrets; both were set on 5 December 2026, and the scheduled runs since then have completed successfully.
 
-\section{DRHP Analyst}
-Figure~\ref{fig:res-drhpPage} shows the DRHP analyst page. An issue is chosen from the lifecycle lists or by search; a document can also be uploaded or pasted. Running an analysis requires signing in, and the ratings already computed are shown on the radar cards (Figure~\ref{fig:res-radar}, for example ``DRHP 3.4/10''). Figure~\ref{fig:res-drhp} shows a completed analysis. The rating out of 10 is broken down into the four factors of Table~\ref{tab:scoring}, each with its reasons and the page numbers of the offer document that support them. Figure~\ref{fig:res-qa} shows a question answered from the document with citations.
+\section{DRHP Analyst}\label{sec:results-drhp}
+Figure~\ref{fig:res-drhpPage} shows the DRHP analyst page. An issue is chosen from the lifecycle lists or by search; a document can also be uploaded or pasted. Running an analysis requires signing in, and the ratings already computed are shown on the radar cards (Figure~\ref{fig:res-radar}, for example ``DRHP 3.4/10''). Figure~\ref{fig:res-drhp} shows the stored analysis of the Travelstack Tech RHP (492 pages) as seen by a signed-in user. The rating out of 10 is broken down into the four factors of Table~\ref{tab:scoring}, each with its reasons; the ``Executive Brief'' tab below it lists the strengths and risks with the page numbers of the offer document that support them. Figure~\ref{fig:res-qa} shows a question asked in the ``RAG Prospectus Copilot'' tab: the answer cites page 150 of the RHP, and the retrieved passages are shown with their page numbers and match scores. Where the document itself has a blank (the RHP prints the proceeds as ``[$\bullet$]''), the answer reproduces it instead of inventing a figure.
 
 \evidencefigure{Chapter5/figures/drhp-analyst-page.png}{0.95\textwidth}{DRHP analyst page (deployed site, signed out, 6 Dec 2026)}{fig:res-drhpPage}{screenshot of the DRHP analyst page}
 
-\evidencefigure{Chapter5/figures/drhp-analysis.png}{0.9\textwidth}{DRHP analysis with factor scores, verdict and page citations}{fig:res-drhp}{screenshot (signed in) of a completed DRHP analysis for a real issue, with the score breakdown and citations}
+\evidencefigure{Chapter5/figures/drhp-analysis.png}{0.95\textwidth}{Stored DRHP analysis of Travelstack Tech Ltd. with factor scores, reasons and verdict (deployed site, signed in, 6 Dec 2026)}{fig:res-drhp}{screenshot (signed in) of a completed DRHP analysis for a real issue, with the score breakdown and citations}
 
-\evidencefigure{Chapter5/figures/drhp-qa.png}{0.9\textwidth}{Question answered from the offer document with page citations}{fig:res-qa}{screenshot of a question and its cited answer on the DRHP page}
+\evidencefigure{Chapter5/figures/drhp-qa.png}{0.95\textwidth}{Question answered from the Travelstack Tech RHP with the cited page and retrieved passages (deployed site, signed in, 6 Dec 2026)}{fig:res-qa}{screenshot of a question and its cited answer on the DRHP page}
 
-\noindent Table~\ref{tab:drhpsample} is for a small set of analyses, so that the reader can see the output for real issues. The team should fill it from the stored analyses and check two or three cited pages per issue against the PDF.
+\noindent On 6 December 2026 the database held 32 offer documents (24 fully processed), 16\,433 indexed chunks and 26 completed analyses. Table~\ref{tab:drhpsample} shows four of the completed analyses, copied from the stored results, so that the reader can see the output for real issues; one of each verdict is included. Each factor is scored out of 2.5 (Table~\ref{tab:scoring}).
 
 \begin{table}[H]
 \centering
-\caption{Sample DRHP analyses \protect\placeholder{FILL FROM drhp\_analyses}}
+\caption{Sample DRHP analyses stored by the deployed system (December 2026)}
 \label{tab:drhpsample}
 \small
-\begin{tabular}{l c c c c c l}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}X c c c c c >{\raggedright\arraybackslash}p{3.2cm}}
 \toprule
-\textbf{Issue} & \textbf{Offer} & \textbf{Financials} & \textbf{Valuation} & \textbf{Risks} & \textbf{Total} & \textbf{Verdict} \\
+\textbf{Issue} & \textbf{Offer} & \textbf{Fin.} & \textbf{Valn.} & \textbf{Risks} & \textbf{Total} & \textbf{Verdict} \\
 \midrule
-\placeholder{ISSUE 1} & -- & -- & -- & -- & -- & -- \\
-\placeholder{ISSUE 2} & -- & -- & -- & -- & -- & -- \\
-\placeholder{ISSUE 3} & -- & -- & -- & -- & -- & -- \\
+BLS E-Services Ltd. & 2.5 & 2.5 & 2.5 & 1.3 & 8.8 & Apply (long term) \\
+Shree Balajee Tapes \& Packaging Ltd. & 2.5 & 2.25 & 2.0 & 0.75 & 7.5 & Apply (long term) \\
+Gujarat Victory Forging Ltd. & 0.75 & 1.75 & 2.5 & 0.75 & 5.8 & Apply only for listing gains / with caution \\
+Travelstack Tech Ltd. & 0.75 & 1.75 & 1.0 & 1.4 & 4.9 & Avoid \\
 \bottomrule
-\end{tabular}
+\end{tabularx}
 \end{table}
 
-\noindent The project documentation records that a typical RHP analysis takes about 20 seconds once the document is downloaded, after embeddings were moved out of the critical path; this figure has not been measured for this report \placeholder{MEASURE: time from start to READY for 5 documents, report mean and range}. The accuracy of the extracted facts has not been compared with a manual reading of the documents (Chapter~\ref{chap:discussion}).
+\noindent The scores follow the rules of Table~\ref{tab:scoring}. For example, the two issues that are mostly an offer for sale (65--70\% of the issue) score 0.75 on the offer factor, and Travelstack scores 1.0 on valuation because its offer document discloses no listed peer P/E to compare against. The stage timings stored with the five most recent analyses of different issues (download, PDF reading, indexing, fact extraction and narrative) add up to between 11.9 and 18.5 seconds, with a mean of 14.5 seconds, for documents of 323 to 492 pages. The accuracy of the extracted facts has not been compared with a manual reading of the documents (Chapter~\ref{chap:discussion}).
 
 \section{Family PAN Manager and Applications}
 Figure~\ref{fig:res-pans} shows the PAN manager, where each PAN is displayed only in masked form, and Figure~\ref{fig:res-dup} the warning shown when a second application is recorded under the same PAN for the same issue. Tests TC01--TC04 and TC17 (Table~\ref{tab:testcases}) confirm the duplicate check, the PAN format check, the category limits used by the allocation optimizer, and that a modified ciphertext is detected.
@@ -106,11 +107,11 @@ Figure~\ref{fig:res-pans} shows the PAN manager, where each PAN is displayed onl
 \evidencefigure{Chapter5/figures/duplicate-warning.png}{0.7\textwidth}{Duplicate-bid warning for a second application under the same PAN}{fig:res-dup}{screenshot of the duplicate-bid warning}
 
 \section{Allotment Checker}
-Figure~\ref{fig:res-allot} shows the allotment page. For the selected issue it shows the allotment and listing dates, the registrar (here MUFG Intime India, formerly Link Intime) and an ``Open registrar site'' button. Signed-in users can check their own PAN or the family's saved PANs, see their results, set alerts and paste a result copied from the registrar's page. The page states that the PAN is sent only to that issue's registrar, is not stored by the check, and is shown masked. Whether direct registrar queries are enabled on this deployment is \placeholder{CONFIRM the value of REGISTRAR\_DIRECT\_QUERY in production}; with the default setting the result is confirmed on the registrar's page. Tests TC05--TC12 confirm the gateway behaviour of Algorithm~\ref{alg:allot}, including that no result is cached unless it is final, and that a user cannot check another user's application.
+Figure~\ref{fig:res-allot} shows the allotment page. For the selected issue it shows the allotment and listing dates, the registrar (here MUFG Intime India, formerly Link Intime) and an ``Open registrar site'' button. Signed-in users can check their own PAN or the family's saved PANs, see their results, set alerts and paste a result copied from the registrar's page. The page states that the PAN is sent only to that issue's registrar, is not stored by the check, and is shown masked. Direct registrar queries are controlled by the \texttt{REGISTRAR\_DIRECT\_QUERY} setting, which is \texttt{false} by default and, according to the project documentation, stays \texttt{false} until the registrar adapters are checked against real registrar responses; with this setting the result is confirmed on the registrar's own page. Tests TC05--TC12 confirm the gateway behaviour of Algorithm~\ref{alg:allot}, including that no result is cached unless it is final, and that a user cannot check another user's application.
 
 \evidencefigure{Chapter5/figures/allotment.png}{0.95\textwidth}{Allotment check page with the issue's registrar and registrar link (deployed site, signed out, 6 Dec 2026)}{fig:res-allot}{screenshot of the allotment page}
 
-\noindent The project synopsis set a target of at least 95\% accuracy for classifying registrar result text. The registrar text scanner is covered by three tests (allotted, not allotted, technical rejection), but its accuracy has not been measured on a set of real registrar pages \placeholder{MEASURE or state as future work}.
+\noindent The project synopsis set a target of at least 95\% accuracy for classifying registrar result text. The registrar text scanner is covered by three tests (allotted, not allotted, technical rejection), but its accuracy has not been measured on a set of real registrar pages; this measurement is listed as future work (Section~\ref{sec:future}).
 
 \section{Portfolio Tracker}
 Figure~\ref{fig:res-portfolio} shows the demat portfolio page before any file is imported: the ``Import Broker CSV'' action and the tax estimate, which computes short-term or long-term capital gains tax and cess on a listing gain. Figure~\ref{fig:res-portfolio2} shows holdings after a sample CSV file is imported. Tests TC13 and TC14 confirm broker detection and ISIN resolution on the sample files in the repository.
@@ -149,7 +150,7 @@ Security review & 32 findings recorded on 27 Nov 2026; all recorded as addressed
 \end{table}
 
 \section{Summary}
-All 577 automated tests passed, and each module produces the output described in its design. The measurements that would show how well the system works on real data (accuracy of extracted facts, registrar text classification, ISIN matching, the listing-gain estimate, and user feedback) have not yet been made; they are listed with the other open items in the next two chapters.
+All 577 automated tests and the 9 browser tests passed, and each module produces the output described in its design. Accuracy on real data and user feedback have not yet been measured; these open items are discussed in the next two chapters.
 
 %--------------------------------------------------------------------------------------
 }

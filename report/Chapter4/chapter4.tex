@@ -32,7 +32,7 @@ Version control & Git and GitHub; continuous integration in \nolinkurl{.github/w
 \end{tabularx}
 \end{table}
 
-\noindent The development machines used by the team were \placeholder{INSERT development machine OS, CPU, RAM and Node.js version}. The repository history contains 211 commits between 23 September 2026 and 5 December 2026.
+\noindent The unit and integration tests reported in Chapter~\ref{chap:results} were run on a laptop with Windows~11 Home (version 10.0.26300), a 13th-generation Intel Core i5-13450HX processor, 16~GB of RAM and Node.js 24.20.0 (npm 11.19.0). The continuous-integration pipeline runs the same checks on a GitHub-hosted Ubuntu runner with Node.js~22. The repository history contains 211 commits between 23 September 2026 and 5 December 2026.
 
 \section{Implementation of the Modules}
 
@@ -70,7 +70,7 @@ The system was tested at three levels.
   \item \textbf{Browser tests} with Playwright (\texttt{e2e/smoke.spec.ts}, \nolinkurl{e2e/mobile.spec.ts}) that load the built application and check the main pages, security headers and the mobile layout.
   \item \textbf{Continuous integration} on every push: dependency audit, type check, lint, security tests, unit tests, production build, link check and Playwright tests.
 \end{enumerate}
-\noindent The unit and integration suite was run for this report on 6 December 2026 at commit \texttt{5b423da} with the command \texttt{npx vitest run}. The raw output is kept in \nolinkurl{report/evidence/} (\nolinkurl{vitest-run-2026-12-06.log} and \nolinkurl{vitest-results-2026-12-06.json}). The Playwright tests were not run for this report \placeholder{RUN npx playwright test AND RECORD THE RESULT, or state that the CI run of date X passed}.
+\noindent The unit and integration suite was run for this report on 6 December 2026 at commit \texttt{5b423da} with the command \texttt{npx vitest run}. The raw output is kept in \nolinkurl{report/evidence/} (\nolinkurl{vitest-run-2026-12-06.log} and \nolinkurl{vitest-results-2026-12-06.json}). The Playwright browser tests were not run on this laptop; they run in the continuous-integration pipeline, where all 9 passed on 5 December 2026 at the same commit (Section~\ref{sec:testresults}).
 
 \section{Test Cases}\label{sec:testcases}
 Table~\ref{tab:testcases} lists representative test cases from the suite. Each row names the test file, the condition tested and the expected behaviour; the result column is taken from the run described above.
@@ -114,8 +114,8 @@ TC20 & marketHours & NSE market shown open from 09:15 to 15:30 IST on weekdays a
 \section{Data Set}\label{sec:dataset}
 IPOLENS does not use a fixed training data set. It works on live public data collected by its own jobs:
 \begin{itemize}
-  \item \textbf{IPO records} from InvestorGain and the BSE public-issue list: issue details, dated GMP points and category-wise subscription. Number of issues tracked on 6 December 2026: 1031, as shown on the radar of the deployed site (Figure~\ref{fig:res-radar}); GMP points: \placeholder{INSERT count of ipo\_gmp\_history}.
-  \item \textbf{Offer documents}: RHP and DRHP PDFs published on the SEBI, BSE and NSE websites. Documents processed: \placeholder{INSERT count of drhp\_documents}; chunks indexed: \placeholder{INSERT count of drhp\_chunks}; analyses completed: \placeholder{INSERT count of drhp\_analyses with status READY}.
+  \item \textbf{IPO records} from InvestorGain and the BSE public-issue list: issue details, dated GMP points and category-wise subscription. Number of issues tracked on 6 December 2026: 1031, as shown on the radar of the deployed site (Figure~\ref{fig:res-radar}); GMP points stored: 2990 for 1040 issues, dated 9 December 2023 to 6 December 2026.
+  \item \textbf{Offer documents}: RHP and DRHP PDFs published on the SEBI, BSE and NSE websites. On 6 December 2026: 32 documents stored (24 fully processed), 16\,433 chunks indexed and 26 analyses completed.
   \item \textbf{Market quotes} for listed IPO stocks from Upstox and Yahoo Finance.
   \item \textbf{Test fixtures} in the repository: captured InvestorGain and BSE responses, sample broker CSV files and registrar result texts, used only by the tests.
 \end{itemize}

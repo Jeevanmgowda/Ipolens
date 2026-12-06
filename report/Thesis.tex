@@ -31,7 +31,7 @@
 % Student photo: uses StudentPhotos/<file> if present, otherwise a marked empty box.
 \newcommand{\studentphoto}[1]{%
   \IfFileExists{StudentPhotos/#1}%
-    {\includegraphics[width=3.2cm,height=3.7cm]{StudentPhotos/#1}}%
+    {\parbox[c][3.7cm][c]{3.2cm}{\centering\includegraphics[width=3.2cm,height=3.7cm,keepaspectratio]{StudentPhotos/#1}}}%
     {\fbox{\parbox[c][3.5cm][c]{3.0cm}{\centering\scriptsize\textcolor{red}{[PHOTO:\\ StudentPhotos/#1]}}}}%
 }
 % Evidence figure: includes the file if it exists, otherwise a marked placeholder box

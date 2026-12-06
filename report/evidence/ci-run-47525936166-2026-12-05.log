@@ -1,0 +1,15 @@
+2026-12-05T13:37:34.3365908Z ^[[2m Test Files ^[[22m ^[[1m^[[32m6 passed^[[39m^[[22m^[[90m (6)^[[39m
+2026-12-05T13:37:34.3366921Z ^[[2m      Tests ^[[22m ^[[1m^[[32m103 passed^[[39m^[[22m^[[90m (103)^[[39m
+2026-12-05T13:39:15.7604930Z ^[[2m Test Files ^[[22m ^[[1m^[[32m60 passed^[[39m^[[22m^[[90m (60)^[[39m
+2026-12-05T13:39:15.7607919Z ^[[2m      Tests ^[[22m ^[[1m^[[32m577 passed^[[39m^[[22m^[[90m (577)^[[39m
+2026-12-05T13:39:58.2947601Z Running 9 tests using 2 workers
+2026-12-05T13:39:59.7628127Z   ✓  2 [desktop] › e2e/smoke.spec.ts:28:1 › pages carry a nonce CSP and a request id (790ms)
+2026-12-05T13:39:59.9545103Z   ✓  1 [desktop] › e2e/smoke.spec.ts:16:1 › home loads the IPO radar with navigation and footer (986ms)
+2026-12-05T13:40:00.5227255Z   ✓  4 [desktop] › e2e/smoke.spec.ts:56:1 › sign-in page renders the form without submitting anything (543ms)
+2026-12-05T13:40:00.9148979Z   ✓  3 [desktop] › e2e/smoke.spec.ts:35:1 › allotment checker shows its tools when signed out (1.1s)
+2026-12-05T13:40:01.1250690Z   ✓  5 [desktop] › e2e/smoke.spec.ts:68:1 › unknown pages return the 404 page (598ms)
+2026-12-05T13:40:01.2655341Z   ✓  7 [desktop] › e2e/smoke.spec.ts:82:1 › probes and auth-gated APIs answer correctly (131ms)
+2026-12-05T13:40:01.7544401Z   ✓  6 [desktop] › e2e/smoke.spec.ts:74:1 › legal pages render (817ms)
+2026-12-05T13:40:02.8299081Z   ✓  8 [mobile] › e2e/mobile.spec.ts:5:1 › mobile menu opens the section links (931ms)
+2026-12-05T13:40:04.0082526Z   ✓  9 [mobile] › e2e/mobile.spec.ts:13:1 › pages do not overflow horizontally on a phone (1.5s)
+2026-12-05T13:40:04.0459851Z   9 passed (5.8s)
