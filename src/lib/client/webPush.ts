@@ -1,4 +1,4 @@
-/** Browser helpers for turning on Web Push alerts. */
+/** Browser helpers for turning on Web Push alerts (desktop & mobile PWA). */
 
 export function urlBase64ToUint8Array(base64: string): Uint8Array {
   const padding = '='.repeat((4 - (base64.length % 4)) % 4);
@@ -8,6 +8,72 @@ export function urlBase64ToUint8Array(base64: string): Uint8Array {
 
 function isBrave(): boolean {
   return typeof navigator !== 'undefined' && 'brave' in navigator;
+}
+
+export function isPushSupported(): boolean {
+  return typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+}
+
+export function isIosDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1);
+}
+
+export function isStandalonePwa(): boolean {
+  if (typeof window === 'undefined') return false;
+  const navStandalone = (navigator as { standalone?: boolean }).standalone === true;
+  const displayStandalone = typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches;
+  return navStandalone || displayStandalone;
+}
+
+export async function getCurrentPushSubscription(): Promise<PushSubscription | null> {
+  if (!isPushSupported()) return null;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('/sw.js');
+    return reg ? await reg.pushManager.getSubscription() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function enablePushNotifications(): Promise<PushSubscription> {
+  if (!isPushSupported()) {
+    throw new Error(
+      isIosDevice() && !isStandalonePwa()
+        ? 'On iPhone or iPad, tap Share → Add to Home Screen, then open IPOLENS from your Home Screen to enable mobile notifications.'
+        : 'Push notifications are not supported in this browser.'
+    );
+  }
+  const cfg = await (await fetch('/api/push/subscribe')).json();
+  if (!cfg?.configured || !cfg.publicKey) throw new Error('Push is not set up on this server.');
+  if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked in this browser.');
+  const reg = await navigator.serviceWorker.register('/sw.js');
+  await navigator.serviceWorker.ready;
+  const sub =
+    (await reg.pushManager.getSubscription()) ||
+    (await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(cfg.publicKey) as BufferSource,
+    }));
+  const res = await fetch('/api/push/subscribe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(sub.toJSON()),
+  });
+  if (!res.ok) throw new Error('Could not register this browser.');
+  return sub;
+}
+
+export async function disablePushNotifications(): Promise<void> {
+  const sub = await getCurrentPushSubscription();
+  if (!sub) return;
+  await fetch('/api/push/subscribe', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ endpoint: sub.endpoint }),
+  });
+  await sub.unsubscribe();
 }
 
 /**

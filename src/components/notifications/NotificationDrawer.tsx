@@ -5,7 +5,16 @@ import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/components/ui/Toast';
 import {
+  enablePushNotifications,
+  getCurrentPushSubscription,
+  isIosDevice,
+  isPushSupported,
+  isStandalonePwa,
+  pushErrorMessage,
+} from '@/lib/client/webPush';
+import {
   Bell,
+  BellRing,
   X,
   TrendingUp,
   Lock,
@@ -66,10 +75,48 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
 }) => {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [pushState, setPushState] = useState<'loading' | 'on' | 'off' | 'ios-install' | 'unsupported'>('loading');
+  const [pushBusy, setPushBusy] = useState(false);
   const { isAuthenticated } = useAuth();
   const toast = useToast();
   /** Ids already shown, so a poll only announces alerts that are new since the last load. */
   const seenIds = useRef<Set<string> | null>(null);
+
+  useEffect(() => {
+    if (!isOpen || !isAuthenticated) return;
+    let active = true;
+    (async () => {
+      if (!isPushSupported()) {
+        if (active) setPushState(isIosDevice() && !isStandalonePwa() ? 'ios-install' : 'unsupported');
+        return;
+      }
+      const [sub, cfg] = await Promise.all([
+        getCurrentPushSubscription(),
+        fetch('/api/push/subscribe')
+          .then((r) => r.json())
+          .catch(() => null),
+      ]);
+      if (!active) return;
+      if (!cfg?.configured) setPushState('unsupported');
+      else setPushState(sub ? 'on' : 'off');
+    })();
+    return () => {
+      active = false;
+    };
+  }, [isOpen, isAuthenticated]);
+
+  const handleEnablePush = async () => {
+    setPushBusy(true);
+    try {
+      await enablePushNotifications();
+      setPushState('on');
+      toast.success('Mobile & browser push alerts enabled.');
+    } catch (err) {
+      toast.error(pushErrorMessage(err));
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   const fetchNotifications = async () => {
     try {
@@ -179,6 +226,29 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {isAuthenticated && (pushState === 'off' || pushState === 'ios-install') && (
+          <div className="px-4 py-2.5 border-b border-white/10 bg-cyan-500/5 flex items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 text-slate-300 min-w-0">
+              <BellRing className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
+              <span className="truncate">
+                {pushState === 'ios-install'
+                  ? 'iPhone/iPad: Share → Add to Home Screen for push alerts'
+                  : 'Get mobile & browser push alerts'}
+              </span>
+            </div>
+            {pushState === 'off' && (
+              <button
+                type="button"
+                disabled={pushBusy}
+                onClick={handleEnablePush}
+                className="shrink-0 rounded-lg bg-cyan-500/20 border border-cyan-500/30 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/30 disabled:opacity-50 cursor-pointer"
+              >
+                {pushBusy ? 'Enabling…' : 'Enable'}
+              </button>
+            )}
+          </div>
+        )}
 
         {notifications.length > 0 && (
           <div className="px-4 py-2 border-b border-white/5 flex items-center justify-end gap-4 text-[11px] font-semibold">

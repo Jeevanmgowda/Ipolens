@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { pushErrorMessage, urlBase64ToUint8Array } from '@/lib/client/webPush';
+import { isIosDevice, isPushSupported, isStandalonePwa, pushErrorMessage, urlBase64ToUint8Array } from '@/lib/client/webPush';
 
 const abort = Object.assign(new Error('Registration failed - push service error'), { name: 'AbortError' });
 
@@ -27,5 +27,27 @@ describe('pushErrorMessage', () => {
 describe('urlBase64ToUint8Array', () => {
   it('decodes URL-safe base64 without padding', () => {
     expect(Array.from(urlBase64ToUint8Array('AQID-_8'))).toEqual([1, 2, 3, 251, 255]);
+  });
+});
+
+describe('mobile PWA and push detection', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('detects iOS devices via userAgent or iPadOS touch MacIntel', () => {
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' });
+    expect(isIosDevice()).toBe(true);
+
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Macintosh)', platform: 'MacIntel', maxTouchPoints: 5 });
+    expect(isIosDevice()).toBe(true);
+
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 14)', platform: 'Linux', maxTouchPoints: 5 });
+    expect(isIosDevice()).toBe(false);
+  });
+
+  it('detects standalone PWA mode and push support safely', () => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
+    vi.stubGlobal('navigator', { standalone: false });
+    expect(isStandalonePwa()).toBe(true);
+    expect(isPushSupported()).toBe(false);
   });
 });

@@ -15,7 +15,9 @@ self.addEventListener('push', (event) => {
     body: typeof data.body === 'string' ? data.body.slice(0, 400) : '',
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
+    vibrate: [100, 50, 100],
     tag: typeof data.tag === 'string' ? data.tag : undefined,
+    renotify: Boolean(typeof data.tag === 'string' && data.tag),
     data: { url: typeof data.url === 'string' ? data.url : '/' },
   };
   event.waitUntil(self.registration.showNotification(title, options));
