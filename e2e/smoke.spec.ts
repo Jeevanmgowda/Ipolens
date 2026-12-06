@@ -7,7 +7,7 @@ test.beforeEach(async ({ context, baseURL }) => {
 
 /**
  * Smoke tests for the public, signed-out experience. They hold with or without a database.
- * Signed-in flows (family check, noted results, DRHP on a real IPO) need a seeded database and are
+ * Signed-in flows (noted results, DRHP on a real IPO) need a seeded database and are
  * covered by the Vitest route/service tests.
  */
 
@@ -42,12 +42,12 @@ test('allotment checker shows its tools when signed out', async ({ page }) => {
   await page.goto('/?tab=allotment');
   await expect(page.getByRole('heading', { name: 'Allotment check' })).toBeVisible();
   const tabs = page.getByRole('tablist', { name: 'Allotment tools' });
-  for (const name of ['Check a PAN', 'Family check', 'My results', 'Alerts', 'Paste result']) {
+  for (const name of ['Check a PAN', 'My results', 'Alerts', 'Paste result']) {
     await expect(tabs.getByRole('tab', { name })).toBeVisible();
   }
 
-  await tabs.getByRole('tab', { name: 'Family check' }).click();
   await expect(page.getByRole('link', { name: 'Sign in' }).first()).toBeVisible();
+  await expect(tabs.getByRole('tab', { name: 'Family check' })).toHaveCount(0);
 
   await expect(tabs.getByRole('tab', { name: 'Registrar links' })).toHaveCount(0);
 

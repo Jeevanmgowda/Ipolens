@@ -3,7 +3,6 @@ import { eq } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 import { globalMemoryFallback } from '@/lib/redis';
 import { AllotmentGatewayService } from '@/lib/services/allotment/engine/gateway';
-import { checkFamilyAllotment } from '@/lib/services/allotment/engine/family-check';
 import { notifyAllotmentOutcome, type ChannelSenders } from '@/lib/services/notification.service';
 import { PnLCalculationService } from '@/lib/services/pnl.service';
 import type { AdapterOutcome, RegistrarAdapter } from '@/lib/services/allotment/engine/types';
@@ -144,7 +143,7 @@ describe('AllotmentGatewayService.verifyApplication', () => {
   });
 });
 
-describe('Family PAN check and notifications', () => {
+describe('Allotment notifications', () => {
   let close: () => Promise<void>;
   let userId: string;
   beforeEach(async () => {
@@ -154,28 +153,6 @@ describe('Family PAN check and notifications', () => {
     await seedIpo();
   });
   afterEach(async () => close());
-
-  it('checks every family PAN and totals shares and refunds', async () => {
-    await seedApplication(userId, { id: 'a1', pan: 'AAAAA1111A', name: 'Self' });
-    await seedApplication(userId, { id: 'a2', pan: 'BBBBB2222B', name: 'Spouse' });
-    await seedApplication(userId, { id: 'a3', pan: 'CCCCC3333C', name: 'Parent' });
-    const { adapter } = fakeAdapter({
-      AAAAA1111A: { status: 'ALLOTTED', sharesAllotted: 150, message: 'ok' },
-      BBBBB2222B: { status: 'NOT_ALLOTTED', sharesAllotted: 0, message: 'no' },
-    });
-    const summary = await checkFamilyAllotment(userId, 'TESTIPO', gatewayWith(adapter), { jitter: false });
-    expect(summary!.members).toHaveLength(3);
-    expect(summary!.totals.allotted).toBe(1);
-    expect(summary!.totals.notAllotted).toBe(1);
-    expect(summary!.totals.manual).toBe(1);
-    expect(summary!.totals.sharesAllotted).toBe(150);
-    expect(summary!.totals.refundDue).toBe(15000); // the not-allotted member's blocked amount
-    for (const m of summary!.members) expect(m.panNumber).toMatch(/^[A-Z]{5}\*{4}[A-Z]$/);
-
-    // In-app notifications were created once per final outcome.
-    const notes = await getDb().select().from(schema.notificationsTable);
-    expect(notes).toHaveLength(2);
-  });
 
   it('sends each outcome once per channel and isolates channel failures', async () => {
     await seedApplication(userId, { id: 'a1', pan: 'AAAAA1111A' });

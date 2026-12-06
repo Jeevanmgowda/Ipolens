@@ -2,7 +2,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 import { maskPan } from '@/lib/security/panEncryption';
 import { PnLCalculationService } from '@/lib/services/pnl.service';
-import { listUserApplications } from './family-check';
+import { listUserApplications } from './applications';
 
 /**
  * Allotment-day follows ("notify me") and results the user notes down after checking the registrar.
