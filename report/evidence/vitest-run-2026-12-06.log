@@ -1,0 +1,450 @@
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+ RUN  v5.1.2 C:/Users/jeeva/OneDrive/Desktop/Engineering/Projects/IPOLENS/.claude/worktrees/ipolens-latex-report-464d5d
+
+ ✓ tests/routeAccessMatrix.test.ts (44 tests) 4639ms
+   ✓ API route access matrix (44)
+     ✓ GET /api/admin/registrar-health refuses unauthenticated requests 2273ms
+     ✓ POST /api/allotment/check refuses unauthenticated requests 451ms
+     ✓ GET /api/analysis refuses unauthenticated requests 880ms
+stderr | tests/backendDecoupling.test.ts > Decoupled Backend Architecture > ExchangeIngestionService (Primary Market Ingestion) > should query and return a valid subscription telemetry snapshot
+[ExchangeIngestion] Bid telemetry query notice for NSE: The operation was aborted due to timeout
+
+ ✓ tests/backendDecoupling.test.ts (9 tests) 7852ms
+   ✓ Decoupled Backend Architecture (9)
+     ✓ MarketChartService (Angel One SmartAPI / Exchange Telemetry) (1)
+       ✓ should return valid OHLCV candle arrays for resolved tokens 463ms
+     ✓ Redis Cache & PubSub Infrastructure (2)
+       ✓ should publish and receive messages across channels 404ms
+     ✓ ExchangeIngestionService (Primary Market Ingestion) (2)
+       ✓ should fetch NSE session cookies or handle handshake 785ms
+       ✓ should query and return a valid subscription telemetry snapshot 6187ms
+ ✓ tests/drhpAnalyst.test.ts (8 tests) 5859ms
+   ✓ DRHP analyst end to end (PGlite + pgvector, Gemini mocked) (1)
+     ✓ indexes pages, retrieves with hybrid search, scores and answers with citations 5840ms
+stderr | tests/authDbPersistence.test.ts > Auth DB persistence and Google OIDC verification > authenticates via Postgres even when in-memory store is empty, resolves /api/auth/me with panCount, and revokes on signout
+[Database] querying user PAN count from DB notice: simulated family_pans query failure
+
+stderr | tests/authDbPersistence.test.ts > Auth DB persistence and Google OIDC verification > authenticates via Postgres even when in-memory store is empty, resolves /api/auth/me with panCount, and revokes on signout
+[Database] querying user PAN count from DB notice: simulated family_pans query failure
+
+ ✓ tests/anchorLockIn.test.ts (12 tests) 23500ms
+   ✓ GET /api/ipos/anchor-lockin (PGlite) (4)
+     ✓ returns real stored lock-ins with the latest quote, and no hardcoded records 10731ms
+     ✓ rejects malformed symbols without touching the database 3917ms
+     ✓ is public (no session needed) and read-only 3845ms
+     ✓ retains newer cached quotes in AnchorLockInTracker and ignores older incoming timestamps 4850ms
+ ✓ tests/drhpAnalysisRoute.test.ts (3 tests) 23158ms
+   ✓ DRHP Analyst: clicking an IPO (3)
+     ✓ starts the RHP analysis and reports progress instead of an error 12032ms
+     ✓ returns the 4-checkpoint result once the analysis is ready 6463ms
+     ✓ explains when no RHP/DRHP exists, and asks signed-out users to sign in 4660ms
+ ✓ tests/activeRefresh.test.ts (3 tests) 24617ms
+   ✓ Active IPO refresh (3)
+     ✓ classifies active issues and their freshness window 11460ms
+     ✓ re-reads only stale active IPOs and updates today’s GMP in place 7934ms
+     ✓ preserves existing listingDate and lifecycle status when fetchDetail returns null listingDate 5220ms
+ ✓ tests/supabaseIpoProvider.test.ts (6 tests) 26032ms
+   ✓ Supabase IPO read path (4)
+     ✓ maps stored IPOs with provenance and flags unknown values instead of inventing them 11446ms
+     ✓ leaves DRHP filings without dates out of the market lists 6202ms
+     ✓ serves real GMP history and no subscription when none was recorded 4605ms
+     ✓ builds the legacy detail payload without fabricated bid splits 3773ms
+ ✓ tests/ingestion.test.ts (11 tests) 13311ms
+   ✓ Ingestion into Postgres (PGlite) (3)
+     ✓ upserts the IPO, subscription and GMP history, and builds the API view with nulls not defaults 5549ms
+     ✓ reconciles the later live report GMP reading over the earlier detail reading for the same date 3967ms
+     ✓ moves applications when the symbol changes 3741ms
+ ✓ tests/allotmentNotes.test.ts (4 tests) 27399ms
+   ✓ allotment follows and noted results (4)
+     ✓ follows and unfollows an IPO idempotently 15961ms
+     ✓ noting a result on an application finalises it and updates the portfolio; undo reverts it 4065ms
+     ✓ rejects impossible or foreign results 3932ms
+     ✓ stores free-form notes with full PANs masked 3437ms
+ ✓ tests/ipoServiceFallback.test.ts (8 tests) 30570ms
+   ✓ IpoService data source fallback (5)
+     ✓ falls back to the live NSE provider when the IPO table is empty, and says so 15829ms
+     ✓ uses the database, with no warning, once IPOs are ingested 4404ms
+     ✓ falls back when the database is unreachable instead of failing the request 4475ms
+     ✓ returns an empty list with a warning when every source fails 3327ms
+     ✓ opens a fallback IPO card when the database does not hold it 2529ms
+ ✓ tests/securityRemediationEnv.test.ts (4 tests) 2911ms
+   ✓ R5 / H11: demo accounts are never seeded in production (1)
+     ✓ seeds no users (and no admin) when NODE_ENV=production 2456ms
+   ✓ Production signup requires a configured database (1)
+     ✓ returns 503 and does not store accounts in memory when DATABASE_URL and POSTGRES_URL are unset in production 444ms
+ ✓ tests/portfolioPanRepository.test.ts (8 tests) 36818ms
+   ✓ portfolio holdings persistence (5)
+     ✓ re-importing the same statement updates holdings instead of duplicating them 11377ms
+     ✓ replaces rows left by older imports that used random ids 6513ms
+     ✓ replace mode drops sold stocks but keeps IPO-allotment rows from the P&L sync 4649ms
+     ✓ stores fractional units and keeps users isolated 3496ms
+     ✓ batches large imports in one transaction 2919ms
+   ✓ family PAN persistence (3)
+     ✓ lets only one of two concurrent requests register the same PAN 2464ms
+     ✓ stores the PAN masked and encrypted, and finds it by hash 2276ms
+     ✓ reports whether a delete removed anything 3120ms
+ ✓ tests/securityRemediationMedium.test.ts (21 tests) 5277ms
+   ✓ R11 / M5: validated, server-derived application data (4)
+     ✓ rejects negative quantities, bad statuses and malformed PANs with 400 816ms
+   ✓ R12 / M1 + M8 + L5: own-PAN allotment checks, masked PAN, public user DTO (3)
+     ✓ requires login and an owned PAN for allotment checks 446ms
+   ✓ R13 / M3: nonce-based CSP (2)
+     ✓ gives pages a per-request nonce CSP without unsafe-inline scripts 2395ms
+   ✓ R17 / L1–L8 (7)
+     ✓ L2: scraper sync rejects a wrong CRON secret 494ms
+ ✓ tests/upstoxToken.test.ts (11 tests) 7615ms
+   ✓ Upstox token persistence (PGlite) (2)
+     ✓ upserts provider_tokens and reads it back when the cache is empty 4493ms
+     ✓ ignores an expired token stored in the database 3105ms
+ ✓ tests/allotmentJobs.test.ts (16 tests) 41143ms
+   ✓ allotment cron jobs (9)
+     ✓ selects only pending applications whose allotment date has passed 11771ms
+     ✓ announces "allotment out" once per user and IPO, with the registrar link 6354ms
+     ✓ alerts users who follow an IPO, from 10:00 IST on the allotment date 4935ms
+     ✓ watches the registrar list and alerts once when the allotment link opens 4062ms
+     ✓ skips the morning alert when the link is already open, and does not watch before 10:00 IST 2572ms
+     ✓ sends a "check now" fallback from 18:00 IST when the link was not seen opening 2577ms
+     ✓ retries a push alert that was skipped, but never re-sends one that was delivered 2950ms
+     ✓ retries a failed push send at most three times in all 2913ms
+     ✓ runs a cycle: final results persisted and notified, failures left pending 2996ms
+ ✓ tests/ipoSync.test.ts (9 tests) 41388ms
+   ✓ Snapshot import (data/ipos.json) (3)
+     ✓ maps only verified snapshot fields and leaves the rest null 15309ms
+     ✓ inserts unknown IPOs, adds GMP to matching stored IPOs without overwriting them 4557ms
+     ✓ a later InvestorGain record supersedes the snapshot row and keeps its GMP points 4254ms
+   ✓ 12-month backfill (2)
+     ✓ walks ids downward, skips stored ids, ignores gaps and stops after the window 3523ms
+     ✓ stops the batch when the upstream rate-limits 2440ms
+   ✓ Sync endpoint and health (4)
+     ✓ rejects anonymous callers, non-admins and a wrong CRON_SECRET 2535ms
+     ✓ GET is a read-only status without the cron secret 2723ms
+     ✓ rejects an unknown mode for an authorised caller 2747ms
+     ✓ records runs and reports the last successful live sync 3295ms
+ ✓ tests/scraperIntegration.test.ts (4 tests) 3918ms
+   ✓ Python Scraper Integration Pipeline (4)
+     ✓ reports sync status from Supabase (503 when no database is configured) 3904ms
+stderr | tests/securityHotfixes.test.ts > Hotfix: PAN-returning routes require sign-in and ignore client-supplied PANs > optimize-allocation does not echo PANs the client sends
+[ExchangeIngestion] Bid telemetry query notice for X: The operation was aborted due to timeout
+
+stderr | tests/securityRemediation.test.ts > R2 / C2: optimize-allocation is login-only and uses the caller's own PANs > never returns another user's family members
+[ExchangeIngestion] Bid telemetry query notice for TESTIPO: The operation was aborted due to timeout
+
+stderr | tests/authDbPersistence.test.ts > Auth DB persistence and Google OIDC verification > propagates DB session insert failures without caching or issuing a cookie, and signup tells user to sign in
+[Database] saving session to DB notice: simulated user_sessions insert failure
+
+stderr | tests/authDbPersistence.test.ts > Auth DB persistence and Google OIDC verification > propagates DB session insert failures without caching or issuing a cookie, and signup tells user to sign in
+[Database] saving session to DB notice: simulated user_sessions insert failure
+
+stderr | tests/authDbPersistence.test.ts > Auth DB persistence and Google OIDC verification > propagates DB session insert failures without caching or issuing a cookie, and signup tells user to sign in
+[API] /api/auth/signup post-commit session error: Error: simulated user_sessions insert failure
+    at Object.values (C:/Users/jeeva/OneDrive/Desktop/Engineering/Projects/IPOLENS/.claude/worktrees/ipolens-latex-report-464d5d/tests/authDbPersistence.test.ts:833:21)
+    at createSession (C:/Users/jeeva/OneDrive/Desktop/Engineering/Projects/IPOLENS/.claude/worktrees/ipolens-latex-report-464d5d/src/lib/security/session.ts:86:51)
+    at POST (C:/Users/jeeva/OneDrive/Desktop/Engineering/Projects/IPOLENS/.claude/worktrees/ipolens-latex-report-464d5d/src/app/api/auth/signup/route.ts:46:23)
+    at async C:/Users/jeeva/OneDrive/Desktop/Engineering/Projects/IPOLENS/.claude/worktrees/ipolens-latex-report-464d5d/tests/authDbPersistence.test.ts:847:25
+    at async file:///C:/Users/jeeva/OneDrive/Desktop/Engineering/Projects/IPOLENS/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:20
+
+ ✓ tests/geminiAnalyst.test.ts (5 tests) 2917ms
+   ✓ Legacy DRHP analyst (offline, no AI key) (5)
+     ✓ quotes the supplied document and reports only figures it contains 2907ms
+ ✓ tests/allotmentGateway.test.ts (10 tests) 43541ms
+   ✓ AllotmentGatewayService.verifyApplication (8)
+     ✓ persists a final ALLOTTED result exactly once and syncs P&L 12633ms
+     ✓ serves a cached final outcome without calling the registrar 7061ms
+     ✓ never caches or persists PENDING / MANUAL outcomes 5230ms
+     ✓ returns PENDING while another check holds the lock 2952ms
+     ✓ uses the deep link when direct querying is disabled (Path B) 2714ms
+     ✓ does not query before the allotment date 2420ms
+     ✓ opens the circuit breaker after repeated registrar failures 3204ms
+     ✓ rejects applications owned by another user (404) 3281ms
+   ✓ Family PAN check and notifications (2)
+     ✓ checks every family PAN and totals shares and refunds 2628ms
+     ✓ sends each outcome once per channel and isolates channel failures 1413ms
+ ✓ tests/securityHotfixes.test.ts (8 tests) 6674ms
+   ✓ Hotfix: PAN-returning routes require sign-in and ignore client-supplied PANs (3)
+     ✓ optimize-allocation does not echo PANs the client sends 6651ms
+ ✓ tests/securityRemediation.test.ts (8 tests) 7011ms
+   ✓ R2 / C2: optimize-allocation is login-only and uses the caller's own PANs (4)
+     ✓ never returns another user's family members 6804ms
+stderr | tests/authDbPersistence.test.ts > Auth DB persistence and Google OIDC verification > rolls back the account insert if persistPrimaryPanProfile fails so signup can be retried, and commits without PAN
+[API] /api/auth/signup: Error: simulated family_pans insert failure
+    at Object.values (C:/Users/jeeva/OneDrive/Desktop/Engineering/Projects/IPOLENS/.claude/worktrees/ipolens-latex-report-464d5d/tests/authDbPersistence.test.ts:887:27)
+    at persistPrimaryPanProfile (C:/Users/jeeva/OneDrive/Desktop/Engineering/Projects/IPOLENS/.claude/worktrees/ipolens-latex-report-464d5d/src/services/authStore.ts:488:49)
+    at C:/Users/jeeva/OneDrive/Desktop/Engineering/Projects/IPOLENS/.claude/worktrees/ipolens-latex-report-464d5d/src/services/authStore.ts:637:17
+    at async file:///C:/Users/jeeva/OneDrive/Desktop/Engineering/Projects/IPOLENS/node_modules/@electric-sql/pglite/dist/chunk-BMPCZ74R.js:8:1303
+
+ ✓ tests/drhpPipeline.test.ts (12 tests) 51367ms
+   ✓ DRHP pipeline (11)
+     ✓ prefers the RHP over the DRHP 12072ms
+     ✓ queues open IPOs first, skips undated/old ones, and respects the daily cap 7904ms
+     ✓ stops the run on a Gemini quota error 4600ms
+     ✓ indexes for full-text search even when embeddings are out of quota, and still retrieves 2970ms
+     ✓ rejects PDFs whose text falls below 2000 usable chars after cleaning, and stores cleaned pages when valid 2483ms
+     ✓ keeps transient HTTP 503 failures eligible in pendingCandidates while excluding lasting failures 2403ms
+     ✓ prevents a repeatedly failing candidate from starving healthy lower-priority candidates while still retrying failures 2503ms
+     ✓ counts persisted FAILED rows from runAndStoreAnalysis non-AiQuotaError rejections against the daily limit 3126ms
+     ✓ only counts READY statuses toward the success target while continuing past PROCESSING and FAILED 2370ms
+     ✓ persists a retryable failure timestamp on analyseIpo download exceptions so pendingCandidates rotates it 2350ms
+     ✓ does not consume daily analysis budget on document-only failures that do not persist an analysis row 1283ms
+   ✓ DRHP results in the existing analyst screen (1)
+     ✓ maps the 4-factor result with page citations and dashes for unknown values 7299ms
+ ✓ tests/authDbPersistence.test.ts (10 tests) 43822ms
+   ✓ Auth DB persistence and Google OIDC verification (10)
+     ✓ persists signup users, masked primary PAN, and encrypted family PAN, and rejects duplicate emails with 409 11115ms
+     ✓ rejects non-string signup fields and non-string primaryPan while keeping blank primaryPan optional 6544ms
+     ✓ authenticates via Postgres even when in-memory store is empty, resolves /api/auth/me with panCount, and revokes on signout 5192ms
+     ✓ reports Google OAuth configuration status from /api/auth/google/nonce accurately 4046ms
+     ✓ rejects credential-less Google login, verifies RS256 ID token + nonce, persists user + PAN to DB, and updates avatar on repeat sign-in 2743ms
+     ✓ keeps slot-scoped nonce cookies isolated when overlapping nonce requests resolve out of order 2527ms
+     ✓ refuses email-only takeover of unlinked password accounts without a matching hd claim, while linking by sub or matching Workspace hd 3284ms
+     ✓ resets inMemorySessions when database handles switch so fresh tokens cannot cross handles 5151ms
+     ✓ propagates DB session insert failures without caching or issuing a cookie, and signup tells user to sign in 1836ms
+     ✓ rolls back the account insert if persistPrimaryPanProfile fails so signup can be retried, and commits without PAN 1382ms
+ ✓ tests/ipoMarketData.test.ts (12 tests) 60840ms
+   ✓ Live market data for stored IPOs (11)
+     ✓ finds the NSE SME ticker from the stored exchange and computes the day change 13835ms
+     ✓ returns null rather than a made-up price when the exchange has no data 6287ms
+     ✓ charts only the trading since listing, with issue/listing price from Supabase 4134ms
+     ✓ returns real daily candles 3059ms
+     ✓ quotes endpoint only serves listed IPOs (no open proxy) 2662ms
+     ✓ does not negative-cache transient upstream failures so retries recover immediately 2341ms
+     ✓ retries after company-name search failure, but negative-caches when search succeeds with no ticker 3294ms
+     ✓ bounds sequential candidate timeouts within the enclosing fetchChart deadline 2835ms
+     ✓ bounds stalled IpoRepository.getBySymbol lookups within the fetchChart deadline without poisoning caches 2491ms
+     ✓ rejects stalled response bodies within timeoutMs for both chart requests and fallback searches 1433ms
+     ✓ bounds stalled getBySymbols preload and serves still-valid cached charts without DB access 1153ms
+   ✓ Logo lookups stay on public hosts (SSRF) (1)
+     ✓ accepts company domains and rejects IPs, localhost and internal names 17313ms
+ ✓ tests/securityRemediationHigh.test.ts (21 tests) 24382ms
+   ✓ R4 / H1 + M7: Upstox OAuth callback (4)
+     ✓ refuses a code without a matching OAuth state and never calls Upstox 1150ms
+   ✓ R9 / H7 + M2: rate limits cannot be dodged; sign-in does not leak accounts (4)
+     ✓ throttles one account even when the attacker rotates IPs 610ms
+   ✓ R10 / H3: users cannot overwrite the shared DRHP index (3)
+     ✓ requires login to query or index DRHP text 788ms
+     ✓ keeps one user's pasted DRHP text private to that user 1204ms
+   ✓ R10 / H6: AI routes require login, have a per-user quota and delimit untrusted text (4)
+     ✓ requires login for analyze-drhp and ai-prediction 8582ms
+     ✓ rejects malformed or oversized AI input with 400 8428ms
+     ✓ enforces the hourly per-user AI quota (30 calls) 2241ms
+   ✓ R10 / H4: PDF parsing is bounded (2)
+     ✓ survives a decompression bomb without inflating it 472ms
+stderr | tests/upstoxPipeline.test.ts > Upstox Developer API v2 & Hybrid GMP Pipeline > UpstoxIpoService > should fetch or fallback IPOs across all 4 lifecycle stages without error
+[UpstoxIpoService] No Upstox token (UPSTOX_ANALYTICS_TOKEN / daily login) available. Using live market fallback for status 'open'.
+
+ ✓ tests/safeFetch.test.ts (39 tests) 93ms
+stderr | tests/mlModelAndSecurity.test.ts > Security & Enterprise Auth Architecture > AES-256-GCM PAN Encryption & Masking > should fail decryption gracefully if ciphertext or auth tag is tampered with
+[PAN Security] Decryption error: Error: Unsupported state or unable to authenticate data
+    at Decipheriv.final (node:internal/crypto/cipher:174:29)
+    at decryptPan (C:/Users/jeeva/OneDrive/Desktop/Engineering/Projects/IPOLENS/.claude/worktrees/ipolens-latex-report-464d5d/src/lib/security/panEncryption.ts:78:27)
+    at C:/Users/jeeva/OneDrive/Desktop/Engineering/Projects/IPOLENS/.claude/worktrees/ipolens-latex-report-464d5d/tests/mlModelAndSecurity.test.ts:65:14
+    at file:///C:/Users/jeeva/OneDrive/Desktop/Engineering/Projects/IPOLENS/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:1695:35
+    at file:///C:/Users/jeeva/OneDrive/Desktop/Engineering/Projects/IPOLENS/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:26
+    at file:///C:/Users/jeeva/OneDrive/Desktop/Engineering/Projects/IPOLENS/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3402:20
+    at new Promise (<anonymous>)
+    at runWithCancel (file:///C:/Users/jeeva/OneDrive/Desktop/Engineering/Projects/IPOLENS/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3397:10)
+    at file:///C:/Users/jeeva/OneDrive/Desktop/Engineering/Projects/IPOLENS/node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3381:20
+    at new Promise (<anonymous>)
+
+ ✓ tests/mlModelAndSecurity.test.ts (11 tests) 537ms
+stderr | tests/drhpLlmProviders.test.ts > DRHP LLM providers (Groq first, Gemini fallback) > auto routing with both keys > falls back to Groq when Gemini fails
+[llm] Gemini unavailable (503 high demand); using Groq.
+
+stderr | tests/authHardening.test.ts > POST /api/auth/google > rejects an invalid credential even outside production
+[Auth] Google ID token rejected: Google sign-in is not configured on the server (GOOGLE_CLIENT_ID missing).
+
+stderr | tests/drhpLlmProviders.test.ts > DRHP LLM providers (Groq first, Gemini fallback) > falls back to Gemini when the Groq daily cap is used up
+[llm] Groq unavailable (Groq quota is exhausted. Try again later.); using Gemini.
+
+ ✓ tests/upstoxClient.test.ts (10 tests) 55ms
+ ✓ tests/sessionIdleAndPanHash.test.ts (8 tests) 70ms
+ ✓ tests/securityHardening.test.ts (15 tests) 111ms
+stderr | tests/upstoxPipeline.test.ts > Upstox Developer API v2 & Hybrid GMP Pipeline > UpstoxIpoService > should fetch or fallback IPOs across all 4 lifecycle stages without error
+[UpstoxIpoService] No Upstox token (UPSTOX_ANALYTICS_TOKEN / daily login) available. Using live market fallback for status 'upcoming'.
+
+stdout | tests/ipoFetch.test.ts > IpoFetchService > should fetch merged IPO records from multi-source pipeline
+Fetched 111 merged IPO records.
+Sample record: {
+  "symbol": "ENCUBEETHI",
+  "companyName": "Encube Ethicals Limited",
+  "normalizedName": "encube ethicals",
+  "platform": "Mainboard",
+  "series": "EQ",
+  "exchanges": [
+    "BSE"
+  ],
+  "status": "Active",
+  "openDate": "2026-12-03",
+  "closeDate": "2026-12-07",
+  "listingDate": "2026-12-10",
+  "priceBand": {
+    "min": 657,
+    "max": 657
+  },
+  "priceBandStr": "₹657",
+  "lotSize": 22,
+  "registrarName": "Link Intime India Pvt Ltd",
+  "registrarUrl": "https://linkintime.co.in/initial_offer/public-issues.html",
+  "rawBse": {
+    "Scrip_cd": 4959,
+    "Scrip_Name": "Encube Ethicals Limited",
+    "short_name": null,
+    "Start_Dt": "2026-12-03T00:00:00",
+    "End_Dt": "2026-12-07T00:00:00",
+    "Price_Band": "625.00 - 657.00",
+    "Face_Val": 1,
+    "IR_flag": "IPO",
+    "IR_FLAG_FULL": "IPO",
+    "Status": "L",
+    "eXCHANGE_PLATFORM": "MainBoard",
+    "FloorPrice": null,
+    "IssueSize": 31747742,
+    "FLAG": 1,
+    "IPO_NO": 8113,
+    "Is_retailertype": 1,
+    "navigate_url": "https://www.bseindia.com/markets/publicIssues/DisplayIPO?id=4959&type=IPO&idtype=1&status=L&IPONo=8113&startdt=03/12/2026",
+    "URL": null,
+    "Cum_Shares_BuyBack": null,
+    "RN": 1,
+    "LONG_NAME": null,
+    "series": ""
+  },
+  "faceValue": 1,
+  "rawGmp": {
+    "~orderby1": 8040,
+    "~ipo_status1": "O",
+    "~ipo_category1": "IPO",
+    "~max_gmp1": "228",
+    "Name": "<a href=\"/gmp/encube-ethicals-ipo/2365/\" title=\"Encube Ethicals\" target=\"_parent\">Encube Ethicals</a> <span class=\"badge rounded-pill bg-secondary d-inline ms-2\">IPO</span><span class=\"badge rounded-pill bg-success d-inline ms-2\">O</span>",
+    "GMP": "&#8377;<b>228</b> (34.70%)<br><small style=\"font-size: 12px; color: #007BFF;\"\"><b>166 ↓ / 228 ↑</b></small>",
+    "&#128293;Rating": "<span style='font-size: 12px;'>&#128293;&#128293;&#128293;&#128293;</span>",
+    "Sub": "2.35x",
+    "Price (₹)": "657",
+    "IPO Size": "&#8377;2830.79 Cr",
+    "Lot": "22",
+    "~P/E": "45.88",
+    "~id": 2365,
+    "Open": "3-Dec<br><small style=\"font-size: 12px; color: #007BFF;\"\"><b>GMP: 204</b></small>",
+    "Close": "7-Dec",
+    "BoA Dt": "8-Dec",
+    "Listing": "10-Dec",
+    "Updated-On": "<small style=\"font-size: 12px; color: #007BFF;\"><b>6-Dec 7:02</b></small>",
+    "Anchor": "<span style=\"color:green;font-weight:bold;\">✅</span>",
+    "~Srt_Open": "2026-12-03",
+    "~Srt_Close": "2026-12-07",
+    "~Srt_BoA_Dt": "2026-12-08",
+    "~Str_Listing": "2026-12-10",
+    "~urlrewrite_folder_name": "/gmp/encube-ethicals-ipo/2365/",
+    "~Display_Order": 8040,
+    "~Highlight_Row": "color-green",
+    "~IPO_Category": "IPO",
+    "~gmp_percent_calc": "34.70",
+    "~ipo_name": "Encube Ethicals"
+  },
+  "gmp": {
+    "value": 228,
+    "percent": 34.7
+  },
+  "subscriptionTimes": "2.35x",
+  "issueSizeStr": "₹2830.79 Cr",
+  "issueSizeCr": 2830.79
+}
+
+ ✓ tests/authHardening.test.ts (11 tests) 219ms
+ ✓ tests/auth.test.ts (14 tests) 251ms
+ ✓ tests/listedIpos.test.ts (3 tests) 1833ms
+   ✓ Listed IPO Live Service (3)
+     ✓ should fetch live secondary market quotes with calculated gain metrics 1692ms
+stderr | tests/upstoxPipeline.test.ts > Upstox Developer API v2 & Hybrid GMP Pipeline > UpstoxIpoService > should fetch or fallback IPOs across all 4 lifecycle stages without error
+[UpstoxIpoService] No Upstox token (UPSTOX_ANALYTICS_TOKEN / daily login) available. Using live market fallback for status 'closed'.
+
+stderr | tests/upstoxPipeline.test.ts > Upstox Developer API v2 & Hybrid GMP Pipeline > UpstoxIpoService > should fetch or fallback IPOs across all 4 lifecycle stages without error
+[UpstoxIpoService] No Upstox token (UPSTOX_ANALYTICS_TOKEN / daily login) available. Using live market fallback for status 'listed'.
+
+stderr | tests/drhpLlmProviders.test.ts > DRHP LLM providers (Groq first, Gemini fallback) > retries a 5xx, then falls back to Gemini
+[llm] Groq unavailable (Groq HTTP 503); using Gemini.
+
+stderr | tests/upstoxPipeline.test.ts > Upstox Developer API v2 & Hybrid GMP Pipeline > UpstoxIpoService > should filter IPOs by issueType (sme vs regular)
+[UpstoxIpoService] No Upstox token (UPSTOX_ANALYTICS_TOKEN / daily login) available. Using live market fallback for status 'open'.
+
+stderr | tests/drhpLlmProviders.test.ts > DRHP LLM providers (Groq first, Gemini fallback) > a rejected key disables Groq for the process
+[groq] Groq rejected the API key (HTTP 401); using Gemini instead.
+
+ ✓ tests/ipoFetch.test.ts (1 test) 4688ms
+   ✓ IpoFetchService (1)
+     ✓ should fetch merged IPO records from multi-source pipeline 4686ms
+stderr | tests/drhpLlmProviders.test.ts > DRHP LLM providers (Groq first, Gemini fallback) > a rejected key disables Groq for the process
+[llm] Groq unavailable (Groq rejected the API key (HTTP 401); using Gemini instead.); using Gemini.
+
+stderr | tests/drhpLlmProviders.test.ts > DRHP LLM providers (Groq first, Gemini fallback) > throws AiQuotaError when both providers are out of quota
+[llm] Groq unavailable (Groq quota is exhausted. Try again later.); using Gemini.
+
+stderr | tests/upstoxPipeline.test.ts > Upstox Developer API v2 & Hybrid GMP Pipeline > IpoAggregatorService (Hybrid GMP Layer) > should enrich IPOs with GMP and correct expectedListingGainPct formula
+[UpstoxIpoService] No Upstox token (UPSTOX_ANALYTICS_TOKEN / daily login) available. Using live market fallback for status 'upcoming'.
+
+ ✓ tests/drhpLlmProviders.test.ts (15 tests) 3638ms
+   ✓ DRHP LLM providers (Groq first, Gemini fallback) (15)
+     ✓ waits out a per-minute 429 and then succeeds on Groq 2008ms
+     ✓ retries a 5xx, then falls back to Gemini 1516ms
+ ✓ tests/upstoxPipeline.test.ts (7 tests) 3113ms
+   ✓ Upstox Developer API v2 & Hybrid GMP Pipeline (7)
+     ✓ UpstoxIpoService (3)
+       ✓ should fetch or fallback IPOs across all 4 lifecycle stages without error 2863ms
+ ✓ tests/liveMarket.test.ts (21 tests) 40722ms
+   ✓ Live Market Feature Test Suite (21)
+     ✓ Mode Switching: USE_MOCK_MARKET_DATA=false (1)
+       ✓ should switch provider gracefully without error when mock mode is disabled 3037ms
+     ✓ Bidding Cutoff & Closed / Past Tab Routing Enforcement (6)
+       ✓ should accurately resolve effective status in IpoCategoriesTabs helper 23289ms
+       ✓ re-requests replaced items missing their recent quote instead of skipping solely by timestamp 14276ms
+ ✓ tests/ipoLogoRoute.test.ts (5 tests) 13138ms
+   ✓ /api/ipo-logo (5)
+     ✓ rejects missing, malformed or oversized input with 400 13082ms
+ ✓ tests/http.test.ts (2 tests) 56ms
+ ✓ tests/marketPrefetch.test.ts (3 tests) 86ms
+ ✓ tests/brokerParser.test.ts (12 tests) 18ms
+ ✓ tests/drhpRagService.test.ts (8 tests) 19ms
+ ✓ tests/allocationOptimizer.test.ts (7 tests) 27ms
+ ✓ tests/devUpstoxLifecycle.test.ts (6 tests) 30ms
+ ✓ tests/drhpFetch.test.ts (5 tests) 15ms
+ ✓ tests/allotmentAdapters.test.ts (15 tests) 43ms
+stderr | tests/aiPrediction.test.ts > AI technical analysis service > keeps the rule-based result when the Gemini review is inconsistent or unavailable
+[AiTradingPredictionService] AI review unavailable: 503 high demand
+
+ ✓ tests/aiPrediction.test.ts (12 tests) 43ms
+ ✓ tests/duplicateBid.test.ts (3 tests) 6ms
+ ✓ tests/upstoxLiveIntegration.test.ts (12 tests) 10ms
+stderr | tests/observability.test.ts > readiness > the routes answer without leaking configuration
+[WARN] Not ready {"route":"/api/readyz","checks":{"database":{"state":"not-configured"},"redis":{"state":"not-configured"}}}
+
+ ✓ tests/observability.test.ts (13 tests) 8153ms
+   ✓ readiness (5)
+     ✓ the routes answer without leaking configuration 8023ms
+ ✓ tests/marketHours.test.ts (7 tests) 5ms
+ ✓ tests/allotmentScanner.test.ts (3 tests) 7ms
+ ✓ tests/webPushErrors.test.ts (4 tests) 6ms
+ ✓ tests/databaseConnectionHint.test.ts (4 tests) 6ms
+ ✓ tests/isinResolver.test.ts (8 tests) 5ms
+ ✓ tests/ipoExchangeAndFeeds.test.ts (3 tests) 8ms
+ ✓ tests/watchlistDetails.test.ts (4 tests) 4ms
+stdout | tests/upstoxFeedV3.test.ts > Upstox Market Data Feed V3 & Feed Service Suite > Feed Service Singleton Lifecycle & Simulation Mode > without an Upstox token > runs the simulated demo feed only when mock mode is enabled
+[UpstoxFeedV3] Mock mode enabled (development only). Starting simulated demo stream.
+
+stderr | tests/upstoxFeedV3.test.ts > Upstox Market Data Feed V3 & Feed Service Suite > Feed Service Singleton Lifecycle & Simulation Mode > without an Upstox token > stays disconnected instead of inventing ticks when mock mode is off
+[UpstoxFeedV3] No Upstox token (UPSTOX_ANALYTICS_TOKEN / daily login). Live tick feed disabled.
+
+ ✓ tests/upstoxFeedV3.test.ts (10 tests) 14ms
+ ✓ tests/dbSchema.test.ts (4 tests) 5ms
+ ✓ tests/registrarScanner.test.ts (5 tests) 15ms
+
+ Test Files  60 passed (60)
+      Tests  577 passed (577)
+   Start at  07:41:28
+   Duration  120.64s (tests 62%, import 21%, transform 17%)
+
+    Isolate  60 workers spawned · ~6.27s startup each (spawn + environment, per file)
+             at least ~18.82s faster with isolate: false — reuses workers across files instead of one per file
+
+JSON report written to C:/Users/jeeva/AppData/Local/Temp/claude/s/491704789241/scratchpad/vitest.json

@@ -1,0 +1,18 @@
+\chapter*{}                  % Creates the chapter without displaying the title
+\addcontentsline{toc}{chapter}{APPENDIX D - Plagiarism Report (Similarity Report and AI Detection)}
+
+% Left-aligned APPENDIX D
+\noindent{\Huge\bfseries APPENDIX D}
+
+\vspace{4mm}
+\noindent{\Large\bfseries Plagiarism Report (Similarity Report and AI Detection)}
+\vspace{2mm}
+
+% Save the reports issued by the department's tool as PDF files with these names.
+% They are included automatically; until then a placeholder is printed.
+\IfFileExists{Appendix5/similarity-report.pdf}
+  {\includepdf[pages=-]{Appendix5/similarity-report.pdf}}
+  {\noindent\placeholder{INSERT similarity report: save as Appendix5/similarity-report.pdf}\par\vspace{4mm}}
+\IfFileExists{Appendix5/ai-detection-report.pdf}
+  {\includepdf[pages=-]{Appendix5/ai-detection-report.pdf}}
+  {\noindent\placeholder{INSERT AI-detection report: save as Appendix5/ai-detection-report.pdf}}

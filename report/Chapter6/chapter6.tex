@@ -1,0 +1,26 @@
+\chapter{Conclusion and Future Scope}\label{chap:conclusion}\thispagestyle{thesisstyle} %chapter head
+\graphicspath{{Chapter6/}}
+{\setstretch{1.5}
+%--------------------------------------------------------------------------------------
+% Team decision: this file is printed as Chapter 7, the last chapter (see Thesis.tex).
+
+\section{Conclusion}
+IPOLENS set out to bring the steps of an Indian IPO application, from discovery to the position held after listing, into one secure web application. The project delivered a working system with five modules. The IPO radar keeps issue details, GMP and subscription data up to date from public sources and does not invent missing values. The DRHP analyst retrieves evidence from an offer document with hybrid search and Reciprocal Rank Fusion, uses a language model only to extract facts with page citations, and computes the rating with fixed rules, so that every part of the score can be traced back to the document. The family PAN manager stores PANs encrypted and warns about duplicate applications. The allotment checker sends each investor to the correct registrar and alerts followers when results are published. The portfolio tracker imports broker exports without asking for broker credentials.
+
+The design was documented with data flow diagrams, UML diagrams and pseudocode, and the implementation is covered by 577 automated tests, all of which passed on 6 December 2026. A security review found 32 issues; 31 were fixed and one was partly fixed, with regression tests for the fixes.
+
+The project has not yet shown how accurate or how useful the system is in practice. The accuracy targets in the synopsis and the planned user study were not carried out, and the listing-gain estimator uses fixed weights that have not been validated. These are the most important next steps.
+
+\section{Future Scope}
+\begin{enumerate}
+  \item \textbf{Evaluate the DRHP analyst.} For a sample of recent offer documents, compare the extracted facts and ratings with a manual reading by the team, and record the agreement and the time per document.
+  \item \textbf{Measure the accuracy targets.} Build labelled test sets for registrar result text and for ISIN matching from real (anonymised) data, and report accuracy against the 95\% targets in the synopsis.
+  \item \textbf{Fit and validate the listing-gain model.} Collect GMP, subscription, issue size and actual listing gains for past IPOs, fit the weights on part of the data, and report the error on the rest; until then, remove the fixed comparison figures from the user interface.
+  \item \textbf{Usability study.} Test the complete workflow with at least ten users and compare task time and errors with the current multi-website workflow, as planned in the synopsis.
+  \item \textbf{Allotment automation.} Enable direct registrar queries only where they are permitted, with the existing rate limits, locks and circuit breaker.
+  \item \textbf{Wider import.} Parse NSDL and CDSL consolidated account statements (PDF) in addition to CSV files.
+  \item \textbf{Operations.} Set the scheduler secrets so that frequent refreshes run, reduce legacy code duplication, split large components, and fix the remaining open security item.
+\end{enumerate}
+
+%--------------------------------------------------------------------------------------
+}

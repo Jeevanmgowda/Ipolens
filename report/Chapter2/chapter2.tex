@@ -1,0 +1,76 @@
+\chapter{Literature Review}\label{chap:litreview}\thispagestyle{thesisstyle} %chapter head
+\graphicspath{{Chapter2/figures/}}
+{ \setstretch{1.5}
+%--------------------------------------------------------------------------------------
+
+This chapter reviews published work in three areas that IPOLENS draws on: prediction of IPO outcomes, the use of large language models (LLMs) on financial documents, and retrieval-augmented generation. It then compares IPOLENS with the tools a retail investor uses today, identifies the gap, and states the specific objectives of the project.
+
+% NOTE FOR THE TEAM: each summary below is based on the paper's published abstract.
+% Before submission, confirm that the team has read each paper and adjust the wording
+% to reflect what you actually took from it.
+
+\section{Review of Existing Work}
+
+\subsection{Predicting IPO outcomes}
+Ghosh et al.~\cite{ghosh2024multimodal} study the prediction of Indian IPO success with machine learning and natural language processing. They consider information from the prospectus, macroeconomic factors, market conditions and the grey market price, build two new datasets, and test whether multimodal inputs (text, images, numbers and categories) can predict the direction of the listing-day price and underpricing. Their work is the closest published study to the IPO-discovery part of IPOLENS, because it treats GMP as one signal among several rather than as a forecast on its own. IPOLENS follows the same principle: GMP is shown as an unofficial indicator, and the listing-gain estimate combines it with subscription figures, issue size and market momentum (Section~\ref{sec:algo-mlgain}).
+
+\subsection{Large language models for financial text}
+Lee et al.~\cite{lee2024finllm} survey LLMs in finance, comparing training methods, data and fine-tuning approaches, and summarising the benchmark tasks on which financial LLMs are evaluated. Bhatia et al.~\cite{bhatia2024fintral} present FinTral, a family of multimodal financial LLMs built on Mistral-7b with domain pretraining and instruction tuning, and report results on a benchmark of nine tasks. Inserte et al.~\cite{inserte2024sentiment} show that small foundation models (under 1.5 billion parameters) adapted to financial text can be competitive with larger models on financial sentiment analysis. Together these works show that general LLMs can be applied to financial text, but that domain adaptation and careful evaluation matter.
+
+Several studies evaluate LLMs on long financial documents, which is the task the DRHP analyst performs. Yang et al.~\cite{yang2024summarization} compare GLM-4, Mistral-NeMo and LLaMA 3.1 on financial report summarisation using ROUGE-1, BERTScore and an LLM-based score. Mohsin~\cite{mohsin2025financialnlp} evaluates five LLMs on question answering over the business sections of U.S.\ 10-K filings and finds that no single model is best across all measures, with only modest agreement between human raters. Cao and Feinstein~\cite{cao2024regulatory} use prompt-engineered LLMs to turn Basel III capital requirements into a form that can be computed, and compare models on a simulated case. A common lesson from these studies is that LLM output on financial documents is uneven and needs to be checked. This is why IPOLENS asks the model only to extract facts with page numbers, and computes the rating with fixed rules that can be inspected (Section~\ref{sec:algo-scoring}).
+
+\subsection{Retrieval-augmented generation and rank fusion}
+Lewis et al.~\cite{lewis2020rag} introduce retrieval-augmented generation (RAG), in which a generator model is given passages retrieved from an external index instead of relying only on what it learned during training, and report more specific and factual output than a generator alone. An offer document is too long to send to a model in one request, so IPOLENS uses this pattern: it retrieves the most relevant chunks of the document for each question and passes only those to the model. To combine keyword search with vector similarity search, IPOLENS uses Reciprocal Rank Fusion (RRF), proposed by Cormack et al.~\cite{cormack2009rrf}, which merges ranked lists by summing $1/(k + \text{rank})$ across lists and needs no training.
+
+\subsection{Security of digital financial services}
+Waliullah et al.~\cite{waliullah2025cyber} review 78 studies on cyber threats to digital banking and report phishing and malware as the most common threats, with third-party fintech integration adding risk. Although IPOLENS is not a bank, it holds PANs and investment records, so the same concerns apply. This supports two design choices: PANs are encrypted at rest and never shown in full, and the portfolio module imports exported files instead of asking for broker credentials.
+
+\section{Comparative Analysis of Existing Systems}
+Table~\ref{tab:existing} compares IPOLENS with the categories of tools a retail investor uses today. The entries for existing tools reflect the team's own review of these services \placeholder{DATE OF REVIEW}; they describe general categories and are not a feature audit of any single product.
+
+\begin{table}[H]
+\centering
+\caption{Comparison of IPOLENS with existing categories of IPO tools}
+\label{tab:existing}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}X c c c c c}
+\toprule
+\textbf{Capability} & \textbf{IPO portals} & \textbf{Broker apps} & \textbf{Registrar sites} & \textbf{Portfolio trackers} & \textbf{IPOLENS} \\
+\midrule
+GMP and subscription data & Yes & Partial & No & No & Yes \\
+Offer-document analysis with page citations & No & No & No & No & Yes \\
+Family multi-PAN application tracking & No & No & No & No & Yes \\
+Duplicate-bid warning across family PANs & No & No & No & No & Yes \\
+Authoritative allotment result & No & Partial & Yes & No & Via registrar link \\
+Holdings without broker credentials & No & Own account only & No & Varies & Yes (CSV import) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent Examples of the categories named in the project synopsis are IPO portals such as Chittorgarh and IPO Central, broker applications such as Zerodha Kite, Groww and 5paisa, and the registrars Link Intime, KFin Technologies and Bigshare Services. \placeholder{VERIFY: confirm each ``Yes/No/Partial'' entry against the current versions of these services}
+
+\section{Research Gap Analysis}
+The review shows three gaps that IPOLENS addresses.
+\begin{enumerate}
+  \item \textbf{No single tool covers the whole IPO workflow.} Each existing category handles one step (information, bidding, allotment or holdings), and the investor has to move data between them by hand, especially when several family PANs are involved.
+  \item \textbf{Offer-document analysis is not traceable.} Published work shows that LLMs can summarise financial documents but also that their output varies between models and needs checking~\cite{mohsin2025financialnlp,yang2024summarization}. Retail tools do not show which page of the prospectus supports a conclusion, and a score produced directly by a model cannot be audited.
+  \item \textbf{Personal data is handled loosely.} Consolidated tracking usually requires sharing broker credentials or storing PANs in plain spreadsheets, while threats to digital financial services are common~\cite{waliullah2025cyber}.
+\end{enumerate}
+
+\section{Specific Objectives of the Project}\label{sec:specific-objectives}
+After the gap analysis, the specific objectives of the project are:
+\begin{enumerate}
+  \item[\textbf{O1.}] Build an IPO radar that synchronises mainboard and SME issue data, GMP history and category-wise subscription from at least two public sources on a schedule, and shows unknown values as empty rather than inventing defaults.
+  \item[\textbf{O2.}] Build an offer-document analyst that retrieves evidence from the RHP or DRHP with hybrid search, uses an LLM only to extract facts with page citations, and computes a rating out of 10 with fixed, inspectable rules.
+  \item[\textbf{O3.}] Provide secure family application management: encrypted PAN storage, a duplicate-bid check per PAN and issue, an allocation suggestion across PANs, and registrar-linked allotment checking with alerts.
+  \item[\textbf{O4.}] Provide credential-free portfolio tracking by importing broker CSV exports, resolving securities by ISIN, and computing profit and loss.
+\end{enumerate}
+
+\section{Proposed Solution}
+IPOLENS is a single web application in which a signed-in investor can browse current IPOs with their GMP and subscription history, open an evidence-based analysis of each issue's offer document, record the family's applications under encrypted PAN profiles with duplicate-bid warnings and an allocation suggestion, reach the right registrar's result page in one click and receive alerts when results are out, and import broker statements to follow listed holdings, all backed by a PostgreSQL database that scheduled jobs keep up to date from public sources.
+
+\section{Summary}
+This chapter reviewed work on IPO prediction, financial LLMs and retrieval-augmented generation, compared IPOLENS with existing tool categories, identified three gaps, and stated four specific objectives. The next chapter describes how the system is designed to meet them.
+
+%--------------------------------------------------------------------------------------
+}
