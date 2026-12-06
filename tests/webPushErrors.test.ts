@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isIosDevice, isPushSupported, isStandalonePwa, pushErrorMessage, urlBase64ToUint8Array } from '@/lib/client/webPush';
+import {
+  disablePushNotifications,
+  isIosDevice,
+  isPushSupported,
+  isStandalonePwa,
+  pushErrorMessage,
+  urlBase64ToUint8Array,
+} from '@/lib/client/webPush';
 
 const abort = Object.assign(new Error('Registration failed - push service error'), { name: 'AbortError' });
 
@@ -49,5 +56,28 @@ describe('mobile PWA and push detection', () => {
     vi.stubGlobal('navigator', { standalone: false });
     expect(isStandalonePwa()).toBe(true);
     expect(isPushSupported()).toBe(false);
+  });
+
+  it('propagates getSubscription errors in disablePushNotifications while treating missing subscription as no-op', async () => {
+    vi.stubGlobal('window', { PushManager: {}, Notification: {} });
+    vi.stubGlobal('navigator', {
+      serviceWorker: {
+        getRegistration: async () => ({
+          pushManager: {
+            getSubscription: async () => {
+              throw new Error('push lookup failed');
+            },
+          },
+        }),
+      },
+    });
+    await expect(disablePushNotifications()).rejects.toThrow('push lookup failed');
+
+    vi.stubGlobal('navigator', {
+      serviceWorker: {
+        getRegistration: async () => undefined,
+      },
+    });
+    await expect(disablePushNotifications()).resolves.toBeUndefined();
   });
 });

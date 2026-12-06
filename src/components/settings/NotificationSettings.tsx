@@ -24,14 +24,19 @@ export function NotificationSettings() {
   const toast = useToast();
   const [settings, setSettings] = useState<AlertSettings | null>(null);
   const [pushHere, setPushHere] = useState<boolean | null>(null);
+  const [pushPublicKey, setPushPublicKey] = useState<string | null>(null);
   const [iosNeedsInstall, setIosNeedsInstall] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const json = await (await fetch('/api/user/notification-settings')).json();
-      if (json?.success) setSettings(json.data);
+      const [settingsJson, cfgJson] = await Promise.all([
+        fetch('/api/user/notification-settings').then((r) => r.json()).catch(() => null),
+        fetch('/api/push/subscribe').then((r) => r.json()).catch(() => null),
+      ]);
+      if (settingsJson?.success) setSettings(settingsJson.data);
+      setPushPublicKey(cfgJson?.configured && cfgJson.publicKey ? cfgJson.publicKey : null);
     } catch {
       // shown as unavailable
     }
@@ -52,7 +57,7 @@ export function NotificationSettings() {
     setBusy(true);
     try {
       if (on) {
-        await enablePushNotifications();
+        await enablePushNotifications(pushPublicKey);
         toast.success('Push alerts on.');
       } else {
         await disablePushNotifications();
@@ -123,7 +128,7 @@ export function NotificationSettings() {
         <Switch
           label="Push alerts on this device"
           checked={Boolean(pushHere)}
-          disabled={busy || pushHere === null || !settings?.pushConfigured}
+          disabled={busy || pushHere === null || !settings?.pushConfigured || (!pushHere && !pushPublicKey)}
           onChange={togglePush}
         />
       </SettingsRow>

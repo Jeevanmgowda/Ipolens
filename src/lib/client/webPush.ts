@@ -27,17 +27,21 @@ export function isStandalonePwa(): boolean {
   return navStandalone || displayStandalone;
 }
 
-export async function getCurrentPushSubscription(): Promise<PushSubscription | null> {
+async function lookupPushSubscription(): Promise<PushSubscription | null> {
   if (!isPushSupported()) return null;
+  const reg = await navigator.serviceWorker.getRegistration('/sw.js');
+  return reg ? await reg.pushManager.getSubscription() : null;
+}
+
+export async function getCurrentPushSubscription(): Promise<PushSubscription | null> {
   try {
-    const reg = await navigator.serviceWorker.getRegistration('/sw.js');
-    return reg ? await reg.pushManager.getSubscription() : null;
+    return await lookupPushSubscription();
   } catch {
     return null;
   }
 }
 
-export async function enablePushNotifications(): Promise<PushSubscription> {
+export async function enablePushNotifications(prefetchedPublicKey?: string | null): Promise<PushSubscription> {
   if (!isPushSupported()) {
     throw new Error(
       isIosDevice() && !isStandalonePwa()
@@ -45,16 +49,26 @@ export async function enablePushNotifications(): Promise<PushSubscription> {
         : 'Push notifications are not supported in this browser.'
     );
   }
-  const cfg = await (await fetch('/api/push/subscribe')).json();
-  if (!cfg?.configured || !cfg.publicKey) throw new Error('Push is not set up on this server.');
-  if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked in this browser.');
+  // Request permission synchronously inside the click handler before any network/async work.
+  const permissionPromise = Notification.requestPermission();
+  if ((await permissionPromise) !== 'granted') {
+    throw new Error('Notifications are blocked in this browser.');
+  }
+  let publicKey = prefetchedPublicKey || '';
+  if (!publicKey) {
+    const cfg = await (await fetch('/api/push/subscribe')).json();
+    if (!cfg?.configured || typeof cfg.publicKey !== 'string' || !cfg.publicKey) {
+      throw new Error('Push is not set up on this server.');
+    }
+    publicKey = cfg.publicKey;
+  }
   const reg = await navigator.serviceWorker.register('/sw.js');
   await navigator.serviceWorker.ready;
   const sub =
     (await reg.pushManager.getSubscription()) ||
     (await reg.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(cfg.publicKey) as BufferSource,
+      applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
     }));
   const res = await fetch('/api/push/subscribe', {
     method: 'POST',
@@ -66,7 +80,7 @@ export async function enablePushNotifications(): Promise<PushSubscription> {
 }
 
 export async function disablePushNotifications(): Promise<void> {
-  const sub = await getCurrentPushSubscription();
+  const sub = await lookupPushSubscription();
   if (!sub) return;
   await fetch('/api/push/subscribe', {
     method: 'DELETE',

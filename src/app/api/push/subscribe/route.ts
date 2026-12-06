@@ -19,10 +19,27 @@ const Subscription = z.object({
   keys: z.object({ p256dh: z.string().min(10).max(512), auth: z.string().min(4).max(256) }),
 });
 
-/** GET: whether push is configured, and the public VAPID key the browser subscribes with. */
-export async function GET() {
+/** GET: whether push is configured, the public VAPID key, and (when `endpoint` is passed while signed in) whether it is registered for this user. */
+export async function GET(request: Request) {
   const configured = isWebPushConfigured();
-  return NextResponse.json({ success: true, configured, publicKey: configured ? process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY : null });
+  const endpoint = new URL(request.url).searchParams.get('endpoint');
+  let registered = false;
+  if (endpoint) {
+    const user = await getAuthenticatedUser(request);
+    if (user) {
+      const rows = await getDb()
+        .select({ id: schema.pushSubscriptionsTable.id })
+        .from(schema.pushSubscriptionsTable)
+        .where(and(eq(schema.pushSubscriptionsTable.userId, user.id), eq(schema.pushSubscriptionsTable.endpoint, endpoint)));
+      registered = rows.length > 0;
+    }
+  }
+  return NextResponse.json({
+    success: true,
+    configured,
+    publicKey: configured ? process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY : null,
+    registered,
+  });
 }
 
 export async function POST(request: Request) {

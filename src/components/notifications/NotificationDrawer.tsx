@@ -76,29 +76,40 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [pushState, setPushState] = useState<'loading' | 'on' | 'off' | 'ios-install' | 'unsupported'>('loading');
+  const [pushPublicKey, setPushPublicKey] = useState<string | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
   const { isAuthenticated } = useAuth();
   const toast = useToast();
   /** Ids already shown, so a poll only announces alerts that are new since the last load. */
   const seenIds = useRef<Set<string> | null>(null);
+  const probeSeq = useRef(0);
 
   useEffect(() => {
     if (!isOpen || !isAuthenticated) return;
     let active = true;
+    const seq = ++probeSeq.current;
     (async () => {
       if (!isPushSupported()) {
-        if (active) setPushState(isIosDevice() && !isStandalonePwa() ? 'ios-install' : 'unsupported');
+        if (active && seq === probeSeq.current) {
+          setPushState(isIosDevice() && !isStandalonePwa() ? 'ios-install' : 'unsupported');
+        }
         return;
       }
-      const [sub, cfg] = await Promise.all([
-        getCurrentPushSubscription(),
-        fetch('/api/push/subscribe')
-          .then((r) => r.json())
-          .catch(() => null),
-      ]);
-      if (!active) return;
-      if (!cfg?.configured) setPushState('unsupported');
-      else setPushState(sub ? 'on' : 'off');
+      const sub = await getCurrentPushSubscription();
+      const subscribeUrl = sub
+        ? `/api/push/subscribe?endpoint=${encodeURIComponent(sub.endpoint)}`
+        : '/api/push/subscribe';
+      const cfg = await fetch(subscribeUrl)
+        .then((r) => r.json())
+        .catch(() => null);
+      if (!active || seq !== probeSeq.current) return;
+      if (!cfg?.configured || !cfg.publicKey) {
+        setPushPublicKey(null);
+        setPushState('unsupported');
+      } else {
+        setPushPublicKey(cfg.publicKey);
+        setPushState(sub && cfg.registered ? 'on' : 'off');
+      }
     })();
     return () => {
       active = false;
@@ -106,9 +117,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   }, [isOpen, isAuthenticated]);
 
   const handleEnablePush = async () => {
+    probeSeq.current += 1;
     setPushBusy(true);
     try {
-      await enablePushNotifications();
+      await enablePushNotifications(pushPublicKey);
       setPushState('on');
       toast.success('Mobile & browser push alerts enabled.');
     } catch (err) {
