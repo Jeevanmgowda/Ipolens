@@ -61,7 +61,6 @@ A draft System Requirement Specification chapter was written and then set aside 
 
 | Where | What is needed |
 |---|---|
-| Declaration page | Jeevan M's photo: save it as `StudentPhotos/student1.jpg` (photos 2-4 are in place) |
 | Ch 5, Fig. 5.8 | `Chapter5/figures/pan-manager.png`: PAN manager with test PANs only |
 | Ch 5, Fig. 5.9 | `Chapter5/figures/duplicate-warning.png`: duplicate-bid warning, test data only |
 | Ch 5, Fig. 5.12 | `Chapter5/figures/portfolio-imported.png`: portfolio after importing a sample CSV in a test account |
