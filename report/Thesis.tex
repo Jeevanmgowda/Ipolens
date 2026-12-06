@@ -31,7 +31,7 @@
 % Student photo: uses StudentPhotos/<file> if present, otherwise a marked empty box.
 \newcommand{\studentphoto}[1]{%
   \IfFileExists{StudentPhotos/#1}%
-    {\includegraphics[width=3.2cm,height=3.7cm]{StudentPhotos/#1}}%
+    {\parbox[c][3.7cm][c]{3.2cm}{\centering\includegraphics[width=3.2cm,height=3.7cm,keepaspectratio]{StudentPhotos/#1}}}%
     {\fbox{\parbox[c][3.5cm][c]{3.0cm}{\centering\scriptsize\textcolor{red}{[PHOTO:\\ StudentPhotos/#1]}}}}%
 }
 % Evidence figure: includes the file if it exists, otherwise a marked placeholder box
@@ -92,8 +92,8 @@ Submitted in partial fulfillment of the requirements for the conferment of degre
 \dept{{\\DEPARTMENT OF COMPUTER SCIENCE AND ENGINEERING} \\
 \textcolor{VTURed}{\textbf {BMS INSTITUTE OF TECHNOLOGY AND MANAGEMENT}}\\
 		   ( An autonomous institution under VTU)\\
-       \textcolor{TitlePurple} {\small{( Accredited By National Assessment & Accreditation Council (NAAC))\\
-       ( Approved by AICTE, New Delhi & Affiliated to Visvesvaraya Technological University,Belagavi)}}\\
+       \textcolor{TitlePurple} {\small{( Accredited By National Assessment \& Accreditation Council (NAAC))\\
+       ( Approved by AICTE, New Delhi \& Affiliated to Visvesvaraya Technological University,Belagavi)}}\\
        Doddaballapura Main Road, Avalahalli, Yelahanka, Bengaluru-560119.
 		%\textcolor{VTURed}{BMS INSTITUTE OF TECHNOLOGY AND MANAGEMENT}\\
 }
@@ -104,6 +104,8 @@ Submitted in partial fulfillment of the requirements for the conferment of degre
 % ---------------------Package and page setup-------------------------------------------
 \hbadness=10000
 \hfuzz=50pt
+% Let lines with long unbreakable code paths stretch instead of overflowing the margin
+\setlength{\emergencystretch}{3em}
 %\usepackage{placeins}
 \usepackage[section]{placeins}
 \usepackage{StyleFiles/watermark}

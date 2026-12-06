@@ -4,7 +4,21 @@ Date: 6 December 2026. Main file: `Thesis.tex` (template from `drive-download-20
 
 ## 1. Compile status
 
-**Not compiled.** There is no LaTeX installation on this machine. A static check passed:
+**Compiled on texlive.net (pdfLaTeX, TeX Live 2026) on 6 December 2026, with all images: 0 errors, 75 pages, 0 undefined references.** texlive.net accepts only text uploads (about 1 MB in all), so for that build each image was converted to a small JPEG wrapped in an ASCII PDF (preview quality only). The source keeps the full-resolution PNG/JPEG files; the final PDF should be built on Overleaf or a local TeX installation. Every page of the build was rendered and inspected.
+
+What the test build turned up, now fixed:
+- `\underline` inside TikZ nodes (ER diagram) → keys shown as "id (PK)".
+- Collapsed `\\` row breaks in Appendices A and B.
+- Wide lines from long code paths → paths set with `\nolinkurl` so they can break; the listing-gain equation is split over two lines; Table 2.1 has fixed-width columns.
+
+16 overfull lines remain. The widest is 12pt; four are 5pt lines from the template's declaration page.
+
+Later fixes (red-text pass):
+- Title-page and certificate logos are sized by height so each opening page fits on one page.
+- Student photos keep their aspect ratio.
+- Level 1 DFD re-laid out to remove label overlaps; the sequence diagram is on a landscape page so its text is readable.
+
+A static check also passed:
 - Braces and environments balance in every included file.
 - Every `\ref`, `\pageref` and `\eqref` points to a label.
 - Every `\cite` has a `\bibitem`, and every `\bibitem` is cited.
@@ -16,7 +30,7 @@ To compile:
 3. Set the main document to `Thesis.tex`.
 4. Compile twice so that references, page numbers and the Appendix E page column resolve.
 
-TikZ errors are the most likely first-compile problem. If one appears, the log names the figure.
+Do not apply Overleaf's AI "suggested fix" to `Thesis.tex`; the source compiles as it is.
 
 ## 2. Structure
 
@@ -43,27 +57,24 @@ The sample `B.E_Report_Sample.pdf` was used for reference only, as instructed. D
 
 A draft System Requirement Specification chapter was written and then set aside when the instruction changed. It is in the session scratchpad and can be added if the guide wants it.
 
-## 3. Placeholders to fill (printed in red as `[ ... ]`)
+## 3. Remaining red items (printed in red as `[ ... ]`)
 
-| File | What is needed |
+| Where | What is needed |
 |---|---|
-| Acknowledgement/declaration | Student photos `StudentPhotos/student1.jpg` to `student4.jpg` |
-| Ch 2 | Date of the comparison review; verify each Yes/No/Partial in Table 2.1 |
-| Ch 3 | Measured DRHP timings; source of the fixed listing-gain weights |
-| Ch 4 | Development machine specs; Playwright/CI result; counts of GMP points, documents, chunks and READY analyses |
-| Ch 5 | Playwright/CI result; GMP point count and date range; whether scheduler secrets are set; sample DRHP analyses table; DRHP timing; registrar-text accuracy; production `REGISTRAR_DIRECT_QUERY` value |
-| Ch 5 figures | Signed-in screenshots: `drhp-analysis.png`, `drhp-qa.png`, `pan-manager.png` (test PANs only), `duplicate-warning.png`, `portfolio-imported.png` (sample CSV) |
-| Ch 6 (chapter7.tex) | Confirm in the UI whether exactly three strengths and three risks are shown |
-| References | Access dates; ICDR notification details; FinLLM journal version; Nishimura notes institution/year |
-| Appendix B | Any measured impact |
-| Appendix C | Publication/patent status |
-| Appendix D | `Appendix5/similarity-report.pdf`, `Appendix5/ai-detection-report.pdf` |
+| Ch 5, Fig. 5.8 | `Chapter5/figures/pan-manager.png`: PAN manager with test PANs only |
+| Ch 5, Fig. 5.9 | `Chapter5/figures/duplicate-warning.png`: duplicate-bid warning, test data only |
+| Ch 5, Fig. 5.12 | `Chapter5/figures/portfolio-imported.png`: portfolio after importing a sample CSV in a test account |
 | Appendix E | CEP levels are a draft, to be confirmed with the guide |
+
+Appendices C and D are intentionally empty (headings only), as instructed.
+
+All other red items were resolved from verified sources: CI run 47525936166 (9 Playwright tests passed, 5 Dec 2026), database counts and stored analyses (queried read-only on 6 Dec 2026), repository secrets list, project docs and code, this laptop's specs, the signed-in deployed app (DRHP analysis and Q&A screenshots), and the reference pages/Crossref record.
 
 ## 4. Claims to verify before submission
 
 - Each literature summary is based on the paper's abstract. The team should confirm they read each paper.
-- About 20 s per RHP analysis: from project docs, not measured.
+- DRHP timing: 11.9-18.5 s (mean 14.5 s) is the sum of the stage timings stored with five analyses; it is not an end-to-end stopwatch measurement.
+- Table 2.1 entries describe general categories from the team's review; they were not re-checked against each product.
 - 32 audit findings, all addressed and M10 partly fixed: from `docs/security/AUDIT_2026-11-27.md`.
 - The deployed UI shows a **"58% Better"** badge and fixed MAE figures for the ML Gain Model. They are constants in `src/services/mlListingGainModel.ts`, not measurements. The report says so, but the badge on the live site still makes an unvalidated claim. Removing it is a code follow-up.
 - The project title says "Machine Learning". The learned components are the LLMs and the embedding model, used through APIs. The listing-gain estimator has fixed weights. The report states this.
@@ -71,13 +82,14 @@ A draft System Requirement Specification chapter was written and then set aside 
 ## 5. Citation check
 
 - **Used and verified:** 12 arXiv/conference works, each checked against its arXiv or proceedings page.
-- **Used, from standard sources:** NIST SP 800-38D, RFC 8018, OWASP Top 10, DeMarco 1979, UN A/RES/71/313, DPDP Act 2023, SEBI ICDR 2018 (details marked to verify), SEBI IPO study 2024 (only the title is cited; no figures are quoted).
+- **Used, from standard sources:** NIST SP 800-38D, RFC 8018, OWASP Top 10, DeMarco 1979, UN A/RES/71/313, DPDP Act 2023, SEBI ICDR 2018 (notification date and last amendment checked), SEBI IPO study 2024 (only the title is cited; no figures are quoted).
 - **Synopsis references not used (unverifiable):** ScienceDirect S0378426625001207 (403), the Springer chapter 10.1007/978-3-032-27860-9_3 (behind login), Finowings, RicercaMente, EBC, IRJMETS, ResearchGate items, Technomedia, Angel One, IJIRSS, JRPS, IRE Journals, arXiv 2601.08640.
 
 ## 6. Evidence files
 
 - `evidence/vitest-run-2026-12-06.log`
 - `evidence/vitest-results-2026-12-06.json`
+- `evidence/ci-run-47525936166-2026-12-05.log` (CI: 577 unit tests and 9 Playwright tests passed at 5b423da)
 - Run at commit 5b423da: 60 files, 577 tests, all passed, 120.6 s.
-- Screenshots in `Chapter5/figures/` were taken from https://ipolens-nu.vercel.app on 6 Dec 2026, while signed out.
+- Screenshots in `Chapter5/figures/` were taken from https://ipolens-nu.vercel.app on 6 Dec 2026; `drhp-analysis.png` and `drhp-qa.png` while signed in (stored analysis of Travelstack Tech), the rest signed out.
 - `Chapter3/figures/gitdiagram-*.png` are copied from `Downloads/diagram*.png`.

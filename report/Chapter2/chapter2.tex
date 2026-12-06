@@ -26,14 +26,14 @@ Lewis et al.~\cite{lewis2020rag} introduce retrieval-augmented generation (RAG),
 Waliullah et al.~\cite{waliullah2025cyber} review 78 studies on cyber threats to digital banking and report phishing and malware as the most common threats, with third-party fintech integration adding risk. Although IPOLENS is not a bank, it holds PANs and investment records, so the same concerns apply. This supports two design choices: PANs are encrypted at rest and never shown in full, and the portfolio module imports exported files instead of asking for broker credentials.
 
 \section{Comparative Analysis of Existing Systems}
-Table~\ref{tab:existing} compares IPOLENS with the categories of tools a retail investor uses today. The entries for existing tools reflect the team's own review of these services \placeholder{DATE OF REVIEW}; they describe general categories and are not a feature audit of any single product.
+Table~\ref{tab:existing} compares IPOLENS with the categories of tools a retail investor uses today. The entries for existing tools reflect the team's own review of these services while the report was being written (2026). They describe general categories, are not a feature audit of any single product, and were not re-checked against each product's latest version; an individual service may offer more or less than its category shows.
 
 \begin{table}[H]
 \centering
 \caption{Comparison of IPOLENS with existing categories of IPO tools}
 \label{tab:existing}
 \small
-\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}X c c c c c}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}X *{5}{>{\centering\arraybackslash}p{1.75cm}}}
 \toprule
 \textbf{Capability} & \textbf{IPO portals} & \textbf{Broker apps} & \textbf{Registrar sites} & \textbf{Portfolio trackers} & \textbf{IPOLENS} \\
 \midrule
@@ -47,7 +47,7 @@ Holdings without broker credentials & No & Own account only & No & Varies & Yes 
 \end{tabularx}
 \end{table}
 
-\noindent Examples of the categories named in the project synopsis are IPO portals such as Chittorgarh and IPO Central, broker applications such as Zerodha Kite, Groww and 5paisa, and the registrars Link Intime, KFin Technologies and Bigshare Services. \placeholder{VERIFY: confirm each ``Yes/No/Partial'' entry against the current versions of these services}
+\noindent Examples of the categories named in the project synopsis are IPO portals such as Chittorgarh and IPO Central, broker applications such as Zerodha Kite, Groww and 5paisa, and the registrars Link Intime, KFin Technologies and Bigshare Services.
 
 \section{Research Gap Analysis}
 The review shows three gaps that IPOLENS addresses.
