@@ -15,7 +15,7 @@ IPOLENS is a web platform for Indian retail investors in the IPO (primary) marke
 | **IPO discovery (Radar)** | Every upcoming, open, closed and recently listed IPO on NSE/BSE (mainboard and SME), with price band, lot size, issue size, grey-market premium (GMP) history, category-wise subscription and live price after listing. |
 | **AI research (DRHP analyst)** | A 0–10 rating of each IPO built from its real offer document (RHP, or DRHP before the RHP is filed): offer structure, 3-year financials, valuation against listed peers, and risks and growth, each with page citations. Signed-in users can ask questions answered only from the document. |
 | **Family PANs and applications** | Save family members' PANs (encrypted), record bids per PAN, get warned about SEBI duplicate-bid rules, and get a suggested allocation across PANs. |
-| **Allotment** | Check allotment for one PAN or the whole family through the registrar (Link Intime, KFintech, Bigshare), with alerts when allotment is out. |
+| **Allotment** | Check allotment for your own PAN or a saved family PAN through the registrar (Link Intime, KFintech, Bigshare), with alerts when allotment is out. |
 | **Portfolio** | Import broker CSVs, see holdings, listing-day P&L and tax impact. |
 | **Live market** | Quotes, candlestick charts and a live tick stream for listed IPO stocks (Upstox, falling back to Yahoo Finance). The IPO Details pop-up refreshes while open and labels each quote LIVE, DELAYED, LAST CLOSE or STORED. |
 | **Watchlist** | Saved IPOs with their real stored data and live quotes. |
@@ -158,7 +158,7 @@ src/
     ingestion/            InvestorGain + BSE sync, backfill, quotes, JSON import, sync health
     repositories/         IpoRepository: the single read/write path for IPO rows
     services/drhp/        DRHP analyst pipeline (download, parse, chunk, embed, retrieve, analyse, score)
-    services/allotment/   Allotment engine (gateway, registrar adapters, family check, jobs, notes)
+    services/allotment/   Allotment engine (gateway, registrar adapters, jobs, notes)
     services/             Upstox feed/charts/tokens, market data, notifications, P&L, allocation optimizer
     security/             Session, password hashing, PAN encryption, CSP, CORS, rate limits, guards, safeFetch
     upstox/               upstoxFetch client and token resolution
@@ -315,7 +315,6 @@ flowchart TD
     Adapter -- PENDING --> Done
 ```
 
-- **Family check:** `api/allotment/check-family` → `family-check.ts` verifies every recorded application for one IPO with bounded concurrency and returns a per-member table.
 - **Follow / notes:** `api/allotment/follow` (ask to be notified, `allotment_follows`) and `api/allotment/notes` (record results, `allotment_notes`).
 - **Jobs (`jobs.ts`):** `/api/cron/allotment` every 30 min sends one "allotment out" alert per user and IPO from 10:00 IST on the allotment date, then verifies due applications. `/api/cron/allotment-prep` daily pre-resolves registrar company ids for IPOs allotting in the next 7 days and refreshes listing-day P&L.
 - **Health:** `GET /api/admin/registrar-health?days=7` reports success rate and latency per registrar.
@@ -392,7 +391,7 @@ Other controls: `safeFetch.ts` (HTTPS only, private/metadata IPs blocked inside 
 | AI | `/api/analysis`, `/api/analysis/ml-prediction`, `/api/market/ai-prediction` | user |
 | Market | `/api/live-market`, `/api/market/quote`, `[symbol]/quote`, `[symbol]/ohlc`, `charts/[symbol]`, `stream`; `/api/market/watchlist` | public; watchlist user |
 | PANs / applications | `/api/pans`, `/api/pans/optimize-allocation`, `/api/applications` | user |
-| Allotment | `/api/allotment/check` (GET public, POST user), `check-family`, `follow`, `notes`, `scan` | user |
+| Allotment | `/api/allotment/check` (GET public, POST user), `follow`, `notes`, `scan` | user |
 | Portfolio | `/api/portfolio/holdings`, `/api/portfolio/upload` | user |
 | Notifications | `/api/notifications`, `/api/push/subscribe`, `/api/user/notification-settings`, `/api/user/data` | user |
 | Auth | `/api/auth/signup`, `signin`, `signout`, `me`, `google`, `google/nonce`; `/api/auth/upstox` (+ `callback`, `status`) | public; Upstox admin in production |
@@ -528,7 +527,7 @@ All eight phases in [PRD.md](../PRD.md) have landed in `main` (the PRD checkboxe
 
 ### Working
 
-IPO sync from InvestorGain/BSE into Supabase; Radar with GMP history, subscription and live card prices; IPO Details with on-demand refresh and labelled live quotes; watchlist and anchor lock-in on real data; DRHP analyst with page-cited 4-factor rating and document Q&A; family PANs (encrypted), applications and duplicate-bid warnings; allotment checks with deep-link fallback, family check and alerts; live market with Upstox/Yahoo; Settings; Google and email sign-in with hardened sessions; health probes, structured logs, CI with security tests and E2E.
+IPO sync from InvestorGain/BSE into Supabase; Radar with GMP history, subscription and live card prices; IPO Details with on-demand refresh and labelled live quotes; watchlist and anchor lock-in on real data; DRHP analyst with page-cited 4-factor rating and document Q&A; family PANs (encrypted), applications and duplicate-bid warnings; allotment checks with deep-link fallback and alerts; live market with Upstox/Yahoo; Settings; Google and email sign-in with hardened sessions; health probes, structured logs, CI with security tests and E2E.
 
 ### Known gaps and open items
 

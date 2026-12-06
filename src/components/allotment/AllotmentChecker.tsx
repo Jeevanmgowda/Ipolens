@@ -9,7 +9,6 @@ import {
   Clock,
   ExternalLink,
   Search,
-  Users,
   Bell,
   ShieldCheck,
   ClipboardPaste,
@@ -63,39 +62,13 @@ interface CheckResult {
   refundAmount?: number;
 }
 
-interface FamilyMember extends CheckResult {
-  holderName: string;
-  relationship: string;
-  lots: number;
-  blockedAmount: number;
-}
-
-interface FamilySummary {
-  symbol: string;
-  companyName: string;
-  allotmentDate: string | null;
-  registrar: string;
-  fallbackUrl: string;
-  members: FamilyMember[];
-  totals: {
-    applications: number;
-    allotted: number;
-    notAllotted: number;
-    pending: number;
-    manual: number;
-    sharesAllotted: number;
-    investedAtIssuePrice: number;
-    refundDue: number;
-  };
-}
-
 interface AlertSettings {
   pushDevices: number;
   pushConfigured: boolean;
   accountInDatabase: boolean;
 }
 
-type Tab = 'single' | 'family' | 'results' | 'alerts' | 'parser';
+type Tab = 'single' | 'results' | 'alerts' | 'parser';
 
 type NotedOutcome = 'ALLOTTED' | 'NOT_ALLOTTED' | 'PENDING';
 
@@ -234,12 +207,6 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<CheckResult | null>(null);
   const [checkError, setCheckError] = useState<string | null>(null);
-
-  // family check
-  const [family, setFamily] = useState<FamilySummary | null>(null);
-  const [familyLoading, setFamilyLoading] = useState(false);
-  const [familyError, setFamilyError] = useState<string | null>(null);
-  const [familyNeedsPans, setFamilyNeedsPans] = useState(false);
 
   // alerts
   const [alerts, setAlerts] = useState<AlertSettings | null>(null);
@@ -454,8 +421,6 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
     setNotes([]);
     setResult(null);
     setCheckError(null);
-    setFamily(null);
-    setFamilyError(null);
   };
 
   const runSingleCheck = async (e: React.FormEvent) => {
@@ -486,34 +451,6 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
       setCheckError('Could not reach the server. Use the registrar link instead.');
     } finally {
       setChecking(false);
-    }
-  };
-
-  const runFamilyCheck = async () => {
-    if (!symbol) return;
-    setFamilyLoading(true);
-    setFamilyError(null);
-    setFamilyNeedsPans(false);
-    setFamily(null);
-    try {
-      const res = await fetch('/api/allotment/check-family', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ symbol }),
-      });
-      const json = await res.json();
-      if (res.ok && json.success) {
-        setFamily(json.data);
-        const t = json.data.totals;
-        if (t.allotted + t.notAllotted > 0) toast.success(`${t.allotted} of ${t.applications} applications allotted.`);
-      } else {
-        setFamilyError(json.error || 'The family check could not be completed.');
-        setFamilyNeedsPans(json.code === 'NO_FAMILY_APPLICATIONS');
-      }
-    } catch {
-      setFamilyError('Could not reach the server. Use the registrar link instead.');
-    } finally {
-      setFamilyLoading(false);
     }
   };
 
@@ -583,7 +520,6 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
 
   const tabs: Array<{ id: Tab; label: string; Icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'single', label: 'Check a PAN', Icon: Search },
-    { id: 'family', label: 'Family check', Icon: Users },
     { id: 'results', label: 'My results', Icon: NotebookPen },
     { id: 'alerts', label: 'Alerts', Icon: Bell },
     { id: 'parser', label: 'Paste result', Icon: ClipboardPaste },
@@ -812,104 +748,6 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
                 </button>
                 <span>Checked {new Date(result.checkedAt).toLocaleString('en-IN')}</span>
               </div>
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* Family */}
-      {tab === 'family' && (
-        <section className="space-y-4">
-          <p className="text-sm text-slate-400">
-            Checks every application you recorded for this IPO in Family PANs, one family member at a time. Final results
-            are saved to your applications and portfolio, and you get one alert per result.
-          </p>
-          {authLoading ? null : !isAuthenticated ? (
-            signInPrompt
-          ) : (
-            <button
-              type="button"
-              onClick={runFamilyCheck}
-              disabled={familyLoading || !symbol}
-              className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 px-5 py-2.5 text-sm font-semibold text-black hover:bg-cyan-400 disabled:opacity-50"
-            >
-              {familyLoading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Users className="h-4 w-4" aria-hidden="true" />}
-              Check my family&rsquo;s applications
-            </button>
-          )}
-
-          {familyError && (
-            <p role="alert" className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-100">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>
-                {familyError}
-                {familyNeedsPans && (
-                  <>
-                    {' '}
-                    <Link href="/?tab=pans" className="text-cyan-300 underline underline-offset-2">
-                      Go to Family PANs
-                    </Link>
-                  </>
-                )}
-              </span>
-            </p>
-          )}
-
-          {family && (
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {[
-                  ['Applications', String(family.totals.applications)],
-                  ['Allotted', String(family.totals.allotted)],
-                  ['Shares allotted', String(family.totals.sharesAllotted)],
-                  ['Refund due', inr(family.totals.refundDue)],
-                ].map(([label, value]) => (
-                  <div key={label} className="rounded-xl border border-white/10 bg-slate-900/70 p-3">
-                    <p className="text-[11px] text-slate-400">{label}</p>
-                    <p className="mt-1 text-lg font-semibold text-white">{value}</p>
-                  </div>
-                ))}
-              </div>
-              <div className="overflow-x-auto rounded-xl border border-white/10">
-                <table className="w-full min-w-[560px] text-left text-sm">
-                  <thead className="bg-slate-900/80 text-xs text-slate-400">
-                    <tr>
-                      <th scope="col" className="px-3 py-2 font-medium">Member</th>
-                      <th scope="col" className="px-3 py-2 font-medium">PAN</th>
-                      <th scope="col" className="px-3 py-2 font-medium">Status</th>
-                      <th scope="col" className="px-3 py-2 text-right font-medium">Shares</th>
-                      <th scope="col" className="px-3 py-2 text-right font-medium">Blocked</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/5">
-                    {family.members.map((m, i) => (
-                      <tr key={`${m.panNumber}-${i}`} className="text-slate-200">
-                        <td className="px-3 py-2">
-                          <span className="block max-w-[180px] truncate">{m.holderName}</span>
-                          <span className="text-[11px] text-slate-500">{m.relationship}</span>
-                        </td>
-                        <td className="px-3 py-2 font-mono text-xs">{m.panNumber}</td>
-                        <td className="px-3 py-2">
-                          <StatusBadge status={m.status} />
-                        </td>
-                        <td className="px-3 py-2 text-right">{m.status === 'ALLOTTED' ? m.sharesAllotted : '—'}</td>
-                        <td className="px-3 py-2 text-right">{inr(m.blockedAmount)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {(family.totals.manual > 0 || family.totals.pending > 0) && (
-                <p className="text-xs text-slate-400">
-                  Some results need the registrar&rsquo;s site or aren&rsquo;t published yet.{' '}
-                  <RegistrarButton href={family.fallbackUrl} label={`Open ${family.registrar}`} />{' '}
-                  then{' '}
-                  <button type="button" onClick={() => setTab('results')} className="font-semibold text-cyan-300 underline underline-offset-2">
-                    note each result
-                  </button>
-                  .
-                </p>
-              )}
             </div>
           )}
         </section>

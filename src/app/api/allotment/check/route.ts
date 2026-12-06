@@ -11,7 +11,7 @@ import { DbRepositoryService } from '@/lib/services/db-repository.service';
 import { IpoRepository, todayIst } from '@/lib/repositories/ipo.repository';
 import { effectiveRegistrarSlug, fallbackAllotmentUrl, getRegistrar } from '@/lib/registrars';
 import { allotmentPhase, canStillAlert, isAllotmentPublished, isInAllotmentWindow, type AllotmentPhase } from '@/lib/allotmentWindow';
-import { listUserApplications } from '@/lib/services/allotment/engine/family-check';
+import { listUserApplications } from '@/lib/services/allotment/engine/applications';
 import { AllotmentGatewayService } from '@/lib/services/allotment/engine/gateway';
 import { AllotmentNotFoundError } from '@/lib/services/allotment/engine/types';
 import { notifyAllotmentOutcome } from '@/lib/services/notification.service';
