@@ -35,6 +35,15 @@ export default function SignInPage() {
   const [error, setError] = useState<string | null>(null);
   const [googleError, setGoogleError] = useState<string | null>(null);
 
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    // Sent here by the app lock after too many wrong PINs.
+    if (new URLSearchParams(window.location.search).get('locked') === '1') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the browser-only URL once after mount
+      setNotice('You were signed out after too many wrong app-lock PINs. Sign in again to continue.');
+    }
+  }, []);
+
   const forgotTriggerRef = useRef<HTMLButtonElement>(null);
   const forgotDialogRef = useRef<HTMLDivElement>(null);
   const wasForgotOpenRef = useRef(false);
@@ -149,6 +158,13 @@ export default function SignInPage() {
           Sign in with Google or email.
         </p>
       </div>
+
+      {notice && (
+        <div role="status" className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-2.5 text-amber-200 text-xs">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span className="leading-relaxed">{notice}</span>
+        </div>
+      )}
 
       {/* Already signed-in helper */}
       {isAuthenticated && user && (

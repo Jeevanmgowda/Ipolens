@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, SignInCredentials, SignUpCredentials, GoogleAuthPayload } from '@/types/auth';
+import { clearAppLock } from '@/lib/client/appLock';
 
 interface AuthContextType {
   user: User | null;
@@ -113,6 +114,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOut = () => {
     setUser(null);
+    clearAppLock();
     try {
       localStorage.removeItem(LEGACY_STORAGE_KEY);
       fetch('/api/auth/signout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});

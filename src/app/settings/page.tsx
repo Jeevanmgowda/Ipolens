@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import { Navbar } from '@/components/Navbar';
 import { AppearanceSettings } from '@/components/settings/AppearanceSettings';
 import { AccountSettings } from '@/components/settings/AccountSettings';
+import { AppLockSettings } from '@/components/settings/AppLockSettings';
 import { NotificationSettings } from '@/components/settings/NotificationSettings';
 import { PreferenceSettings } from '@/components/settings/PreferenceSettings';
 import { DataSettings } from '@/components/settings/DataSettings';
@@ -21,6 +22,7 @@ export const metadata: Metadata = {
 
 const SECTIONS = [
   ['account', 'Account'],
+  ['security', 'App lock'],
   ['appearance', 'Appearance'],
   ['notifications', 'Notifications'],
   ['market-data', 'Market data'],
@@ -41,7 +43,7 @@ export default async function SettingsPage() {
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">
         <h1 className="text-2xl font-semibold text-white">Settings</h1>
         <div className="mt-6 grid gap-6 lg:grid-cols-[180px_1fr]">
-          <nav aria-label="Settings sections" className="lg:sticky lg:top-24 lg:self-start">
+          <nav aria-label="Settings sections" className="min-w-0 lg:sticky lg:top-24 lg:self-start">
             <ul className="flex gap-1 overflow-x-auto text-sm lg:flex-col">
               {SECTIONS.map(([id, label]) => (
                 <li key={id}>
@@ -55,6 +57,7 @@ export default async function SettingsPage() {
 
           <div className="min-w-0 space-y-6">
             <AccountSettings />
+            <AppLockSettings />
             <AppearanceSettings initialMode={mode} initialAccent={accent} />
             <NotificationSettings />
             <PreferenceSettings initialAutoRefresh={autoRefresh} initialReduceMotion={reduceMotion} />
