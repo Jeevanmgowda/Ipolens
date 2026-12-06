@@ -69,7 +69,6 @@ const MATRIX: Record<string, Access> = {
   'PATCH /api/applications': 'user',
   'DELETE /api/applications': 'user',
   'POST /api/allotment/check': 'user',
-  'POST /api/allotment/check-family': 'user',
   'GET /api/allotment/follow': 'user',
   'POST /api/allotment/follow': 'user',
   'DELETE /api/allotment/follow': 'user',
