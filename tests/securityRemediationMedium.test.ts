@@ -152,6 +152,22 @@ describe('first visit', () => {
     ];
     for (const req of cases) expect((await proxy(req)).status, req.url).toBe(200);
   });
+
+  it('sends a first visit to sign in from every app page', async () => {
+    const { proxy } = await import('@/proxy');
+    for (const path of ['/', '/settings', '/live-market', '/allotment/TESTIPO']) {
+      expect((await proxy(new NextRequest(`http://localhost${path}`))).status, path).toBe(307);
+    }
+  });
+
+  it('lets unknown URLs and files through on a first visit, so they still answer 404', async () => {
+    const { proxy } = await import('@/proxy');
+    for (const path of ['/does-not-exist-404-check', '/settings/nope', '/allotment', '/allotment/A/B', '/wp-login.php', '/opengraph-image']) {
+      const res = await proxy(new NextRequest(`http://localhost${path}`));
+      expect(res.status, path).toBe(200); // passed on to Next.js, which renders the 404 page
+      expect(res.headers.get('location'), path).toBeNull();
+    }
+  });
 });
 
 describe('R13 / M3: nonce-based CSP', () => {

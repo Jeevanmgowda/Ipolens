@@ -25,3 +25,9 @@ test('legal pages and sign up open directly on a first visit', async ({ page }) 
     await expect(page, path).toHaveURL(new RegExp(`${path}$`));
   }
 });
+
+test('an unknown URL answers 404 on a first visit too', async ({ page }) => {
+  const res = await page.goto('/does-not-exist-404-check');
+  expect(res?.status()).toBe(404);
+  await expect(page).toHaveURL(/\/does-not-exist-404-check$/);
+});

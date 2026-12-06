@@ -165,8 +165,13 @@ export const config = {
 /** Set once a visitor has been shown the sign-in page, so the first-visit redirect happens only once. */
 const VISITED_COOKIE = 'ipolens_visited';
 
-/** Pages a first-time visitor can open directly without being sent to sign in. */
-const FIRST_VISIT_OPEN_PATHS = ['/signin', '/signup', '/terms', '/privacy', '/disclaimer', '/contact', '/robots.txt', '/sitemap.xml'];
+/**
+ * The app pages a first visit is sent to sign in from (the dashboard, its tabs and settings).
+ * Everything else opens directly: sign-in/up, legal and contact pages, static files, and URLs
+ * that do not exist, which must still answer 404 rather than a 200 sign-in page.
+ * Keep in step with the pages under src/app.
+ */
+const FIRST_VISIT_APP_PAGES: RegExp[] = [/^\/$/, /^\/settings$/, /^\/live-market$/, /^\/allotment\/[^/]+$/];
 
 /** Search engines and link previews get the real page, not a redirect to sign in. */
 const BOT_UA = /bot|crawl|spider|slurp|preview|lighthouse|facebookexternalhit|embedly/i;
@@ -175,7 +180,7 @@ const BOT_UA = /bot|crawl|spider|slurp|preview|lighthouse|facebookexternalhit|em
 function isFirstVisitToApp(request: NextRequest, pathname: string): boolean {
   if (pathname.startsWith('/api/') || pathname.startsWith('/_next/')) return false;
   if (request.method !== 'GET') return false;
-  if (FIRST_VISIT_OPEN_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return false;
+  if (!FIRST_VISIT_APP_PAGES.some((page) => page.test(pathname.replace(/\/+$/, '') || '/'))) return false;
   if (request.cookies.has('ipolens_session') || request.cookies.has(VISITED_COOKIE)) return false;
   if (request.headers.get('rsc') || request.headers.get('next-router-prefetch') || request.headers.get('purpose') === 'prefetch') return false;
   if (BOT_UA.test(request.headers.get('user-agent') ?? '')) return false;
