@@ -132,11 +132,35 @@ describe('R12 / M1 + M8 + L5: own-PAN allotment checks, masked PAN, public user 
   });
 });
 
+describe('first visit', () => {
+  it('sends a new visitor to sign in once, keeping the page asked for', async () => {
+    const { proxy } = await import('@/proxy');
+    const res = await proxy(new NextRequest('http://localhost/?tab=allotment'));
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe('http://localhost/signin?redirect=%2F%3Ftab%3Dallotment');
+    expect(res.headers.get('set-cookie')).toMatch(/ipolens_visited=1/);
+  });
+
+  it('leaves returning visitors, signed-in users, bots and open pages alone', async () => {
+    const { proxy } = await import('@/proxy');
+    const cases = [
+      new NextRequest('http://localhost/', { headers: { cookie: 'ipolens_visited=1' } }),
+      new NextRequest('http://localhost/', { headers: { cookie: 'ipolens_session=x' } }),
+      new NextRequest('http://localhost/', { headers: { 'user-agent': 'Googlebot/2.1' } }),
+      new NextRequest('http://localhost/signup'),
+      new NextRequest('http://localhost/terms'),
+    ];
+    for (const req of cases) expect((await proxy(req)).status, req.url).toBe(200);
+  });
+});
+
 describe('R13 / M3: nonce-based CSP', () => {
   it('gives pages a per-request nonce CSP without unsafe-inline scripts', async () => {
     const { proxy } = await import('@/proxy');
-    const a = (await proxy(new NextRequest('http://localhost/'))).headers.get('content-security-policy') || '';
-    const b = (await proxy(new NextRequest('http://localhost/'))).headers.get('content-security-policy') || '';
+    // A returning visitor (a first visit is redirected to /signin instead).
+    const page = () => new NextRequest('http://localhost/', { headers: { cookie: 'ipolens_visited=1' } });
+    const a = (await proxy(page())).headers.get('content-security-policy') || '';
+    const b = (await proxy(page())).headers.get('content-security-policy') || '';
     const scriptSrc = a.split(';').find((d) => d.trim().startsWith('script-src')) || '';
     expect(scriptSrc).toMatch(/'nonce-[A-Za-z0-9+/=]+'/);
     expect(scriptSrc).toContain("'strict-dynamic'");

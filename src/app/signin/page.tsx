@@ -47,6 +47,12 @@ export default function SignInPage() {
     } else if (params.get('resetpin') === '1') {
       setNotice('Sign in with Google or your password. You can then set a new app-lock PIN without the old one.');
       setAfterSignIn('/settings#security');
+    } else {
+      // Sent here on a first visit (or from an admin page): return to the page they asked for.
+      const back = params.get('redirect');
+      if (back && back.startsWith('/') && !back.startsWith('//') && !back.startsWith('/\\')) {
+        setAfterSignIn(back);
+      }
     }
   }, []);
 

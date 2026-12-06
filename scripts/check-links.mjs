@@ -45,7 +45,12 @@ async function check(path) {
   if (checked.has(path)) return checked.get(path);
   let status = 0;
   try {
-    const res = await fetch(new URL(path, base), { redirect: 'follow', headers: { 'User-Agent': 'ipolens-link-check' } });
+    // Crawl as a returning visitor: a brand-new one is sent to /signin once (src/proxy.ts), which
+    // would hide the rest of the site and the 404 page from the crawl.
+    const res = await fetch(new URL(path, base), {
+      redirect: 'follow',
+      headers: { 'User-Agent': 'ipolens-link-check', Cookie: 'ipolens_visited=1' },
+    });
     status = res.status;
     const type = res.headers.get('content-type') || '';
     if (res.ok && type.includes('text/html') && !path.startsWith('/api/') && visitedPages.size < MAX_PAGES && !visitedPages.has(path)) {

@@ -1,5 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 
+// These cover a returning visitor; a brand-new visitor is sent to sign in first (first-visit.spec.ts).
+test.beforeEach(async ({ context, baseURL }) => {
+  await context.addCookies([{ name: 'ipolens_visited', value: '1', url: baseURL! }]);
+});
+
 /**
  * Smoke tests for the public, signed-out experience. They hold with or without a database.
  * Signed-in flows (family check, noted results, DRHP on a real IPO) need a seeded database and are
