@@ -3,23 +3,36 @@ import { getAuthenticatedUser, unauthorizedResponse } from '@/lib/security/sessi
 import { applyRateLimitHeaders, checkRateLimitDistributed } from '@/lib/security/rateLimiter';
 import type { User } from '@/types/auth';
 
+/** Signed-in user only, no quota charged. Pair with consumeAiQuota before the paid call. */
+export async function requireAiUser(request: Request): Promise<{ user: User } | { response: Response }> {
+  const user = await getAuthenticatedUser(request);
+  if (!user) return { response: unauthorizedResponse() };
+  return { user };
+}
+
+/**
+ * Charges one call against the user's hourly AI quota. Returns a ready-to-return 429
+ * response when the quota is used up, or null when the call may proceed.
+ */
+export async function consumeAiQuota(user: User): Promise<Response | null> {
+  const quota = await checkRateLimitDistributed(`user:${user.id}`, 'ai');
+  if (quota.allowed) return null;
+  const response = NextResponse.json(
+    { success: false, error: `AI analysis limit reached. Please try again in ${Math.ceil(quota.resetSeconds / 60)} minutes.` },
+    { status: 429 }
+  );
+  applyRateLimitHeaders(response.headers, quota);
+  return response;
+}
+
 /**
  * Gate for routes that call a paid AI model or write to the DRHP index
  * (docs/security/AUDIT_2026-11-27.md, H3/H6): a signed-in user plus a per-user
  * hourly quota. Returns the user, or a ready-to-return 401/429 response.
  */
 export async function requireAiAccess(request: Request): Promise<{ user: User } | { response: Response }> {
-  const user = await getAuthenticatedUser(request);
-  if (!user) return { response: unauthorizedResponse() };
-
-  const quota = await checkRateLimitDistributed(`user:${user.id}`, 'ai');
-  if (!quota.allowed) {
-    const response = NextResponse.json(
-      { success: false, error: `AI analysis limit reached. Please try again in ${Math.ceil(quota.resetSeconds / 60)} minutes.` },
-      { status: 429 }
-    );
-    applyRateLimitHeaders(response.headers, quota);
-    return { response };
-  }
-  return { user };
+  const access = await requireAiUser(request);
+  if ('response' in access) return access;
+  const limited = await consumeAiQuota(access.user);
+  return limited ? { response: limited } : access;
 }
