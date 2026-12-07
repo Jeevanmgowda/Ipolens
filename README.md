@@ -89,7 +89,7 @@ Only the **Required** rows are needed to run the app; everything else turns a fe
 | `GEMINI_TRADING_MODEL` | Model for the indicator review. | `gemini-flash-lite-latest` |
 | `GEMINI_TIMEOUT_MS` | Per-call timeout. | `90000` |
 | `DRHP_AUTO_DAILY_LIMIT` | Automatic DRHP analyses per IST day (max 200). | `5` |
-| `DRHP_ONDEMAND_DAILY_LIMIT` | User-started DRHP analyses per IST day (max 500). | `20` |
+| `DRHP_ONDEMAND_DAILY_LIMIT` | User-started DRHP analyses per IST day (max 500). | `35` |
 | `DRHP_EMBED_PAUSE_MS` | Pause between embedding batches (quota politeness). | `4000` |
 
 **Allotment and alerts**
