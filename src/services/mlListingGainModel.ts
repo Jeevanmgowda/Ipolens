@@ -1,12 +1,17 @@
 /**
  * Listing-gain model for every IPO, trained on real listed IPOs.
  *
- * The coefficients, the 90% ranges and the accuracy figures come from
+ * The boosted trees, the 90% ranges and the accuracy figures come from
  * src/services/ml/listingGainModel.trained.json, produced by scripts/ml/train-listing-gain-model.mjs
  * from the IPOLENS database (one row per listed IPO, inputs known before listing day). Nothing here
  * is a hand-picked weight. See trainedListingGainModel.ts for how a forecast is computed.
  */
-import { predictWithTrainedModel, TRAINED_MODEL, type TrainedStage } from '@/services/ml/trainedListingGainModel';
+import {
+  predictWithTrainedModel,
+  TRAINED_MODEL,
+  type TrainedFactor,
+  type TrainedStage,
+} from '@/services/ml/trainedListingGainModel';
 
 export interface MultiSourceGmpQuote {
   sourceName: string;
@@ -107,22 +112,24 @@ export const ACTIVE_MODEL_VERSION = TRAINED_MODEL.version;
 export const REGULATORY_DISCLAIMER =
   'DISCLAIMER: Grey Market Premium (GMP) is an unofficial, unregulated OTC indicator. Predictions are statistical estimates from a model trained on past Indian IPO listings, and the range shown is where 90% of past forecast errors fell. They do not constitute financial advice, SEBI investment recommendations, or guaranteed listing outcomes. Do not make investment decisions solely based on predicted gains.';
 
-const FEATURE_LABELS: Record<string, { factor: string; describe: (f: IpoMarketFeatures) => string }> = {
-  gmpPct: { factor: 'GMP slope adjustment', describe: () => 'Learned scaling of the GMP itself' },
+const fmtX = (v: number) => `${v.toFixed(v >= 10 ? 0 : 2)}x`;
+const FACTOR_LABELS: Record<TrainedFactor, { factor: string; describe: (f: IpoMarketFeatures, gmpPct: number | null) => string }> = {
+  gmpLevel: {
+    factor: 'GMP level effect',
+    describe: (_f, g) =>
+      g == null
+        ? 'No grey-market quote; past unquoted IPOs are used instead'
+        : `How IPOs quoted near ${g.toFixed(1)}% GMP actually listed versus their GMP`,
+  },
+  isSme: { factor: 'SME platform', describe: (f) => (f.isSme ? 'Listed on the SME platform' : 'Mainboard issue') },
   logSize: {
     factor: 'Issue size',
     describe: (f) => (f.issueSizeCr && f.issueSizeCr > 0 ? `Issue size ₹${f.issueSizeCr.toLocaleString('en-IN')} Cr` : 'Issue size not published; typical size used'),
   },
-  isSme: { factor: 'SME platform', describe: (f) => (f.isSme ? 'Listed on the SME platform' : 'Mainboard issue') },
-  smeGmp: { factor: 'SME × GMP', describe: () => 'How much GMP over- or under-shoots for SME issues' },
+  logPrice: { factor: 'Issue price', describe: (f) => `Issue price ₹${f.issuePrice.toLocaleString('en-IN')}` },
   logTotal: {
     factor: 'Overall subscription',
-    describe: (f) => `Subscribed ${(f.totalSubscriptionMultiple ?? 0).toFixed(2)}x overall`,
-  },
-  smeLogTotal: { factor: 'SME × subscription', describe: () => 'Extra weight of subscription for SME issues' },
-  undersubscribed: {
-    factor: 'Undersubscribed',
-    describe: (f) => ((f.totalSubscriptionMultiple ?? 0) < 1 ? 'Book not fully subscribed (under 1x)' : 'Book fully subscribed'),
+    describe: (f) => `Subscribed ${fmtX(f.totalSubscriptionMultiple ?? 0)} overall`,
   },
 };
 
@@ -231,16 +238,17 @@ export function predictListingGain(features: IpoMarketFeatures): MlListingGainPr
   const consensusGmpPct = multiSource.consensusGainPct > 0 ? multiSource.consensusGainPct : naiveGmpGainPct;
   const hasGmp = features.hasGmpQuote ?? (gmp !== 0 || (multiSourceQuotes?.length ?? 0) > 0);
 
-  const t = predictWithTrainedModel(stage, {
-    gmpPct: hasGmp ? consensusGmpPct : null,
-    isSme,
-    issueSizeCr,
-    totalSubscription: totalSubscriptionMultiple,
-  });
+  const gmpInput = hasGmp ? consensusGmpPct : null;
+  const t = predictWithTrainedModel(
+    stage,
+    { gmpPct: gmpInput, isSme, issueSizeCr, issuePrice: validPrice, totalSubscription: totalSubscriptionMultiple },
+    { attributions: true }
+  );
   const mlPredictedGainPct = t.gainPct;
   const predictedListingPrice = Number((validPrice * (1 + mlPredictedGainPct / 100)).toFixed(2));
   const { stats } = TRAINED_MODEL;
 
+  const segmentLabel = isSme ? 'SME' : 'mainboard';
   const attributions: FactorAttribution[] = [
     {
       factor: 'Grey market premium (starting point)',
@@ -251,26 +259,39 @@ export function predictListingGain(features: IpoMarketFeatures): MlListingGainPr
         : `No grey-market quote. Across ${stats.withoutGmp.n} past IPOs without a quote the median listing gain was ${fmtPct(stats.withoutGmp.medianGain)}, so the forecast starts from 0%.`,
     },
     {
-      factor: hasGmp ? 'Historical GMP bias (learned)' : 'No-quote baseline (learned)',
+      factor: hasGmp ? 'Typical GMP error (learned)' : 'No-quote baseline (learned)',
       contributionPct: t.interceptPct,
       impact: impactOf(t.interceptPct),
       explanation: hasGmp
-        ? `Across ${stats.withGmp.n} past IPOs the listing came in a median ${Math.abs(stats.withGmp.medianGainMinusGmp)} points ${stats.withGmp.medianGainMinusGmp < 0 ? 'below' : 'above'} the last GMP before listing.`
-        : 'Constant learned from past IPOs that had no grey-market quote.',
+        ? `Average correction the model applies to recent ${segmentLabel} IPOs. Recent listings count more, so it follows how the gap between GMP and the listing price is moving (across all ${stats.withGmp.n} quoted IPOs since ${TRAINED_MODEL.dataRange.from.slice(0, 4)} the median listing came ${Math.abs(stats.withGmp.medianGainMinusGmp)} pts ${stats.withGmp.medianGainMinusGmp < 0 ? 'below' : 'above'} GMP).`
+        : `Average outcome the model expects for a recent ${segmentLabel} IPO without a quote.`,
     },
     ...t.terms.map((term) => {
-      const label = FEATURE_LABELS[term.feature] ?? { factor: term.feature, describe: () => term.feature };
+      const label = FACTOR_LABELS[term.feature];
+      const v = term.contributionPct;
       return {
         factor: label.factor,
-        contributionPct: term.contributionPct,
-        impact: impactOf(term.contributionPct),
-        explanation: `${label.describe(features)}. ${
-          Math.abs(term.contributionPct) < 0.1
-            ? 'Its learned weight is close to zero: in past IPOs it added no accuracy beyond the GMP.'
-            : 'Weight learned from past listings.'
+        contributionPct: v,
+        impact: impactOf(v),
+        explanation: `${label.describe(features, gmpInput)}. ${
+          Math.abs(v) < 0.1
+            ? 'Makes almost no difference for this IPO compared with a typical recent one.'
+            : `Moves this forecast ${v > 0 ? 'up' : 'down'} ${Math.abs(v).toFixed(2)} pts compared with a typical recent IPO (Shapley value of the boosted-tree model).`
         }`,
       };
     }),
+    ...(Math.abs(t.clipAdjustmentPct) >= 0.01
+      ? [
+          {
+            factor: 'Listing price limit',
+            contributionPct: t.clipAdjustmentPct,
+            impact: impactOf(t.clipAdjustmentPct),
+            explanation: isSme
+              ? 'SME issues cannot open more than 90% above the issue price, so the forecast is capped there.'
+              : 'Capped at the largest listing move seen in training.',
+          },
+        ]
+      : []),
   ];
 
   let sentimentVerdict: MlListingGainPrediction['sentimentVerdict'] = 'MODERATE_POP';
@@ -420,6 +441,7 @@ export function predictGmpForIpo(params: GmpPredictionParams): PredictedGmpResul
     gmpPct: null,
     isSme,
     issueSizeCr: params.issueSizeCr,
+    issuePrice: p,
     totalSubscription: closed ? params.currentSubscription : null,
   });
   const predictedGmp = Math.round((p * t.gainPct) / 100);

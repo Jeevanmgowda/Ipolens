@@ -7,130 +7,56 @@
  * src/services/ml/listingGainModel.trained.json, which the app uses for predictions.
  *
  * Method
- *  - Two stages: "pre-bidding" (GMP, issue size, SME) for IPOs whose book is not final yet, and
- *    "full" (adds the final overall subscription) for IPOs whose bidding has closed.
- *  - Each stage has two parts:
- *      withGmp: when a grey-market quote exists, the forecast is GMP % plus a learned correction
- *               (the model learns gain - GMP). A strong penalty shrinks the correction towards a
- *               constant when the data does not support more, so it cannot do much worse than GMP.
- *      noGmp:   when there is no quote, a regression on issue size, SME and subscription.
- *  - Linear regression with a ridge penalty and a Huber loss (robust to SME issues that hit the
- *    listing cap), on standardised features. All coefficients are learned from the data.
+ *  - Two stages: "pre-bidding" (GMP, issue size, issue price, SME) for IPOs whose book is not final
+ *    yet, and "full" (adds the final overall subscription) once bidding has closed.
+ *  - Forecast = GMP % (0 when there is no quote) + a learned correction. The correction is a
+ *    gradient-boosted ensemble of shallow regression trees with a Huber loss, so it can learn
+ *    non-linear effects the old linear model could not (e.g. SME issues with a 20-40% GMP list
+ *    well below it, mainboard issues with a very high GMP list above it, hot books undershoot GMP).
+ *  - Recent listings count more: rows are weighted with an exponential time decay whose half-life
+ *    is chosen by validation, so the model follows the current market regime.
+ *  - 90% ranges come from two more boosted models trained with the pinball (quantile) loss at the
+ *    5th and 95th percentile, then widened by conformal calibration so they hold their coverage on
+ *    unseen IPOs. Each IPO therefore gets its own range, not one fixed band per segment.
  *  - Chronological evaluation: the newest 20% of listings are held out, never used for fitting or
- *    for choosing settings. Settings (penalty, Huber threshold, feature set) are chosen by
- *    expanding-window validation inside the older 80%.
- *  - Test metrics are for that held-out 20%, against two baselines: the last pre-listing GMP used
- *    as the forecast, and a flat 0% forecast.
- *  - Shipped coefficients are refitted on all rows with the chosen settings. The 90% range shown
- *    in the app is the 5th..95th percentile of held-out errors, per segment.
+ *    for choosing settings. Settings (tree depth, leaf size, Huber threshold, half-life, number of
+ *    trees) are chosen by expanding-window validation inside the older 80%.
+ *  - Shipped models are refitted on all rows with the chosen settings.
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { fitGbm, evalModel, compactModel } from './gbm-core.mjs';
 
 const root = process.cwd();
 const { rows: all, builtAt } = JSON.parse(fs.readFileSync(path.join(root, 'data/ml/listing-gain-dataset.json'), 'utf8'));
 
 // ---------- features (kept in step with src/services/ml/trainedListingGainModel.ts) ----------
-const log1p = (v) => Math.log1p(Math.max(0, v ?? 0));
+const sizeDefault = (() => {
+  const s = all.map((r) => r.issueSizeCr || 0).filter((v) => v > 0).sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+})();
 const FEATURES = {
+  hasGmp: (r) => (r.gmpPct != null ? 1 : 0),
   gmpPct: (r) => r.gmpPct ?? 0,
-  logSize: (r) => Math.log10(Math.max(1, r.issueSizeCr || 1)),
   isSme: (r) => (r.isSme ? 1 : 0),
-  smeGmp: (r) => (r.isSme ? r.gmpPct ?? 0 : 0),
+  logSize: (r) => Math.log10(Math.max(1, r.issueSizeCr > 0 ? r.issueSizeCr : sizeDefault)),
+  logPrice: (r) => Math.log10(Math.max(1, r.issuePrice || 100)),
   // The feed stores the overall subscription for every IPO; the QIB/NII/retail split is mostly
   // missing (stored as 0), so only the total is used.
-  logTotal: (r) => log1p(r.total),
-  smeLogTotal: (r) => (r.isSme ? log1p(r.total) : 0),
-  undersubscribed: (r) => ((r.total ?? 0) < 1 ? 1 : 0),
+  logTotal: (r) => Math.log1p(Math.max(0, r.total ?? 0)),
 };
 const STAGES = {
-  'pre-bidding': {
-    withGmp: [['gmpPct', 'logSize', 'isSme', 'smeGmp'], ['logSize', 'isSme']],
-    noGmp: [['logSize', 'isSme']],
-  },
-  full: {
-    withGmp: [
-      ['gmpPct', 'logSize', 'isSme', 'smeGmp'],
-      ['gmpPct', 'logSize', 'isSme', 'smeGmp', 'logTotal'],
-      ['gmpPct', 'logSize', 'isSme', 'smeGmp', 'logTotal', 'smeLogTotal', 'undersubscribed'],
-    ],
-    noGmp: [
-      ['logSize', 'isSme', 'logTotal'],
-      ['logSize', 'isSme', 'logTotal', 'smeLogTotal', 'undersubscribed'],
-    ],
-  },
+  'pre-bidding': ['hasGmp', 'gmpPct', 'isSme', 'logSize', 'logPrice'],
+  full: ['hasGmp', 'gmpPct', 'isSme', 'logSize', 'logPrice', 'logTotal'],
 };
 const CLIP = { sme: [-20, 90], main: [-35, 150] };
 
-// ---------- linear algebra ----------
-function solve(A, b) {
-  const n = b.length;
-  const M = A.map((row, i) => [...row, b[i]]);
-  for (let c = 0; c < n; c++) {
-    let p = c;
-    for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
-    [M[c], M[p]] = [M[p], M[c]];
-    if (Math.abs(M[c][c]) < 1e-12) M[c][c] = 1e-12;
-    for (let r = 0; r < n; r++) {
-      if (r === c) continue;
-      const f = M[r][c] / M[c][c];
-      for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
-    }
-  }
-  return M.map((row, i) => row[n] / row[i]);
-}
-
-/** Huber-loss ridge regression (IRLS) on standardised X; returns coefficients in original units. */
-function fit(rows, names, target, { lambda, delta, none }) {
-  // "none": no correction at all (plain GMP, or a flat 0% when there is no GMP), as a candidate.
-  if (none) return { features: [], intercept: 0, coefficients: {} };
-  const X = rows.map((r) => names.map((n) => FEATURES[n](r)));
-  const y = rows.map(target);
-  const p = names.length;
-  const mean = names.map((_, j) => X.reduce((s, x) => s + x[j], 0) / X.length);
-  const std = names.map((_, j) => Math.sqrt(X.reduce((s, x) => s + (x[j] - mean[j]) ** 2, 0) / X.length) || 1);
-  const Z = X.map((x) => x.map((v, j) => (v - mean[j]) / std[j]));
-  let w = y.map(() => 1);
-  let beta = new Array(p).fill(0);
-  let intercept = 0;
-  for (let iter = 0; iter < 100; iter++) {
-    const sw = w.reduce((a, b) => a + b, 0);
-    const zbar = names.map((_, j) => Z.reduce((s, z, i) => s + w[i] * z[j], 0) / sw);
-    const ybar = y.reduce((s, v, i) => s + w[i] * v, 0) / sw;
-    const A = names.map(() => new Array(p).fill(0));
-    const b = new Array(p).fill(0);
-    for (let i = 0; i < Z.length; i++) {
-      const zc = Z[i].map((v, j) => v - zbar[j]);
-      for (let j = 0; j < p; j++) {
-        b[j] += w[i] * zc[j] * (y[i] - ybar);
-        for (let k = 0; k < p; k++) A[j][k] += w[i] * zc[j] * zc[k];
-      }
-    }
-    for (let j = 0; j < p; j++) A[j][j] += lambda * sw;
-    const next = solve(A, b);
-    intercept = ybar - next.reduce((s, c, j) => s + c * zbar[j], 0);
-    const change = next.reduce((s, c, j) => s + Math.abs(c - beta[j]), 0);
-    beta = next;
-    w = Z.map((z, i) => {
-      const r = Math.abs(y[i] - (intercept + z.reduce((s, v, j) => s + v * beta[j], 0)));
-      return r <= delta ? 1 : delta / r;
-    });
-    if (change < 1e-8) break;
-  }
-  const coef = beta.map((c, j) => c / std[j]);
-  return {
-    features: names,
-    intercept: intercept - coef.reduce((s, c, j) => s + c * mean[j], 0),
-    coefficients: Object.fromEntries(names.map((n, j) => [n, coef[j]])),
-  };
-}
-
-const linear = (m, r) => m.intercept + m.features.reduce((s, n) => s + m.coefficients[n] * FEATURES[n](r), 0);
-const clip = (r, v) => {
-  const [lo, hi] = r.isSme ? CLIP.sme : CLIP.main;
+const anchor = (r) => r.gmpPct ?? 0;
+const clip = (isSme, v) => {
+  const [lo, hi] = isSme ? CLIP.sme : CLIP.main;
   return Math.min(hi, Math.max(lo, v));
 };
-const predict = (stage, r) => clip(r, r.gmpPct != null ? r.gmpPct + linear(stage.withGmp, r) : linear(stage.noGmp, r));
+const vec = (names, r) => names.map((n) => FEATURES[n](r));
 
 const mae = (e) => e.reduce((s, v) => s + Math.abs(v), 0) / (e.length || 1);
 const rmse = (e) => Math.sqrt(e.reduce((s, v) => s + v * v, 0) / (e.length || 1));
@@ -141,6 +67,7 @@ const quantile = (a, q) => {
   return s[lo] + (s[Math.min(lo + 1, s.length - 1)] - s[lo]) * (pos - lo);
 };
 const r2 = (n) => Number(n.toFixed(2));
+const days = (a, b) => (new Date(b) - new Date(a)) / 864e5;
 
 // ---------- chronological split ----------
 const rows = [...all].sort((a, b) => a.listingDate.localeCompare(b.listingDate));
@@ -148,106 +75,180 @@ const cut = Math.floor(rows.length * 0.8);
 const train = rows.slice(0, cut);
 const test = rows.slice(cut);
 
-const PARTS = {
-  withGmp: { subset: (r) => r.gmpPct != null, target: (r) => r.listingGainPct - r.gmpPct, pred: (m, r) => clip(r, r.gmpPct + linear(m, r)) },
-  // Only IPOs that really had no grey-market quote: a missing quote is itself informative.
-  noGmp: { subset: (r) => r.gmpPct == null, target: (r) => r.listingGainPct, pred: (m, r) => clip(r, linear(m, r)) },
+const weights = (data, halfLife) => {
+  const last = data.at(-1).listingDate;
+  return data.map((r) => (halfLife ? 0.5 ** (days(r.listingDate, last) / halfLife) : 1));
 };
 
-/** Expanding-window validation inside the training period: 4 folds, each scored on the next block. */
-function cvMae(part, names, settings) {
-  const data = train.filter(part.subset);
-  const errs = [];
+function fitPoint(data, names, s, nTrees = s.nTrees) {
+  return fitGbm(
+    data.map((r) => vec(names, r)),
+    data.map((r) => r.listingGainPct - anchor(r)),
+    weights(data, s.halfLife),
+    { loss: 'huber', delta: s.delta, nTrees, lr: s.lr, depth: s.depth, minLeaf: s.minLeaf }
+  );
+}
+function fitQuantile(data, names, s, q) {
+  return fitGbm(
+    data.map((r) => vec(names, r)),
+    data.map((r) => r.listingGainPct - anchor(r)),
+    weights(data, s.halfLife),
+    { loss: 'quantile', q, nTrees: 120, lr: 0.05, depth: 2, minLeaf: Math.max(30, s.minLeaf) }
+  );
+}
+// How much of the learned correction is applied, per segment and quote type (chosen by validation):
+// 1 = all of it, 0 = none (GMP alone, or a flat 0% without a quote).
+const groupOf = (r) => `${r.isSme ? 'sme' : 'mainboard'}-${r.gmpPct != null ? 'gmp' : 'noGmp'}`;
+const GROUPS = ['mainboard-gmp', 'mainboard-noGmp', 'sme-gmp', 'sme-noGmp'];
+const ALPHAS = [0, 0.25, 0.5, 0.75, 1];
+const predictWith = (m, names, r, k, blend) =>
+  clip(r.isSme, anchor(r) + (blend?.[groupOf(r)] ?? 1) * evalModel(m, vec(names, r), k));
+
+// ---------- settings search: expanding-window validation inside the training 80% ----------
+const MAX_TREES = 300;
+const TREE_STEPS = [0, 20, 40, 60, 80, 100, 150, 200, 300];
+const GRID = [];
+for (const depth of [2, 3])
+  for (const delta of [5, 15])
+    for (const halfLife of [null, 120, 240, 365]) GRID.push({ depth, minLeaf: 30, delta, halfLife, lr: 0.05 });
+
+function search(names) {
+  const folds = [];
   for (let k = 1; k <= 4; k++) {
-    const end = Math.floor((data.length * (k + 4)) / 9);
-    const vEnd = Math.floor((data.length * (k + 5)) / 9);
-    const m = fit(data.slice(0, end), names, part.target, settings);
-    for (const r of data.slice(end, vEnd)) errs.push(r.listingGainPct - part.pred(m, r));
+    const end = Math.floor((train.length * (k + 4)) / 9);
+    const vEnd = Math.floor((train.length * (k + 5)) / 9);
+    folds.push([train.slice(0, end), train.slice(end, vEnd)]);
   }
-  return mae(errs);
+  let best = null;
+  for (const s of GRID) {
+    // Out-of-fold corrections at every tree count.
+    const oof = TREE_STEPS.map(() => []);
+    for (const [fitRows, valRows] of folds) {
+      const m = fitPoint(fitRows, names, s, MAX_TREES);
+      for (const r of valRows) TREE_STEPS.forEach((k, i) => oof[i].push([r, evalModel(m, vec(names, r), k)]));
+    }
+    TREE_STEPS.forEach((k, i) => {
+      const blend = {};
+      const errs = [];
+      for (const g of GROUPS) {
+        const items = oof[i].filter(([r]) => groupOf(r) === g);
+        let bestA = { a: 1, e: null };
+        for (const a of ALPHAS) {
+          const e = items.map(([r, c]) => r.listingGainPct - clip(r.isSme, anchor(r) + a * c));
+          if (bestA.e == null || mae(e) < mae(bestA.e) - 1e-9) bestA = { a, e };
+        }
+        blend[g] = bestA.a;
+        errs.push(...(bestA.e ?? []));
+      }
+      const score = mae(errs);
+      if (!best || score < best.score - 1e-9) best = { settings: { ...s, nTrees: k }, blend, score };
+    });
+  }
+  // Same folds, GMP-only forecast, for context in the log.
+  const gmpErrs = folds.flatMap(([, v]) => v.filter((r) => r.gmpPct != null).map((r) => r.listingGainPct - r.gmpPct));
+  return { ...best, gmpValidationMae: mae(gmpErrs) };
 }
 
-const GRID = [];
-for (const lambda of [0, 0.01, 0.1, 1, 10, 100]) for (const delta of [2, 5, 10, 20, 1e9]) GRID.push({ lambda, delta });
-GRID.push({ none: true });
+// ---------- conformalised quantile ranges ----------
+function conformalOffset(lo, hi, names, calib) {
+  const scores = calib.map((r) => {
+    const l = anchor(r) + evalModel(lo, vec(names, r));
+    const h = anchor(r) + evalModel(hi, vec(names, r));
+    return Math.max(l - r.listingGainPct, r.listingGainPct - h);
+  });
+  const n = scores.length;
+  return quantile(scores, Math.min(1, (0.9 * (n + 1)) / n));
+}
 
-function evaluate(stage, set) {
+function evaluate(point, lo, hi, off, names, set, blend) {
+  const pred = (r) => predictWith(point, names, r, point.trees.length, blend);
   const seg = (f) => {
     const s = set.filter(f);
     const g = s.filter((r) => r.gmpPct != null);
     const ng = s.filter((r) => r.gmpPct == null);
+    const covered = s.filter((r) => {
+      const p = pred(r);
+      const l = Math.min(p, clip(r.isSme, anchor(r) + evalModel(lo, vec(names, r)) - off));
+      const h = Math.max(p, clip(r.isSme, anchor(r) + evalModel(hi, vec(names, r)) + off));
+      return r.listingGainPct >= l - 1e-9 && r.listingGainPct <= h + 1e-9;
+    }).length;
     return {
       n: s.length,
-      modelMae: r2(mae(s.map((r) => r.listingGainPct - predict(stage, r)))),
-      modelRmse: r2(rmse(s.map((r) => r.listingGainPct - predict(stage, r)))),
+      modelMae: r2(mae(s.map((r) => r.listingGainPct - pred(r)))),
+      modelRmse: r2(rmse(s.map((r) => r.listingGainPct - pred(r)))),
       zeroForecastMae: r2(mae(s.map((r) => r.listingGainPct))),
       withGmp: {
         n: g.length,
-        modelMae: r2(mae(g.map((r) => r.listingGainPct - predict(stage, r)))),
+        modelMae: r2(mae(g.map((r) => r.listingGainPct - pred(r)))),
         gmpForecastMae: r2(mae(g.map((r) => r.listingGainPct - r.gmpPct))),
       },
       withoutGmp: {
         n: ng.length,
-        modelMae: r2(mae(ng.map((r) => r.listingGainPct - predict(stage, r)))),
+        modelMae: r2(mae(ng.map((r) => r.listingGainPct - pred(r)))),
         zeroForecastMae: r2(mae(ng.map((r) => r.listingGainPct))),
       },
       // Right side of 0 (a move under 1% either way counts as flat and right).
       directionHitPct: r2(
-        (100 * s.filter((r) => Math.abs(r.listingGainPct) < 1 || Math.sign(predict(stage, r)) === Math.sign(r.listingGainPct)).length) /
-          (s.length || 1)
+        (100 * s.filter((r) => Math.abs(r.listingGainPct) < 1 || Math.sign(pred(r)) === Math.sign(r.listingGainPct)).length) / (s.length || 1)
       ),
+      rangeCoveragePct: r2((100 * covered) / (s.length || 1)),
     };
   };
   return { all: seg(() => true), mainboard: seg((r) => !r.isSme), sme: seg((r) => r.isSme) };
 }
 
-const round6 = (m) => ({
-  features: m.features,
-  intercept: Number(m.intercept.toFixed(6)),
-  coefficients: Object.fromEntries(Object.entries(m.coefficients).map(([k, v]) => [k, Number(v.toFixed(6))])),
-});
-
+// ---------- train each stage ----------
 const stagesOut = {};
-for (const [name, spec] of Object.entries(STAGES)) {
-  const chosen = {};
-  for (const [partName, candidates] of Object.entries(spec)) {
-    const part = PARTS[partName];
-    let best = null;
-    for (const names of candidates)
-      for (const settings of GRID) {
-        const score = cvMae(part, names, settings);
-        if (!best || score < best.score) best = { names, settings, score };
-      }
-    chosen[partName] = best;
-  }
-  const fitAll = (data) =>
-    Object.fromEntries(
-      Object.entries(chosen).map(([p, b]) => [p, fit(data.filter(PARTS[p].subset), b.names, PARTS[p].target, b.settings)])
-    );
-  const heldOut = fitAll(train);
-  const test_ = evaluate(heldOut, test);
-  const resid = (f) => test.filter(f).map((r) => r.listingGainPct - predict(heldOut, r));
-  const final = fitAll(rows);
+for (const [name, names] of Object.entries(STAGES)) {
+  const chosen = search(names);
+  const s = chosen.settings;
+
+  // Held-out run: fit on the training 80%; ranges calibrated on its newest 20%; scored on test.
+  const calCut = Math.floor(train.length * 0.8);
+  const point = fitPoint(train, names, s);
+  const loCal = fitQuantile(train.slice(0, calCut), names, s, 0.05);
+  const hiCal = fitQuantile(train.slice(0, calCut), names, s, 0.95);
+  const offCal = conformalOffset(loCal, hiCal, names, train.slice(calCut));
+  const lo = fitQuantile(train, names, s, 0.05);
+  const hi = fitQuantile(train, names, s, 0.95);
+  const testMetrics = evaluate(point, lo, hi, offCal, names, test, chosen.blend);
+
+  // Shipped: refit on every row; range offset calibrated on the held-out test residuals.
+  const finalPoint = fitPoint(rows, names, s);
+  const finalLo = fitQuantile(rows, names, s, 0.05);
+  const finalHi = fitQuantile(rows, names, s, 0.95);
+  const finalOff = conformalOffset(lo, hi, names, test);
+
+  // Background sample for Shapley attributions: 48 IPOs spread over the last year of listings.
+  const recent = rows.filter((r) => days(r.listingDate, rows.at(-1).listingDate) <= 365);
+  const background = Array.from({ length: 48 }, (_, i) => recent[Math.floor((i * recent.length) / 48)]).map((r) =>
+    vec(names, r).map((v) => Number(v.toPrecision(5)))
+  );
+
   stagesOut[name] = {
-    withGmp: { ...round6(final.withGmp), settings: chosen.withGmp.settings, validationMae: r2(chosen.withGmp.score) },
-    noGmp: { ...round6(final.noGmp), settings: chosen.noGmp.settings, validationMae: r2(chosen.noGmp.score) },
-    test: test_,
-    residualBand: {
-      mainboard: { p5: r2(quantile(resid((r) => !r.isSme), 0.05)), p95: r2(quantile(resid((r) => !r.isSme), 0.95)) },
-      sme: { p5: r2(quantile(resid((r) => r.isSme), 0.05)), p95: r2(quantile(resid((r) => r.isSme), 0.95)) },
-    },
+    features: names,
+    settings: s,
+    blend: chosen.blend,
+    validationMae: r2(chosen.score),
+    validationGmpMae: r2(chosen.gmpValidationMae),
+    point: compactModel(finalPoint),
+    lower: compactModel(finalLo),
+    upper: compactModel(finalHi),
+    rangeOffset: r2(finalOff),
+    background,
+    test: testMetrics,
   };
-  console.log(`\n[${name}]`);
-  for (const p of ['withGmp', 'noGmp'])
-    console.log(`  ${p}: ${chosen[p].names.join(', ')}  ${JSON.stringify(chosen[p].settings)}  validation MAE ${r2(chosen[p].score)}`);
-  for (const [k, m] of Object.entries(test_))
+  console.log(`\n[${name}] features: ${names.join(', ')}`);
+  console.log(`  settings ${JSON.stringify(s)} blend ${JSON.stringify(chosen.blend)}  validation MAE ${r2(chosen.score)} (GMP alone ${r2(chosen.gmpValidationMae)})`);
+  for (const [k, m] of Object.entries(testMetrics))
     console.log(
-      `  test ${k.padEnd(9)} n=${String(m.n).padEnd(4)} MAE ${String(m.modelMae).padEnd(6)}| GMP rows n=${m.withGmp.n}: model ${m.withGmp.modelMae} vs GMP ${m.withGmp.gmpForecastMae} | no-GMP n=${m.withoutGmp.n}: model ${m.withoutGmp.modelMae} vs 0% ${m.withoutGmp.zeroForecastMae} | direction ${m.directionHitPct}%`
+      `  test ${k.padEnd(9)} n=${String(m.n).padEnd(4)} MAE ${String(m.modelMae).padEnd(6)}| GMP rows n=${m.withGmp.n}: model ${m.withGmp.modelMae} vs GMP ${m.withGmp.gmpForecastMae} | no-GMP n=${m.withoutGmp.n}: model ${m.withoutGmp.modelMae} vs 0% ${m.withoutGmp.zeroForecastMae} | direction ${m.directionHitPct}% | 90% range covers ${m.rangeCoveragePct}%`
     );
 }
 
 const model = {
-  version: `ridge-huber-${new Date().toISOString().slice(0, 10)}`,
+  version: `gbm-huber-${new Date().toISOString().slice(0, 10)}`,
+  algorithm: 'Gradient-boosted regression trees (Huber loss) on the GMP error, quantile-boosted 90% ranges with conformal calibration, Shapley attributions',
   trainedAt: new Date().toISOString(),
   datasetBuiltAt: builtAt,
   sampleSize: rows.length,
@@ -256,7 +257,7 @@ const model = {
   target: 'Listing-day gain % = (listing price - issue price) / issue price',
   clip: CLIP,
   // Used when an input is missing at prediction time (median over the training rows).
-  featureDefaults: { issueSizeCr: r2(quantile(rows.map((r) => r.issueSizeCr || 0).filter((v) => v > 0), 0.5)) },
+  featureDefaults: { issueSizeCr: r2(sizeDefault), issuePrice: 100 },
   // Plain facts from the data, quoted in the app's explanations.
   stats: {
     withGmp: {
@@ -273,5 +274,5 @@ const model = {
 };
 const dest = path.join(root, 'src/services/ml/listingGainModel.trained.json');
 fs.mkdirSync(path.dirname(dest), { recursive: true });
-fs.writeFileSync(dest, JSON.stringify(model, null, 2) + '\n');
-console.log(`\nWrote ${path.relative(root, dest)} (trained on ${rows.length} IPOs, ${model.dataRange.from} .. ${model.dataRange.to})`);
+fs.writeFileSync(dest, JSON.stringify(model) + '\n');
+console.log(`\nWrote ${path.relative(root, dest)} (${(fs.statSync(dest).size / 1024).toFixed(0)} KB, trained on ${rows.length} IPOs, ${model.dataRange.from} .. ${model.dataRange.to})`);
