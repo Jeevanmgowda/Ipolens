@@ -9,19 +9,23 @@ import {
   isFollowing,
   listNotes,
   maskPansInText,
+  getAutoAllotmentCheck,
   saveNote,
   savedPansForResults,
+  setAutoAllotmentCheck,
   unfollowIpo,
 } from '@/lib/services/allotment/engine/notes';
+import { GET as autoCheckGet, PUT as autoCheckPut } from '@/app/api/user/allotment-auto-check/route';
 import { createTestDatabase } from './helpers/testDb';
 import { seedUser, seedIpo, seedApplication, seedPan } from './helpers/seed';
 
 describe('allotment follows and noted results', () => {
   let close: () => Promise<void>;
   let userId: string;
+  let cookie: string;
   beforeEach(async () => {
     ({ close } = await createTestDatabase());
-    userId = (await seedUser()).id;
+    ({ id: userId, cookie } = await seedUser());
     await seedIpo();
   });
   afterEach(async () => close());
@@ -107,5 +111,32 @@ describe('allotment follows and noted results', () => {
     expect(r.pans[1]).toMatchObject({ outcome: null, sharesAllotted: 0, checkedAt: null });
     expect(JSON.stringify(r)).not.toMatch(/[A-Z]{5}[0-9]{4}[A-Z]/);
     expect(typeof r.autoCheck).toBe('boolean');
+    expect(r.enabled).toBe(false);
+  });
+
+  it('keeps automatic saved-PAN checks off until the user turns them on', async () => {
+    expect(await getAutoAllotmentCheck(userId)).toBe(false);
+    expect(await setAutoAllotmentCheck(userId, true)).toBe(true);
+    expect(await getAutoAllotmentCheck(userId)).toBe(true);
+    expect((await savedPansForResults(userId, 'TESTIPO')).enabled).toBe(true);
+    expect(await setAutoAllotmentCheck(userId, false)).toBe(true);
+    expect(await getAutoAllotmentCheck(userId)).toBe(false);
+    expect(await setAutoAllotmentCheck('no_such_user', true)).toBe(false);
+  });
+
+  it('turns automatic checks on and off through /api/user/allotment-auto-check', async () => {
+    const req = (method: string, body?: unknown, withCookie = true) =>
+      new Request('http://localhost/api/user/allotment-auto-check', {
+        method,
+        headers: { 'Content-Type': 'application/json', ...(withCookie ? { cookie } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    expect((await (await autoCheckGet(req('GET'))).json()).data.enabled).toBe(false);
+    const on = await autoCheckPut(req('PUT', { enabled: true }));
+    expect(on.status).toBe(200);
+    expect(await getAutoAllotmentCheck(userId)).toBe(true);
+    expect((await autoCheckPut(req('PUT', { enabled: 'yes' }))).status).toBe(400);
+    expect((await autoCheckPut(req('PUT', { enabled: false }, false))).status).toBe(401);
+    expect(await getAutoAllotmentCheck(userId)).toBe(true);
   });
 });

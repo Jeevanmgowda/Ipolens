@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { getDb, schema } from '@/db';
 import { globalMemoryFallback } from '@/lib/redis';
@@ -293,11 +294,13 @@ describe('saved-PAN allotment scan', () => {
     ({ close } = await createTestDatabase());
     globalMemoryFallback.flushall();
     userId = (await seedUser()).id;
+    await optIn(userId);
     await seedIpo(); // allotment date 2026-11-04; NOW is the day after
   });
   afterEach(async () => close());
 
   const scanRows = () => getDb().select().from(schema.panAllotmentScansTable);
+  const optIn = (id: string, on = true) => getDb().update(schema.usersTable).set({ autoAllotmentCheck: on }).where(eq(schema.usersTable.id, id));
 
   it('looks up every saved PAN once the results are out, records applications and alerts once', async () => {
     await seedPan(userId, { id: 'p1', pan: 'AAAAA1111A', name: 'Self' });
@@ -386,6 +389,7 @@ describe('saved-PAN allotment scan', () => {
 
   it("scans every user's saved PANs and keeps each user's results apart", async () => {
     const other = (await seedUser('usr_other', 'other@example.com')).id;
+    await optIn(other);
     await seedPan(userId, { id: 'p1', pan: 'AAAAA1111A' });
     await seedPan(other, { id: 'q1', pan: 'BBBBB2222B' });
     const gw = gatewayReturning({
@@ -399,6 +403,21 @@ describe('saved-PAN allotment scan', () => {
     expect(notes.map((n) => n.userId).sort()).toEqual([userId, other].sort());
   });
 
+  it('skips users who have not turned automatic checks on, and stops when one turns them off', async () => {
+    const other = (await seedUser('usr_other', 'other@example.com')).id; // not opted in
+    await seedPan(other, { id: 'q1', pan: 'BBBBB2222B' });
+    await seedPan(userId, { id: 'p1', pan: 'AAAAA1111A' });
+    const calls: string[] = [];
+    const gw = gatewayReturning({}, { calls });
+    expect((await scanSavedPans(NOW, gw, { jitter: false })).scanned).toBe(1);
+    expect(calls).toEqual(['AAAAA1111A']);
+
+    await optIn(userId, false);
+    calls.length = 0;
+    expect((await scanSavedPans(NOW, gw, { jitter: false })).scanned).toBe(0);
+    expect(calls).toHaveLength(0);
+  });
+
   it('runs inside the allotment cycle', async () => {
     await seedPan(userId, { id: 'p1', pan: 'AAAAA1111A' });
     const gateway = gatewayReturning({ AAAAA1111A: { status: 'ALLOTTED', sharesAllotted: 150, message: 'ok' } });
@@ -408,7 +427,7 @@ describe('saved-PAN allotment scan', () => {
     expect(r.checked).toBe(0); // the recorded application is already final
   });
 
-  it('watches the registrar list for IPOs when users only have saved PANs', async () => {
+  it('watches the registrar list for IPOs when opted-in users only have saved PANs', async () => {
     await seedPan(userId, { id: 'p1', pan: 'AAAAA1111A' });
     const t = new Date('2026-11-04T05:00:00Z'); // 10:30 IST on the allotment date
     const adapter: RegistrarAdapter = {

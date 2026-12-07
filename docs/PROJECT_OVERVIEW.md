@@ -316,7 +316,7 @@ flowchart TD
 ```
 
 - **Follow / notes:** `api/allotment/follow` (ask to be notified, `allotment_follows`) and `api/allotment/notes` (record results, `allotment_notes`).
-- **Saved-PAN scan:** once an IPO's allotment link is seen live (or from 18:00 IST on the allotment date), `scanSavedPans` looks up every user's saved PANs that have no bid recorded for that IPO, up to `ALLOTMENT_SCAN_BUDGET` per cycle, through `AllotmentGatewayService.checkSavedPan`. One `pan_allotment_scans` row per PAN and IPO keeps the answer, so a final one is not asked again. A PAN the registrar shows as applied gets its application recorded (`auto_` id, registrar's shares, issue price) with P&L sync and one alert; "no application" (`NO_APPLICATION`, from an empty or "no record" registrar answer) is stored silently. My results lists each saved PAN's outcome. Only runs when Path A is allowed.
+- **Saved-PAN scan:** once an IPO's allotment link is seen live (or from 18:00 IST on the allotment date), `scanSavedPans` looks up the saved PANs of users who opted in (`users.auto_allotment_check`, off by default, toggled on My results via `PUT /api/user/allotment-auto-check`) that have no bid recorded for that IPO, up to `ALLOTMENT_SCAN_BUDGET` per cycle, through `AllotmentGatewayService.checkSavedPan`. One `pan_allotment_scans` row per PAN and IPO keeps the answer, so a final one is not asked again. A PAN the registrar shows as applied gets its application recorded (`auto_` id, registrar's shares, issue price) with P&L sync and one alert; "no application" (`NO_APPLICATION`, from an empty or "no record" registrar answer) is stored silently. My results lists each saved PAN's outcome. Only runs when Path A is allowed.
 - **Jobs (`jobs.ts`):** `/api/cron/allotment` every 30 min sends one "allotment out" alert per user and IPO from 10:00 IST on the allotment date, scans saved PANs, then verifies due applications. `/api/cron/allotment-prep` daily pre-resolves registrar company ids for IPOs allotting in the next 7 days and refreshes listing-day P&L.
 - **Health:** `GET /api/admin/registrar-health?days=7` reports success rate and latency per registrar.
 
@@ -392,7 +392,7 @@ Other controls: `safeFetch.ts` (HTTPS only, private/metadata IPs blocked inside 
 | AI | `/api/analysis`, `/api/analysis/ml-prediction`, `/api/market/ai-prediction` | user |
 | Market | `/api/live-market`, `/api/market/quote`, `[symbol]/quote`, `[symbol]/ohlc`, `charts/[symbol]`, `stream`; `/api/market/watchlist` | public; watchlist user |
 | PANs / applications | `/api/pans`, `/api/pans/optimize-allocation`, `/api/applications` | user |
-| Allotment | `/api/allotment/check` (GET public, POST user), `follow`, `notes`, `scan` | user |
+| Allotment | `/api/allotment/check` (GET public, POST user), `follow`, `notes`, `scan`, `/api/user/allotment-auto-check` | user |
 | Portfolio | `/api/portfolio/holdings`, `/api/portfolio/upload` | user |
 | Notifications | `/api/notifications`, `/api/push/subscribe`, `/api/user/notification-settings`, `/api/user/data` | user |
 | Auth | `/api/auth/signup`, `signin`, `signout`, `me`, `google`, `google/nonce`; `/api/auth/upstox` (+ `callback`, `status`) | public; Upstox admin in production |

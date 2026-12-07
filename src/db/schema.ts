@@ -207,6 +207,8 @@ export const usersTable = pgTable('users', {
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
   phone: varchar('phone', { length: 20 }),
   whatsappOptIn: boolean('whatsapp_opt_in').notNull().default(false), // unused: WhatsApp alerts were removed
+  /** Opt-in: look up this user's saved PANs at the registrar once an IPO's allotment link opens. */
+  autoAllotmentCheck: boolean('auto_allotment_check').notNull().default(false),
 });
 
 // 12. User Sessions Table (HttpOnly Session Security)

@@ -78,6 +78,13 @@
       "when": 1796606690793,
       "tag": "0010_pan_allotment_scans",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796607472036,
+      "tag": "0011_users_auto_allotment_check",
+      "breakpoints": true
     }
   ]
 }

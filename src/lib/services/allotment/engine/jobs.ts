@@ -195,10 +195,12 @@ export async function announceAllotmentOut(now = new Date(), limit = 500): Promi
   return sent;
 }
 
+/** True when some user turned on automatic look-ups and has a saved PAN to look up. */
 async function anySavedPan(): Promise<boolean> {
   const rows = await getDb()
     .select({ id: schema.familyPansTable.id })
     .from(schema.familyPansTable)
+    .innerJoin(schema.usersTable, and(eq(schema.usersTable.id, schema.familyPansTable.userId), eq(schema.usersTable.autoAllotmentCheck, true)))
     .where(isNotNull(schema.familyPansTable.panEncrypted))
     .limit(1);
   return rows.length > 0;
@@ -238,7 +240,8 @@ export interface ScanResult {
 }
 
 /**
- * Looks up every user's saved PANs at the registrar for IPOs whose allotment link is open (seen live on the
+ * Looks up the saved PANs of users who turned on automatic look-ups (users.auto_allotment_check) at the
+ * registrar for IPOs whose allotment link is open (seen live on the
  * registrar's list, or from LINK_FALLBACK_HOUR_IST on the allotment date), for allotment dates in the last
  * three days, skipping PANs with a bid recorded for the IPO (the due-applications step verifies those).
  * One pan_allotment_scans row per PAN and IPO records the answer, so a PAN is not queried again
@@ -278,12 +281,14 @@ export async function scanSavedPans(
   const pans = schema.familyPansTable;
   const scans = schema.panAllotmentScansTable;
   const apps = schema.ipoApplicationsTable;
+  const users = schema.usersTable;
   const work: Array<{ userId: string; panId: string; holderName: string; panMasked: string; symbol: string; companyName: string }> = [];
   for (const ipo of open) {
     if (work.length >= budget) break;
     const rows = await getDb()
       .select({ userId: pans.userId, panId: pans.id, holderName: pans.name, panMasked: pans.pan })
       .from(pans)
+      .innerJoin(users, and(eq(users.id, pans.userId), eq(users.autoAllotmentCheck, true)))
       .leftJoin(scans, and(eq(scans.panId, pans.id), eq(scans.ipoSymbol, ipo.symbol)))
       .leftJoin(apps, and(eq(apps.panId, pans.id), eq(apps.userId, pans.userId), eq(apps.ipoSymbol, ipo.symbol)))
       .where(

@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "auto_allotment_check" boolean DEFAULT false NOT NULL;

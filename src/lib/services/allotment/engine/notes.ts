@@ -93,16 +93,37 @@ export async function applicationsForResults(userId: string, symbol: string) {
   }));
 }
 
+/** Whether the user turned on automatic registrar look-ups of their saved PANs (off by default). */
+export async function getAutoAllotmentCheck(userId: string): Promise<boolean> {
+  const [row] = await getDb()
+    .select({ on: schema.usersTable.autoAllotmentCheck })
+    .from(schema.usersTable)
+    .where(eq(schema.usersTable.id, userId))
+    .limit(1);
+  return Boolean(row?.on);
+}
+
+/** Turns automatic look-ups of the user's saved PANs on or off; false when the account is not in the database. */
+export async function setAutoAllotmentCheck(userId: string, enabled: boolean): Promise<boolean> {
+  const updated = await getDb()
+    .update(schema.usersTable)
+    .set({ autoAllotmentCheck: enabled, updatedAt: new Date() })
+    .where(eq(schema.usersTable.id, userId))
+    .returning({ id: schema.usersTable.id });
+  return updated.length > 0;
+}
+
 /**
  * The user's saved PANs with the automatic registrar look-up for one IPO: the outcome once looked up,
- * or null while not yet checked. PANs are masked. `autoCheck` is false where automatic look-ups are off
- * for this IPO's registrar, so the page can point to the registrar link instead.
+ * or null while not yet checked. PANs are masked. `enabled` is the user's own on/off choice; `autoCheck`
+ * is false where automatic look-ups are not available for this IPO's registrar, so the page can point to
+ * the registrar link instead.
  */
 export async function savedPansForResults(userId: string, symbol: string) {
   const pans = schema.familyPansTable;
   const scans = schema.panAllotmentScansTable;
   const sym = symbol.toUpperCase();
-  const [rows, ipo] = await Promise.all([
+  const [rows, ipo, enabled] = await Promise.all([
     getDb()
       .select({
         panId: pans.id,
@@ -118,9 +139,11 @@ export async function savedPansForResults(userId: string, symbol: string) {
       .where(and(eq(pans.userId, userId), isNotNull(pans.panEncrypted)))
       .orderBy(asc(pans.createdAt)),
     IpoRepository.getBySymbol(sym),
+    getAutoAllotmentCheck(userId),
   ]);
   const autoCheck = ipo ? new AllotmentGatewayService().canQuery(effectiveRegistrarSlug(ipo.registrarSlug, ipo.registrar)) : false;
   return {
+    enabled,
     autoCheck,
     pans: rows.map((r) => ({
       panId: r.panId,

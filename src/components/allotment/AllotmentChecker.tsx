@@ -99,6 +99,9 @@ interface SavedPanResult {
 }
 
 interface SavedPans {
+  /** The user's own choice to have saved PANs looked up automatically. */
+  enabled: boolean;
+  /** Whether automatic look-ups are available for this IPO's registrar. */
   autoCheck: boolean;
   pans: SavedPanResult[];
 }
@@ -167,7 +170,7 @@ function PhaseLine({ ipo, today }: { ipo: IpoOption; today: string | null }) {
 }
 
 /** One saved PAN's automatic registrar look-up, in words. */
-function SavedPanOutcomeText({ pan, autoCheck, phase }: { pan: SavedPanResult; autoCheck: boolean; phase?: string }) {
+function SavedPanOutcomeText({ pan, enabled, autoCheck, phase }: { pan: SavedPanResult; enabled: boolean; autoCheck: boolean; phase?: string }) {
   switch (pan.outcome) {
     case 'ALLOTTED':
       return <span className="text-emerald-300">Allotted · {pan.sharesAllotted} shares</span>;
@@ -178,7 +181,7 @@ function SavedPanOutcomeText({ pan, autoCheck, phase }: { pan: SavedPanResult; a
     case 'MANUAL_VERIFICATION_REQUIRED':
       return <span className="text-amber-300">Couldn&rsquo;t read the registrar. Check on its site.</span>;
     default:
-      if (!autoCheck) return <span className="text-slate-500">Check on the registrar site</span>;
+      if (!autoCheck || !enabled) return <span className="text-slate-500">Check on the registrar site</span>;
       return <span className="text-slate-400">{phase === 'live' || phase === 'due' ? 'Checking…' : 'Checked once the registrar link opens'}</span>;
   }
 }
@@ -255,6 +258,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
   const [resultApps, setResultApps] = useState<ResultApplication[]>([]);
   const [notes, setNotes] = useState<ResultNote[]>([]);
   const [savedPans, setSavedPans] = useState<SavedPans | null>(null);
+  const [autoBusy, setAutoBusy] = useState(false);
   const [resultsLoading, setResultsLoading] = useState(false);
   const [appShares, setAppShares] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -364,6 +368,32 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
       toast.error('Could not reach the server.');
     } finally {
       setFollowBusy(false);
+    }
+  };
+
+  const toggleAutoCheck = async () => {
+    if (!savedPans) return;
+    const enabled = !savedPans.enabled;
+    setAutoBusy(true);
+    try {
+      const res = await fetch('/api/user/allotment-auto-check', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success) {
+        setSavedPans((cur) => (cur ? { ...cur, enabled } : cur));
+        toast.success(
+          enabled ? 'Your saved PANs will be checked on the registrar once allotment is out.' : 'Automatic checks of your saved PANs are off.'
+        );
+      } else {
+        toast.error(json?.error || 'Could not update the setting.');
+      }
+    } catch {
+      toast.error('Could not reach the server.');
+    } finally {
+      setAutoBusy(false);
     }
   };
 
@@ -813,11 +843,26 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
             <>
               {savedPans && savedPans.pans.length > 0 && (
                 <div className="space-y-2">
-                  <h3 className="text-sm font-semibold text-white">Your saved PANs</h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-white">Your saved PANs</h3>
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        checked={savedPans.enabled}
+                        disabled={autoBusy}
+                        onChange={toggleAutoCheck}
+                        className="h-4 w-4 accent-cyan-500"
+                      />
+                      Check my saved PANs automatically
+                    </label>
+                  </div>
                   <p className="text-xs text-slate-500">
-                    {savedPans.autoCheck
-                      ? 'Once the registrar link opens, IPOLENS checks each saved PAN on the registrar for you.'
-                      : 'Automatic checks are not available for this registrar. Use the registrar link above.'}
+                    {!savedPans.enabled
+                      ? 'Turn this on and, once the registrar link opens, IPOLENS sends each saved PAN to that IPO\u2019s registrar and shows the result here. It applies to every IPO.'
+                      : savedPans.autoCheck
+                        ? 'Once the registrar link opens, IPOLENS checks each saved PAN on the registrar for you.'
+                        : 'Automatic checks are not available for this registrar. Use the registrar link above.'}
                   </p>
                   <ul className="divide-y divide-white/5 rounded-xl border border-white/10 bg-slate-900/60">
                     {savedPans.pans.map((p) => (
@@ -828,7 +873,7 @@ export const AllotmentChecker: React.FC<AllotmentCheckerProps> = ({ initialSymbo
                           <span className="ml-2 text-[11px] text-slate-500">{p.relationship}</span>
                         </span>
                         <span className="text-xs">
-                          <SavedPanOutcomeText pan={p} autoCheck={savedPans.autoCheck} phase={selected?.phase} />
+                          <SavedPanOutcomeText pan={p} enabled={savedPans.enabled} autoCheck={savedPans.autoCheck} phase={selected?.phase} />
                         </span>
                       </li>
                     ))}

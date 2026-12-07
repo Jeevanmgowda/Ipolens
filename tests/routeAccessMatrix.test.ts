@@ -79,6 +79,8 @@ const MATRIX: Record<string, Access> = {
   'DELETE /api/push/subscribe': 'user',
   'POST /api/push/test': 'user',
   'GET /api/user/notification-settings': 'user',
+  'GET /api/user/allotment-auto-check': 'user',
+  'PUT /api/user/allotment-auto-check': 'user',
   'GET /api/user/app-lock': 'user',
   'PUT /api/user/app-lock': 'user',
   'PATCH /api/user/app-lock': 'user',
