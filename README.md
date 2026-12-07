@@ -300,7 +300,7 @@ computed by fixed rules (`src/lib/services/drhp/scoring.ts`):
 | `DRHP_LLM_PROVIDER` | `auto` | `auto` (Groq if keyed, then Gemini), `groq` or `gemini` |
 | `GROQ_ANALYSIS_MODEL` / `GROQ_FAST_MODEL` | `openai/gpt-oss-120b` / `openai/gpt-oss-20b` | checklist extraction / summary, Q&A, trading review |
 | `GROQ_REASONING_EFFORT` | `medium` | reasoning depth for the analysis model |
-| `GROQ_MAX_INPUT_TOKENS` | `5000` | per-request input budget (free tier ≈ 8K tokens/min, so calls are paced) |
+| `GROQ_MAX_INPUT_TOKENS` | `6500` | per-request input budget (free tier ≈ 8K tokens/min, so calls are paced) |
 
 Re-run existing analyses with the new model: `node scripts/ingest.mjs drhp-reanalyse AJPACK,AIRPRO`
 (counts toward `DRHP_ONDEMAND_DAILY_LIMIT`).

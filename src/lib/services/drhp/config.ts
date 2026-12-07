@@ -50,7 +50,7 @@ export function env(): DrhpConfig {
     GROQ_REASONING_EFFORT: process.env.GROQ_REASONING_EFFORT || 'medium',
     GROQ_MAX_INPUT_TOKENS: (() => {
       const n = Number(process.env.GROQ_MAX_INPUT_TOKENS);
-      return Number.isInteger(n) && n >= 1000 ? n : 5000;
+      return Number.isInteger(n) && n >= 1000 ? n : 6500;
     })(),
   };
 }
