@@ -1,0 +1,233 @@
+{
+  "version": "ridge-huber-2026-12-07",
+  "trainedAt": "2026-12-07T03:44:40.752Z",
+  "datasetBuiltAt": "2026-12-07T03:40:38.084Z",
+  "sampleSize": 1018,
+  "dataRange": {
+    "from": "2023-12-11",
+    "to": "2026-12-04"
+  },
+  "split": {
+    "train": 814,
+    "test": 204,
+    "testFrom": "2026-07-03",
+    "testTo": "2026-12-04"
+  },
+  "target": "Listing-day gain % = (listing price - issue price) / issue price",
+  "clip": {
+    "sme": [
+      -20,
+      90
+    ],
+    "main": [
+      -35,
+      150
+    ]
+  },
+  "featureDefaults": {
+    "issueSizeCr": 48.53
+  },
+  "stats": {
+    "withGmp": {
+      "n": 874,
+      "medianGainMinusGmp": -2.66,
+      "meanGainMinusGmp": -2.64
+    },
+    "withoutGmp": {
+      "n": 144,
+      "medianGain": 0.37
+    }
+  },
+  "stages": {
+    "pre-bidding": {
+      "withGmp": {
+        "features": [
+          "logSize",
+          "isSme"
+        ],
+        "intercept": -2.642239,
+        "coefficients": {
+          "logSize": 0.001828,
+          "isSme": -0.004966
+        },
+        "settings": {
+          "lambda": 100,
+          "delta": 1000000000
+        },
+        "validationMae": 10.94
+      },
+      "noGmp": {
+        "features": [],
+        "intercept": 0,
+        "coefficients": {},
+        "settings": {
+          "none": true
+        },
+        "validationMae": 7.36
+      },
+      "test": {
+        "all": {
+          "n": 204,
+          "modelMae": 8.9,
+          "modelRmse": 13.83,
+          "zeroForecastMae": 19.71,
+          "withGmp": {
+            "n": 168,
+            "modelMae": 9.63,
+            "gmpForecastMae": 9.33
+          },
+          "withoutGmp": {
+            "n": 36,
+            "modelMae": 5.5,
+            "zeroForecastMae": 5.5
+          },
+          "directionHitPct": 79.9
+        },
+        "mainboard": {
+          "n": 87,
+          "modelMae": 7.77,
+          "modelRmse": 10.9,
+          "zeroForecastMae": 18.68,
+          "withGmp": {
+            "n": 86,
+            "modelMae": 7.84,
+            "gmpForecastMae": 7.34
+          },
+          "withoutGmp": {
+            "n": 1,
+            "modelMae": 1.97,
+            "zeroForecastMae": 1.97
+          },
+          "directionHitPct": 88.51
+        },
+        "sme": {
+          "n": 117,
+          "modelMae": 9.74,
+          "modelRmse": 15.66,
+          "zeroForecastMae": 20.47,
+          "withGmp": {
+            "n": 82,
+            "modelMae": 11.5,
+            "gmpForecastMae": 11.41
+          },
+          "withoutGmp": {
+            "n": 35,
+            "modelMae": 5.6,
+            "zeroForecastMae": 5.6
+          },
+          "directionHitPct": 73.5
+        }
+      },
+      "residualBand": {
+        "mainboard": {
+          "p5": -16.41,
+          "p95": 21.47
+        },
+        "sme": {
+          "p5": -18.73,
+          "p95": 27.06
+        }
+      }
+    },
+    "full": {
+      "withGmp": {
+        "features": [
+          "gmpPct",
+          "logSize",
+          "isSme",
+          "smeGmp",
+          "logTotal",
+          "smeLogTotal",
+          "undersubscribed"
+        ],
+        "intercept": -2.665083,
+        "coefficients": {
+          "gmpPct": 0.000311,
+          "logSize": 0.001931,
+          "isSme": -0.005126,
+          "smeGmp": 0.000255,
+          "logTotal": 0.001882,
+          "smeLogTotal": -0.000339,
+          "undersubscribed": 0.344673
+        },
+        "settings": {
+          "lambda": 100,
+          "delta": 1000000000
+        },
+        "validationMae": 10.94
+      },
+      "noGmp": {
+        "features": [],
+        "intercept": 0,
+        "coefficients": {},
+        "settings": {
+          "none": true
+        },
+        "validationMae": 7.36
+      },
+      "test": {
+        "all": {
+          "n": 204,
+          "modelMae": 8.9,
+          "modelRmse": 13.83,
+          "zeroForecastMae": 19.71,
+          "withGmp": {
+            "n": 168,
+            "modelMae": 9.63,
+            "gmpForecastMae": 9.33
+          },
+          "withoutGmp": {
+            "n": 36,
+            "modelMae": 5.5,
+            "zeroForecastMae": 5.5
+          },
+          "directionHitPct": 79.9
+        },
+        "mainboard": {
+          "n": 87,
+          "modelMae": 7.78,
+          "modelRmse": 10.9,
+          "zeroForecastMae": 18.68,
+          "withGmp": {
+            "n": 86,
+            "modelMae": 7.85,
+            "gmpForecastMae": 7.34
+          },
+          "withoutGmp": {
+            "n": 1,
+            "modelMae": 1.97,
+            "zeroForecastMae": 1.97
+          },
+          "directionHitPct": 88.51
+        },
+        "sme": {
+          "n": 117,
+          "modelMae": 9.74,
+          "modelRmse": 15.66,
+          "zeroForecastMae": 20.47,
+          "withGmp": {
+            "n": 82,
+            "modelMae": 11.51,
+            "gmpForecastMae": 11.41
+          },
+          "withoutGmp": {
+            "n": 35,
+            "modelMae": 5.6,
+            "zeroForecastMae": 5.6
+          },
+          "directionHitPct": 73.5
+        }
+      },
+      "residualBand": {
+        "mainboard": {
+          "p5": -16.38,
+          "p95": 21.47
+        },
+        "sme": {
+          "p5": -18.76,
+          "p95": 27.03
+        }
+      }
+    }
+  }
+}
