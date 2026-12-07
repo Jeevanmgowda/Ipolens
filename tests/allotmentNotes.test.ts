@@ -10,10 +10,11 @@ import {
   listNotes,
   maskPansInText,
   saveNote,
+  savedPansForResults,
   unfollowIpo,
 } from '@/lib/services/allotment/engine/notes';
 import { createTestDatabase } from './helpers/testDb';
-import { seedUser, seedIpo, seedApplication } from './helpers/seed';
+import { seedUser, seedIpo, seedApplication, seedPan } from './helpers/seed';
 
 describe('allotment follows and noted results', () => {
   let close: () => Promise<void>;
@@ -84,5 +85,27 @@ describe('allotment follows and noted results', () => {
     expect(updated.sharesAllotted).toBe(0);
     expect(await listNotes(userId, 'TESTIPO')).toHaveLength(1);
     expect(maskPansInText('no pan here')).toBe('no pan here');
+  });
+
+  it("lists the user's saved PANs with their automatic look-up, masked and scoped to the user", async () => {
+    await seedPan(userId, { id: 'p1', pan: 'AAAAA1111A', name: 'Asha' });
+    await seedPan(userId, { id: 'p2', pan: 'BBBBB2222B', name: 'Ravi' });
+    const other = (await seedUser('usr_other', 'other@example.com')).id;
+    await seedPan(other, { id: 'q1', pan: 'CCCCC3333C' });
+    await getDb().insert(schema.panAllotmentScansTable).values({
+      id: 's1',
+      userId,
+      panId: 'p1',
+      ipoSymbol: 'TESTIPO',
+      outcome: 'ALLOTTED',
+      sharesAllotted: 150,
+    });
+
+    const r = await savedPansForResults(userId, 'testipo');
+    expect(r.pans.map((p) => p.panId)).toEqual(['p1', 'p2']);
+    expect(r.pans[0]).toMatchObject({ holderName: 'Asha', panNumber: 'AAAAA****A', outcome: 'ALLOTTED', sharesAllotted: 150 });
+    expect(r.pans[1]).toMatchObject({ outcome: null, sharesAllotted: 0, checkedAt: null });
+    expect(JSON.stringify(r)).not.toMatch(/[A-Z]{5}[0-9]{4}[A-Z]/);
+    expect(typeof r.autoCheck).toBe('boolean');
   });
 });

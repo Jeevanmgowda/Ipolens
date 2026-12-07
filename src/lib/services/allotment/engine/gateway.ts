@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 import { getRedisClient } from '@/lib/redis';
@@ -413,4 +414,110 @@ export class AllotmentGatewayService {
       await this.redis.del(lockKey(ipo.symbol, panHash)).catch(() => 0);
     }
   }
+
+  /**
+   * Checks one of the user's saved PANs for an IPO, whether or not a bid was recorded for it.
+   *  - A recorded application for this PAN and IPO goes through verifyApplication (persistence, P&L, refund).
+   *  - Otherwise the registrar is asked directly (checkPan); a final answer that is not NO_APPLICATION means
+   *    the PAN did apply, so the application is recorded with the registrar's figures, exactly once.
+   * The PAN is looked up scoped to userId, so another user's PAN id is rejected.
+   */
+  async checkSavedPan(userId: string, panId: string, symbol: string): Promise<SavedPanResult> {
+    const db = getDb();
+    const sym = symbol.toUpperCase();
+    const panRows = await db
+      .select()
+      .from(schema.familyPansTable)
+      .where(and(eq(schema.familyPansTable.id, panId), eq(schema.familyPansTable.userId, userId)))
+      .limit(1);
+    const pan = panRows[0];
+    if (!pan) throw new AllotmentNotFoundError('PAN profile not found.');
+
+    const existing = await db
+      .select({ id: schema.ipoApplicationsTable.id })
+      .from(schema.ipoApplicationsTable)
+      .where(
+        and(
+          eq(schema.ipoApplicationsTable.userId, userId),
+          eq(schema.ipoApplicationsTable.panId, panId),
+          eq(schema.ipoApplicationsTable.ipoSymbol, sym)
+        )
+      )
+      .limit(1);
+    if (existing[0]) {
+      const r = await this.verifyApplication(existing[0].id, { userId });
+      return { ...r, outcome: r.status, created: false };
+    }
+
+    const rawPan = pan.panEncrypted ? normalizePan(decryptPan(pan.panEncrypted)) : '';
+    if (!isValidPan(rawPan)) {
+      const ipo = await IpoRepository.getBySymbol(sym);
+      const slug = effectiveRegistrarSlug(ipo?.registrarSlug, ipo?.registrar);
+      return {
+        ...this.build(sym, 'XXXXX0000X', slug, 0, manualOutcome('INVALID_PAN', 'This PAN could not be read. Re-save the PAN profile.'), 'fallback'),
+        panNumber: pan.pan,
+        outcome: 'MANUAL_VERIFICATION_REQUIRED',
+        transitioned: false,
+        created: false,
+      };
+    }
+
+    const result = await this.checkPan(sym, rawPan);
+    if (!FINAL_STATUSES.has(result.status)) return { ...result, outcome: result.status, transitioned: false, created: false };
+    if (result.errorCode === 'NO_APPLICATION') return { ...result, outcome: 'NO_APPLICATION', transitioned: false, created: false };
+
+    // The PAN applied: record the application from the registrar's figures (idempotent by id).
+    const ipo = await IpoRepository.getBySymbol(sym);
+    const issuePrice = ipo?.issuePrice ?? ipo?.priceHigh ?? 0;
+    const lotSize = ipo?.lotSize && ipo.lotSize > 0 ? ipo.lotSize : 0;
+    const shares = result.sharesApplied > 0 ? result.sharesApplied : result.sharesAllotted;
+    const lots = lotSize ? Math.max(1, Math.round(shares / lotSize)) : 1;
+    const blocked = Math.round(shares * issuePrice * 100) / 100;
+    const applicationId = autoApplicationId(userId, panId, sym);
+    const inserted = await db
+      .insert(schema.ipoApplicationsTable)
+      .values({
+        id: applicationId,
+        userId,
+        ipoSymbol: sym,
+        companyName: ipo?.companyName ?? sym,
+        panId,
+        panNumber: pan.pan,
+        holderName: pan.name,
+        relationship: pan.relationship,
+        category: 'Retail',
+        lots,
+        shares,
+        bidPrice: String(issuePrice),
+        blockedAmount: String(blocked),
+        status: result.status === 'ALLOTTED' ? 'Allotted' : 'Not Allotted',
+        allottedShares: result.sharesAllotted,
+        allotmentStatus: result.status,
+        checkedAt: this.now(),
+        attemptCount: 1,
+      })
+      .onConflictDoNothing()
+      .returning({ id: schema.ipoApplicationsTable.id });
+    const created = inserted.length > 0;
+    let refundAmount: number | undefined;
+    if (created) {
+      await PnLCalculationService.syncUserPnL(userId);
+      refundAmount = Math.max(0, blocked - result.sharesAllotted * issuePrice);
+    }
+    return { ...result, panNumber: pan.pan, applicationId, outcome: result.status, transitioned: created, created, refundAmount };
+  }
+}
+
+/** Outcome of a saved-PAN check: the four statuses, plus NO_APPLICATION when the PAN did not apply. */
+export type SavedPanOutcome = AllotmentResult['status'] | 'NO_APPLICATION';
+
+export interface SavedPanResult extends VerifyResult {
+  outcome: SavedPanOutcome;
+  /** True when this call recorded a new application found at the registrar. */
+  created: boolean;
+}
+
+/** Stable id for an application recorded from a saved-PAN scan, so concurrent scans insert it once. */
+export function autoApplicationId(userId: string, panId: string, symbol: string): string {
+  return `auto_${createHash('sha256').update(`${userId}:${panId}:${symbol.toUpperCase()}`).digest('hex').slice(0, 40)}`;
 }

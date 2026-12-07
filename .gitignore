@@ -64,3 +64,6 @@ __pycache__/
 /playwright-report/
 /blob-report/
 /playwright/.cache/
+
+# Raw registrar captures (scripts/capture-registrar-fixtures.ts): review before adding as fixtures
+tests/fixtures/registrars/captured/

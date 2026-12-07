@@ -12,6 +12,7 @@ import {
   isFollowing,
   listNotes,
   saveNote,
+  savedPansForResults,
 } from '@/lib/services/allotment/engine/notes';
 
 export const dynamic = 'force-dynamic';
@@ -52,19 +53,20 @@ async function limited(userId: string) {
   return res;
 }
 
-/** GET /api/allotment/notes?symbol=X -> the user's noted results, recorded applications and alert status for X. */
+/** GET /api/allotment/notes?symbol=X -> the user's noted results, recorded applications, saved-PAN look-ups and alert status for X. */
 export async function GET(request: Request) {
   const user = await getAuthenticatedUser(request);
   if (!user) return unauthorizedResponse();
   const symbol = SymbolSchema.safeParse(new URL(request.url).searchParams.get('symbol') ?? '');
   if (!symbol.success) return NextResponse.json({ success: false, error: 'A valid IPO symbol is required.' }, { status: 400 });
   try {
-    const [notes, applications, following] = await Promise.all([
+    const [notes, applications, following, savedPans] = await Promise.all([
       listNotes(user.id, symbol.data),
       applicationsForResults(user.id, symbol.data),
       isFollowing(user.id, symbol.data),
+      savedPansForResults(user.id, symbol.data),
     ]);
-    return NextResponse.json({ success: true, data: { symbol: symbol.data, notes, applications, following } });
+    return NextResponse.json({ success: true, data: { symbol: symbol.data, notes, applications, following, savedPans } });
   } catch (err) {
     return fail(err, 'GET', request);
   }

@@ -46,9 +46,15 @@ describe('LinkIntime (MUFG Intime) adapter', () => {
     mockFetch(json(fx.linkintimeNotAllotted));
     expect((await a.checkStatus('1234', PAN)).status).toBe('NOT_ALLOTTED');
   });
-  it('maps an empty record to NOT_ALLOTTED', async () => {
+  it('maps an empty record to NOT_ALLOTTED, tagged NO_APPLICATION', async () => {
     mockFetch(json(fx.linkintimeEmpty));
-    expect((await a.checkStatus('1234', PAN)).status).toBe('NOT_ALLOTTED');
+    const r = await a.checkStatus('1234', PAN);
+    expect(r.status).toBe('NOT_ALLOTTED');
+    expect(r.errorCode).toBe('NO_APPLICATION');
+  });
+  it('keeps a zero-share answer as a plain NOT_ALLOTTED (the PAN applied)', async () => {
+    mockFetch(json(fx.linkintimeNotAllotted));
+    expect((await a.checkStatus('1234', PAN)).errorCode).toBeUndefined();
   });
   it('handles a JSON string wrapper', async () => {
     mockFetch(json(fx.linkintimeJsonWrapped));
@@ -122,5 +128,15 @@ describe('Bigshare adapter', () => {
   it('treats a "not allotted" message as NOT_ALLOTTED', async () => {
     mockFetch(json(fx.bigshareNotFound));
     expect((await new BigshareAdapter().checkStatus('bs1', PAN)).status).toBe('NOT_ALLOTTED');
+  });
+  it('treats a "no record found" message as NO_APPLICATION', async () => {
+    mockFetch(json({ d: [{ Name: '', Remark: 'No Record Found' }] }));
+    const r = await new BigshareAdapter().checkStatus('bs1', PAN);
+    expect(r.status).toBe('NOT_ALLOTTED');
+    expect(r.errorCode).toBe('NO_APPLICATION');
+  });
+  it('keeps a "not allotted" message as a plain NOT_ALLOTTED', async () => {
+    mockFetch(json({ d: [{ Name: 'X', Remark: 'Not Allotted' }] }));
+    expect((await new BigshareAdapter().checkStatus('bs1', PAN)).errorCode).toBeUndefined();
   });
 });

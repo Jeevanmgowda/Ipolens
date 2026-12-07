@@ -118,19 +118,26 @@ export function toInt(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Shared normalisation: shares > 0 -> ALLOTTED, 0 or empty record -> NOT_ALLOTTED. */
+/**
+ * Shared normalisation: shares > 0 -> ALLOTTED, 0 -> NOT_ALLOTTED. An empty record or a "no record /
+ * not found / invalid PAN" answer is also NOT_ALLOTTED, tagged NO_APPLICATION: the registrar holds no
+ * application for this PAN, which the saved-PAN scan reports as "did not apply".
+ */
 export function normalizeRecord(
   payload: unknown,
   fields: { allotted: readonly string[]; applied: readonly string[]; applicationNo: readonly string[]; dpId: readonly string[] }
 ): AdapterOutcome {
   const rec = firstRecord(payload);
   const isEmpty = !rec || Object.keys(rec).length === 0 || (Array.isArray(payload) && payload.length === 0);
-  if (isEmpty) return { status: 'NOT_ALLOTTED', sharesAllotted: 0, message: 'No allotment record for this PAN.' };
+  if (isEmpty) return { status: 'NOT_ALLOTTED', errorCode: 'NO_APPLICATION', sharesAllotted: 0, message: 'No application found for this PAN.' };
 
   const allotted = toInt(pickField(rec!, fields.allotted));
   if (allotted === null) {
     const text = JSON.stringify(rec).toLowerCase();
-    if (/not\s*allot|non[-\s]*allot|no record|invalid pan|not found/.test(text)) {
+    if (/no record|invalid pan|not found/.test(text)) {
+      return { status: 'NOT_ALLOTTED', errorCode: 'NO_APPLICATION', sharesAllotted: 0, message: 'No application found for this PAN.' };
+    }
+    if (/not\s*allot|non[-\s]*allot/.test(text)) {
       return { status: 'NOT_ALLOTTED', sharesAllotted: 0, message: 'Registrar reports no allotment for this PAN.' };
     }
     throw new AdapterHttpError('MALFORMED_RESPONSE', 'Allotted share count not found in registrar response');

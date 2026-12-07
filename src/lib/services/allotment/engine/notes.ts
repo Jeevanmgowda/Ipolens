@@ -1,8 +1,11 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 import { maskPan } from '@/lib/security/panEncryption';
+import { effectiveRegistrarSlug } from '@/lib/registrars';
+import { IpoRepository } from '@/lib/repositories/ipo.repository';
 import { PnLCalculationService } from '@/lib/services/pnl.service';
 import { listUserApplications } from './applications';
+import { AllotmentGatewayService } from './gateway';
 
 /**
  * Allotment-day follows ("notify me") and results the user notes down after checking the registrar.
@@ -85,7 +88,50 @@ export async function applicationsForResults(userId: string, symbol: string) {
     allotmentStatus: a.allotmentStatus,
     allottedShares: a.allottedShares ?? 0,
     recordedByUser: a.lastErrorCode === USER_RECORDED,
+    /** Recorded by the saved-PAN scan after the registrar showed an application for this PAN. */
+    foundAutomatically: a.id.startsWith('auto_'),
   }));
+}
+
+/**
+ * The user's saved PANs with the automatic registrar look-up for one IPO: the outcome once looked up,
+ * or null while not yet checked. PANs are masked. `autoCheck` is false where automatic look-ups are off
+ * for this IPO's registrar, so the page can point to the registrar link instead.
+ */
+export async function savedPansForResults(userId: string, symbol: string) {
+  const pans = schema.familyPansTable;
+  const scans = schema.panAllotmentScansTable;
+  const sym = symbol.toUpperCase();
+  const [rows, ipo] = await Promise.all([
+    getDb()
+      .select({
+        panId: pans.id,
+        holderName: pans.name,
+        relationship: pans.relationship,
+        panNumber: pans.pan,
+        outcome: scans.outcome,
+        sharesAllotted: scans.sharesAllotted,
+        checkedAt: scans.checkedAt,
+      })
+      .from(pans)
+      .leftJoin(scans, and(eq(scans.panId, pans.id), eq(scans.ipoSymbol, sym)))
+      .where(and(eq(pans.userId, userId), isNotNull(pans.panEncrypted)))
+      .orderBy(asc(pans.createdAt)),
+    IpoRepository.getBySymbol(sym),
+  ]);
+  const autoCheck = ipo ? new AllotmentGatewayService().canQuery(effectiveRegistrarSlug(ipo.registrarSlug, ipo.registrar)) : false;
+  return {
+    autoCheck,
+    pans: rows.map((r) => ({
+      panId: r.panId,
+      holderName: r.holderName,
+      relationship: r.relationship,
+      panNumber: maskPan(r.panNumber),
+      outcome: r.outcome ?? null,
+      sharesAllotted: r.sharesAllotted ?? 0,
+      checkedAt: r.checkedAt ? r.checkedAt.toISOString() : null,
+    })),
+  };
 }
 
 async function applyToApplication(userId: string, applicationId: string, outcome: NotedOutcome, shares: number) {

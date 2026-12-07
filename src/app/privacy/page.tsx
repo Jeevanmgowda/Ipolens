@@ -65,7 +65,9 @@ export default function PrivacyPage() {
           <li>Upstash (rate-limiting and cache data).</li>
           <li>Google (sign-in, if you choose it; and Gemini, for analysing prospectus text you submit).</li>
           <li>
-            Registrar websites, when you check allotment: the PAN you check is sent to that IPO&rsquo;s registrar.
+            Registrar websites, when you check allotment: the PAN you check is sent to that IPO&rsquo;s registrar. Once an
+            IPO&rsquo;s allotment results are out, IPOLENS also checks each PAN you saved in Family PANs with that IPO&rsquo;s
+            registrar, so your results appear without you looking them up. Deleting a PAN profile stops this for it.
           </li>
         </ul>
         <p>
