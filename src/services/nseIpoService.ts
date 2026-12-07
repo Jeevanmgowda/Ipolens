@@ -80,39 +80,6 @@ export const MARKET_IPO_REGISTRY: MarketIpoMetadata[] = [
     },
   },
   {
-    symbol: 'JIOPLAT',
-    aliases: ['jioplat', 'jio platforms', 'jio platforms limited', 'reliance jio', 'reliance jio ipo', 'jpl'],
-    companyName: 'Jio Platforms Limited',
-    series: 'EQ',
-    priceBand: '₹400 – ₹450',
-    priceLow: 400,
-    priceHigh: 450,
-    lotSize: 33,
-    minInvestment: 14850,
-    issueSize: '₹50,000 Cr',
-    issueSizeCr: 50000,
-    openDate: 'TBD',
-    closeDate: 'TBD',
-    allotmentDate: 'TBD',
-    listingDate: 'TBD',
-    registrar: 'KFin Technologies Limited',
-    registrarUrl: 'https://kosmic.kfintech.com/ipostatus/',
-    registrarSlug: 'kfintech',
-    gmp: 85,
-    gmpPercent: 18.89,
-    currentSubscription: 0,
-    retailSubscription: 0,
-    niiSubscription: 0,
-    qibSubscription: 0,
-    biddingDetails: {
-      'Issue Type': 'Mainboard Mega Offering',
-      'Listing At': 'NSE, BSE',
-      'Total Shares': '117,64,70,588',
-      'Registrar': 'KFin Technologies Limited',
-      'Lead Managers': 'Morgan Stanley, Goldman Sachs, Kotak Mahindra Capital, Citigroup',
-    },
-  },
-  {
     symbol: 'VPFL',
     aliases: ['vpfl', 'vedant', 'vedant poly', 'vedant poly fabs', 'vedant poly fabs limited'],
     companyName: 'Vedant Poly Fabs Limited',
@@ -996,7 +963,7 @@ function deriveTicker(name: string): string {
   if (upper.includes('CRYSTALCROP') || upper.includes('CRYSTAL')) return 'CRYSTCP';
   if (upper.includes('MAHANADI') || upper.includes('MAHANACOAL')) return 'MAHANACOAL';
   if (upper.includes('JIOFIN') || upper.includes('JIOFINANCIAL')) return 'JIOFIN';
-  if (upper.includes('JIOPLAT') || upper.includes('JIOPLATFORMS') || upper.includes('RELIANCEJIO') || upper === 'JPL') return 'JIOPLAT';
+  if (upper.includes('JIOPLAT') || upper.includes('JIOPLATFORMS') || upper.includes('RELIANCEJIO') || upper === 'JPL') return 'JPL';
   if (upper.includes('BLACKBUCK') || upper.includes('ZINKA')) return 'BLACKBUCK';
   if (upper.includes('EIEL') || upper.includes('ENVIROINFRA')) return 'EIEL';
   if (upper.includes('SHREESIDHI') || upper.includes('SIDDHIVINAYAK') || upper.includes('SHREESGI')) return 'SHREESIDHI';

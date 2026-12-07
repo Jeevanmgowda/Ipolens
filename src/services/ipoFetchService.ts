@@ -106,7 +106,7 @@ export class IpoFetchService {
     if (upper.includes('WATRANA')) return 'WATRANA';
     if (upper.includes('CRYSTALCROP') || upper.includes('CRYSTAL')) return 'CRYSTCP';
     if (upper.includes('MAHANADI') || upper.includes('MAHANACOAL')) return 'MAHANACOAL';
-    if (upper.includes('JIOPLAT') || upper.includes('JIOPLATFORMS')) return 'JIOPLAT';
+    if (upper.includes('JIOPLAT') || upper.includes('JIOPLATFORMS')) return 'JPL';
     if (upper.includes('JIOFIN')) return 'JIOFIN';
     if (upper.includes('BLACKBUCK') || upper.includes('ZINKA')) return 'BLACKBUCK';
     if (upper.includes('EIEL') || upper.includes('ENVIROINFRA')) return 'EIEL';

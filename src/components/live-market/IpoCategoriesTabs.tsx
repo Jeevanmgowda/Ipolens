@@ -155,11 +155,6 @@ export function getEffectiveIpoStatus(ipo: LiveMarketIpoItem): 'open' | 'upcomin
   const sym = (ipo.symbol || '').toUpperCase().trim();
   const isJioFin = sym === 'JIOFIN';
 
-  // An explicitly upcoming or TBD issue (such as JIOPLAT mega IPO) is never listed
-  if (sym === 'JIOPLAT' && (ipo.status === 'Upcoming' || ipo.openDate === 'TBD')) {
-    return 'upcoming';
-  }
-
   const isListed =
     ipo.status === 'Listed' ||
     ipo.isListed === true ||

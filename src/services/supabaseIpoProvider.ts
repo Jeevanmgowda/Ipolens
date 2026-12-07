@@ -6,6 +6,7 @@ import type { LiveMarketIpoItem } from '@/types/liveMarket';
 import type { IPODataProvider } from './ipoDataProvider';
 import { predictGmpForIpo } from './mlListingGainModel';
 import { latestRatings } from '@/lib/services/drhp/pipeline';
+import { getCanonicalSymbol, KNOWN_SYMBOL_ALIASES } from '@/lib/utils/ipoDeduplication';
 
 /**
  * Reads every IPO from Supabase (written by the sync in src/lib/ingestion) and maps it to the
@@ -304,10 +305,12 @@ export class SupabaseIpoProvider implements IPODataProvider {
   }
   /** One IPO: from the shared list when it is fresh, else a direct lookup (no full rebuild). */
   async getIpoDetails(idOrSymbol: string) {
-    const clean = idOrSymbol.toUpperCase().trim();
+    const candidates = ipoSymbolCandidates(idOrSymbol);
     const cached = shared.__ipolensIpoCache;
     if (cached && Date.now() - cached.at < CACHE_MAX_STALE_MS) {
-      const hit = cached.items.find((i) => i.symbol === clean || i.id === idOrSymbol);
+      const hit =
+        candidates.map((c) => cached.items.find((i) => i.symbol === c)).find(Boolean) ||
+        cached.items.find((i) => i.id === idOrSymbol);
       if (hit) {
         if (Date.now() - cached.at >= CACHE_TTL_MS) void this.rebuild().catch(() => {});
         return hit;
@@ -315,7 +318,8 @@ export class SupabaseIpoProvider implements IPODataProvider {
     }
     // Fill the shared list in the background so the next click is served from memory.
     if (!shared.__ipolensIpoBuild) void this.rebuild().catch(() => {});
-    const [view] = await IpoRepository.listView({ symbols: [clean] });
+    const views = await IpoRepository.listView({ symbols: candidates });
+    const view = candidates.map((c) => views.find((v) => v.symbol.toUpperCase() === c)).find(Boolean);
     if (!view) {
       const all = await this.getAllIpos();
       return all.find((i) => i.id === idOrSymbol) || null;
@@ -323,6 +327,17 @@ export class SupabaseIpoProvider implements IPODataProvider {
     const quotes = view.status === 'Listed' ? await loadQuotes([view.symbol]) : new Map<string, Quote>();
     return viewToLiveItem(view, quotes.get(view.symbol), new Date());
   }
+}
+
+/**
+ * Stored symbols to try for a requested one, best first: the canonical stored symbol (JIOPLAT,
+ * the app's old ticker for Jio Platforms, is stored as JPL), then the symbol as given, then its
+ * known aliases. The canonical symbol comes first so a stale placeholder row can never win.
+ */
+export function ipoSymbolCandidates(idOrSymbol: string): string[] {
+  const clean = idOrSymbol.toUpperCase().trim();
+  const canonical = getCanonicalSymbol(clean);
+  return [...new Set([canonical, clean, ...(KNOWN_SYMBOL_ALIASES[clean] ?? [])].filter(Boolean))];
 }
 
 // ---------------------------------------------------------------------------

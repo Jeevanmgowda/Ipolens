@@ -8,6 +8,7 @@ import { clearSupabaseIpoCache, toLiveIpoDetail } from '@/services/supabaseIpoPr
 import { MarketDataService } from '@/lib/services/market-data.service';
 import { refreshActiveIpos } from '@/lib/ingestion/active-refresh';
 import { getNseMarketStatus } from '@/lib/marketHours';
+import { getCanonicalSymbol } from '@/lib/utils/ipoDeduplication';
 
 /** Resolves with the promise's value, or rejects after `ms` so a slow upstream cannot stall the page. */
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -34,7 +35,7 @@ export async function GET(
       // An open, upcoming or not-yet-listed IPO whose stored copy is older than its freshness
       // window (3 min for open issues in market hours, else 15 min) is re-read from InvestorGain
       // first, so subscription and GMP are current even when no scheduled sync is running.
-      const refresh = await withTimeout(refreshActiveIpos({ symbols: [symbol.toUpperCase()], maxPerCall: 1 }), 8_000).catch(() => null);
+      const refresh = await withTimeout(refreshActiveIpos({ symbols: [getCanonicalSymbol(symbol)], maxPerCall: 1 }), 8_000).catch(() => null);
       if (refresh?.refreshed.length) clearSupabaseIpoCache();
 
       const ipo = await IpoService.getIpoDetails(symbol);
