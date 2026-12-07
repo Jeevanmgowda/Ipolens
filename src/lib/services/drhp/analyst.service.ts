@@ -21,7 +21,7 @@ import {
   type Overview,
   type Narrative,
 } from './schemas';
-import { scoreOffer, scoreFinancials, scoreValuation, scoreOverview, buildScorecard, latestFullYear, type Scorecard } from './scoring';
+import { scoreOffer, scoreFinancials, scoreValuation, scoreOverview, buildScorecard, latestFullYear, verifyAdjustedPat, type Scorecard } from './scoring';
 
 /**
  * DRHP analyst: the 4-factor IPO checklist.
@@ -71,17 +71,32 @@ async function extract<T extends import('zod').ZodTypeAny>(
   queries: string[],
   sections: DrhpSection[],
   onModelUsed?: (model: string) => void,
-  preferTables = false
+  preferTables = false,
+  /** Searched in every chapter: facts that can sit anywhere (e.g. adjusted profit in Risk Factors). */
+  anywhereQueries: string[] = [],
+  /** Verifies the model's answer against the excerpts it was given. */
+  check?: (data: import('zod').infer<T>, context: string) => import('zod').infer<T>
 ) {
   // Fewer, focused excerpts when the provider has a small per-minute token budget (Groq free tier).
   const maxChunks = maxExcerptsPerCall(14);
-  const chunks = await retrieveChunks(queries, { sections, maxChunks, preferTables });
+  const anywhereMax = anywhereQueries.length ? Math.min(3, Math.max(1, Math.floor(maxChunks / 4))) : 0;
+  const chunks = await retrieveChunks(queries, { sections, maxChunks: maxChunks - anywhereMax, preferTables });
   if (!chunks.length) {
     // Section detection can miss on unusual layouts; retry over the whole document.
-    const all = await retrieveChunks(queries, { maxChunks, preferTables });
+    const all = await retrieveChunks(queries, { maxChunks: maxChunks - anywhereMax, preferTables });
     chunks.push(...all);
   }
-  return generateJson({
+  if (anywhereMax) {
+    const seen = new Set(chunks.map((c) => c.id));
+    for (const c of await retrieveChunks(anywhereQueries, { maxChunks: anywhereMax + 2, preferTables })) {
+      if (seen.has(c.id) || chunks.length >= maxChunks) continue;
+      seen.add(c.id);
+      chunks.push(c);
+    }
+    chunks.sort((a, b) => a.pageStart - b.pageStart);
+  }
+  const context = formatContext(chunks);
+  const data = await generateJson({
     schema: schemaDef,
     tier: 'analysis',
     onModelUsed,
@@ -90,8 +105,9 @@ async function extract<T extends import('zod').ZodTypeAny>(
 
 EXCERPTS:
 
-${wrapUntrusted('untrusted_document', formatContext(chunks), MAX_PROMPT_DOCUMENT_CHARS)}`,
+${wrapUntrusted('untrusted_document', context, MAX_PROMPT_DOCUMENT_CHARS)}`,
   });
+  return check ? check(data, context) : data;
 }
 
 /** Market facts the scoring uses alongside the document (price band, issue split, sector P/E). */
@@ -151,12 +167,14 @@ export async function runChecklist(input: {
         'restated statement of cash flows net cash generated from operating activities',
         'total borrowings net worth return on net worth',
         'key performance indicators EBITDA margin',
-        'exceptional items adjusted profit adjusted PAT restated profit before exceptional items',
       ],
       // The offer document summary (often tagged with The Offer) carries the clean 3-year table.
       ['cover', 'the_offer', 'financial_statements', 'mdna', 'basis_for_offer_price'],
       used,
-      true
+      true,
+      // One-off gains are often explained, with the adjusted profit, in Risk Factors.
+      ['exceptional items exceptional gain adjusted profit excluding exceptional restated profit for the period/year'],
+      verifyAdjustedPat
     ),
     extract(
       retrieveChunks,

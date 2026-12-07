@@ -95,6 +95,48 @@ export function oneOffPat(y: { patCr: number | null; adjustedPatCr?: number | nu
   return y.patCr !== null && y.adjustedPatCr !== null && y.adjustedPatCr !== undefined ? round(y.patCr - y.adjustedPatCr, 2) : 0;
 }
 
+/** Every number written in the text (commas and brackets removed). */
+function numbersIn(text: string): number[] {
+  return (text.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((n) => Number(n.replace(/,/g, ''))).filter((n) => Number.isFinite(n) && n > 0);
+}
+
+/** Whether an amount in crore is written in the text, in crore, million, lakh or rupees. */
+export function mentionsAmountCr(text: string, amountCr: number, numbers = numbersIn(text)): boolean {
+  const v = Math.abs(amountCr);
+  if (!v) return false;
+  return [1, 10, 100, 1e7].some((unit) => {
+    const target = v * unit;
+    return numbers.some((n) => Math.abs(n - target) <= Math.max(0.02, target * 0.0005));
+  });
+}
+
+/**
+ * Keeps an adjusted (ex-exceptional) PAT only when the document backs it: the adjusted figure and
+ * the exceptional items are both written in the excerpts, and reported minus adjusted PAT matches
+ * the exceptional items (net of tax at most 40%). This rejects a peer's figure read from the wrong
+ * column of a comparison table, and fixes the sign: it comes from the arithmetic, not the model.
+ */
+export function verifyAdjustedPat(f: Financials, context: string): Financials {
+  const numbers = numbersIn(context);
+  return {
+    ...f,
+    periods: f.periods.map((p) => {
+      const adj = p.adjustedPatCr ?? null;
+      const ex = p.exceptionalItemsCr ?? null;
+      if (adj === null || p.patCr === null) return { ...p, adjustedPatCr: null };
+      const diff = Math.abs(p.patCr - adj);
+      const backed =
+        ex !== null &&
+        ex !== 0 &&
+        diff >= Math.abs(ex) * 0.6 &&
+        diff <= Math.abs(ex) * 1.02 &&
+        mentionsAmountCr(context, adj, numbers) &&
+        mentionsAmountCr(context, ex, numbers);
+      return backed ? p : { ...p, adjustedPatCr: null };
+    }),
+  };
+}
+
 /** The latest full financial year, for adjusting the issue P/E by its exceptional items. */
 export function latestFullYear(f: Financials): Financials['periods'][number] | undefined {
   return chronologicalFullYears(f.periods).at(-1);

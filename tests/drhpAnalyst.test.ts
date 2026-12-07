@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { tagSections, chunkPages, detectSectionStart } from '@/lib/services/drhp/document-parsing';
-import { scoreOffer, scoreFinancials, scoreValuation, scoreOverview, buildScorecard, median, chronologicalFullYears, latestFullYear } from '@/lib/services/drhp/scoring';
+import { scoreOffer, scoreFinancials, scoreValuation, scoreOverview, buildScorecard, median, chronologicalFullYears, latestFullYear, verifyAdjustedPat, mentionsAmountCr } from '@/lib/services/drhp/scoring';
 import type { Financials, OfferStructure, Overview, Valuation } from '@/lib/services/drhp/schemas';
 import { createTestDatabase } from './helpers/testDb';
 import { seedIpo, seedUser } from './helpers/seed';
@@ -80,8 +80,8 @@ describe('Deterministic 4-factor scoring', () => {
 
   it('flags growth without profit', () => {
     const f: Financials = { unit: 'INR crore', notes: '', citations: [], periods: [
-      { label: 'FY24', isFullYear: true, revenueCr: 100, ebitdaCr: -20, patCr: -30, adjustedPatCr: null, cfoCr: -25, totalDebtCr: 10, netWorthCr: 50, ronwPct: null, epsBasic: -2 },
-      { label: 'FY25', isFullYear: true, revenueCr: 200, ebitdaCr: -10, patCr: -20, adjustedPatCr: null, cfoCr: -15, totalDebtCr: 10, netWorthCr: 40, ronwPct: null, epsBasic: -1 },
+      { label: 'FY24', isFullYear: true, revenueCr: 100, ebitdaCr: -20, patCr: -30, adjustedPatCr: null, exceptionalItemsCr: null, cfoCr: -25, totalDebtCr: 10, netWorthCr: 50, ronwPct: null, epsBasic: -2 },
+      { label: 'FY25', isFullYear: true, revenueCr: 200, ebitdaCr: -10, patCr: -20, adjustedPatCr: null, exceptionalItemsCr: null, cfoCr: -15, totalDebtCr: 10, netWorthCr: 40, ronwPct: null, epsBasic: -1 },
     ] };
     const s = scoreFinancials(f);
     expect(s.score).toBeLessThan(1.5);
@@ -92,7 +92,7 @@ describe('Deterministic 4-factor scoring', () => {
     // RHP p. 24: FY2026 restated profit ₹2,916.48M includes a ₹1,695.01M exceptional gain on a
     // deemed disposal of investments; excluding it, profit is ₹1,221.47M (p. 27 "Adjusted profit" row).
     const y = (label: string, revenueCr: number, patCr: number, adjustedPatCr: number | null, cfoCr: number) =>
-      ({ label, isFullYear: true, revenueCr, ebitdaCr: null, patCr, adjustedPatCr, cfoCr, totalDebtCr: null, netWorthCr: null, ronwPct: null, epsBasic: null });
+      ({ label, isFullYear: true, revenueCr, ebitdaCr: null, patCr, adjustedPatCr, exceptionalItemsCr: null, cfoCr, totalDebtCr: null, netWorthCr: null, ronwPct: null, epsBasic: null });
     const f: Financials = { unit: 'INR crore', notes: '', citations: [], periods: [
       y('FY2024', 1553.38, -4.88, 21.46, 97.26), y('FY2025', 1902.47, 70.68, 103.35, 155.54), y('FY2026', 2578.6, 291.65, 122.15, 232.45),
     ] };
@@ -110,9 +110,32 @@ describe('Deterministic 4-factor scoring', () => {
     expect(underlying.reasons.join(' ')).toMatch(/on underlying profit it is 41/);
   });
 
+  it('keeps an adjusted PAT only when the document backs it', () => {
+    // Integris RHP: the statement and the KPI comparison table (company first, then peers).
+    const context =
+      'Restated profit before exceptional items and tax 618.56 417.82 1,841.12 Exceptional items 12.72 (2,362.18) (1,695.01) ' +
+      'Restated profit/(loss) for the period/year 438.98 2,675.67 2,916.48 Adjusted profit for the period/year 451.70 313.49 1,221.47 ' +
+      'Adjusted PAT (₹ In Million) 1,221.47 1,243.30 3,275.34 346.96';
+    const period = (adjustedPatCr: number | null, exceptionalItemsCr: number | null) => ({
+      label: 'FY2026', isFullYear: true, revenueCr: 2578.6, ebitdaCr: null, patCr: 291.648, adjustedPatCr, exceptionalItemsCr,
+      cfoCr: null, totalDebtCr: null, netWorthCr: null, ronwPct: null, epsBasic: null,
+    });
+    const f = (adj: number | null, ex: number | null): Financials => ({ unit: 'INR crore', notes: '', citations: [], periods: [period(adj, ex)] });
+
+    // The company's own figure, matching its exceptional gain: kept.
+    expect(verifyAdjustedPat(f(122.147, 169.501), context).periods[0].adjustedPatCr).toBe(122.147);
+    // A peer's figure from the comparison table (₹3,275.34M): it is in the text, but does not
+    // reconcile with the exceptional items, so reported profit is used.
+    expect(verifyAdjustedPat(f(327.534, 169.501), context).periods[0].adjustedPatCr).toBeNull();
+    // Figures that are not in the document, or no exceptional items: dropped.
+    expect(verifyAdjustedPat(f(130, 161.6), context).periods[0].adjustedPatCr).toBeNull();
+    expect(verifyAdjustedPat(f(122.147, null), context).periods[0].adjustedPatCr).toBeNull();
+    expect(mentionsAmountCr('profit of ₹1,221.47 million', 122.147)).toBe(true);
+  });
+
   it('treats a profit that exists only because of a one-off gain as a loss', () => {
     const y = (label: string, patCr: number, adjustedPatCr: number | null) =>
-      ({ label, isFullYear: true, revenueCr: 100, ebitdaCr: null, patCr, adjustedPatCr, cfoCr: null, totalDebtCr: null, netWorthCr: null, ronwPct: null, epsBasic: null });
+      ({ label, isFullYear: true, revenueCr: 100, ebitdaCr: null, patCr, adjustedPatCr, exceptionalItemsCr: null, cfoCr: null, totalDebtCr: null, netWorthCr: null, ronwPct: null, epsBasic: null });
     const f: Financials = { unit: 'INR crore', notes: '', citations: [], periods: [y('FY2025', -5, null), y('FY2026', 10, -20)] };
     expect(scoreFinancials(f).reasons.join(' ')).toMatch(/Loss-making before exceptional items/);
     const v = scoreValuation({ epsForPe: 2, issuePeAtUpperBand: null, peers: [], notes: '', citations: [] }, 100, null, latestFullYear(f));
@@ -121,7 +144,7 @@ describe('Deterministic 4-factor scoring', () => {
   });
 
   it('orders years oldest-first even when the model lists them newest-first', () => {
-    const p = (label: string, revenueCr: number, patCr: number, isFullYear = true) => ({ label, isFullYear, revenueCr, ebitdaCr: null, patCr, adjustedPatCr: null, cfoCr: null, totalDebtCr: null, netWorthCr: null, ronwPct: null, epsBasic: null });
+    const p = (label: string, revenueCr: number, patCr: number, isFullYear = true) => ({ label, isFullYear, revenueCr, ebitdaCr: null, patCr, adjustedPatCr: null, exceptionalItemsCr: null, cfoCr: null, totalDebtCr: null, netWorthCr: null, ronwPct: null, epsBasic: null });
     const f: Financials = { unit: 'INR crore', notes: '', citations: [], periods: [
       p('FY2026', 223, 7.9), p('FY2025', 193, 5.1), p('FY2024', 210, 3.8), p('30 Jun 2026 (Stub)', 79, 3.5, false),
     ] };
