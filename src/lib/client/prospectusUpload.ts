@@ -49,7 +49,8 @@ export async function prepareProspectusUpload(file: File): Promise<PreparedUploa
       const { extractText, getDocumentProxy } = await import('unpdf');
       const pdf = await getDocumentProxy(new Uint8Array(await file.arrayBuffer()));
       const { text, totalPages } = await extractText(pdf, { mergePages: false });
-      const joined = (Array.isArray(text) ? text : [text]).join('\n\n').trim();
+      // Pages are separated by a form feed so the server can cite real page numbers.
+      const joined = (Array.isArray(text) ? text : [text]).join('\f').trim();
       if (joined.length >= 50) {
         return { file: textFile(fitTextForUpload(joined), file.name), pageCount: totalPages, extractedInBrowser: true };
       }

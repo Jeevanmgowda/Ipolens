@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { analyzeDrhpFiling, answerDrhpQuestion, DrhpDocumentRequiredError } from '@/services/geminiAnalyst';
 import { apiErrorResponse } from '@/lib/security/apiError';
 import { extractPdfText } from '@/lib/services/pdfText';
+import { extractPdfPages } from '@/lib/services/drhp/document-parsing';
 import { consumeAiQuota, requireAiUser } from '@/lib/security/aiGuard';
 import { CompanyNameSchema, DrhpTextSchema, QuestionSchema, SymbolSchema, firstIssue } from '@/lib/security/schemas';
 import { isDatabaseConfigured } from '@/db';
@@ -202,7 +203,9 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: false, error: 'Unsupported file type. Upload a PDF or a text file.' }, { status: 415 });
       }
 
-      let documentText = isPdf ? extractPdfText(buffer) : buffer.toString('utf-8');
+      // PDF pages are kept apart (form feed) so the analysis can cite real page numbers.
+      const pdfPages = isPdf ? await extractPdfPages(new Uint8Array(buffer)).catch(() => null) : null;
+      let documentText = isPdf ? pdfPages?.join('\f').trim() || extractPdfText(buffer) : buffer.toString('utf-8');
       if (documentText.trim().length < 50) {
         return NextResponse.json(
           { success: false, error: 'No readable text was found in this file. If it is a scanned PDF, paste the prospectus text instead.' },
@@ -216,15 +219,18 @@ export async function POST(request: Request) {
 
       // The browser sends the real page count when it extracted a large PDF's text itself.
       const sentPages = Number(formData.get('pageCount'));
-      const estimatedPageCount =
-        Number.isInteger(sentPages) && sentPages > 0 && sentPages <= 5000 ? sentPages : Math.max(1, Math.ceil(documentText.length / 1500));
+      const knownPageCount =
+        Number.isInteger(sentPages) && sentPages > 0 && sentPages <= 5000
+          ? sentPages
+          : pdfPages?.length || (documentText.includes('\f') ? documentText.split('\f').length : null);
+      const estimatedPageCount = knownPageCount ?? Math.max(1, Math.ceil(documentText.length / 1500));
 
       if (question) {
         const qaResult = await answerDrhpQuestion(symbol, question, documentText, userId);
         return NextResponse.json({ success: true, data: qaResult });
       }
 
-      const analysis = await analyzeDrhpFiling(symbol, companyName, documentText, userId, { identifyIssuer });
+      const analysis = await analyzeDrhpFiling(symbol, companyName, documentText, userId, { identifyIssuer, pageCount: knownPageCount });
       analysis.documentName = file.name.slice(0, 200);
       analysis.pageCount = estimatedPageCount;
       analysis.extractionQuality = documentText.length > 500 ? 'HIGH' : 'MEDIUM';

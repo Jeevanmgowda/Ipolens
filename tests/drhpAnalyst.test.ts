@@ -120,7 +120,7 @@ describe('Deterministic 4-factor scoring', () => {
   });
 
   it('builds a rating out of 10 with a verdict', () => {
-    const overview: Overview = { businessSummary: '', risks: [], growthDrivers: [], litigation: { material: false, summary: '', page: null }, customerConcentration: { level: 'low', summary: '', page: null }, citations: [] };
+    const overview: Overview = { issuerName: null, businessSummary: '', risks: [], growthDrivers: [], litigation: { material: false, summary: '', page: null }, customerConcentration: { level: 'low', summary: '', page: null }, citations: [] };
     const card = buildScorecard([scoreOffer(offer(1000, 0)), { ...scoreOverview(overview) }, scoreOverview(overview), scoreOverview(overview)]);
     expect(card.total).toBeLessThanOrEqual(10);
     expect(card.verdict).toBe('APPLY');

@@ -65,6 +65,7 @@ export const ValuationSchema = z.object({
 export type Valuation = z.infer<typeof ValuationSchema>;
 
 export const OverviewSchema = z.object({
+  issuerName: z.string().nullable().describe('The company whose shares are offered, exactly as the document names it'),
   businessSummary: z.string().describe('What the company does, in 2-3 sentences'),
   risks: z
     .array(

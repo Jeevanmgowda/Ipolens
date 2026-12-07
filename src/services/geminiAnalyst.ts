@@ -5,6 +5,13 @@ import { drhpRagService } from '@/lib/services/drhp-rag.service';
 import { generateJson } from '@/lib/services/drhp/llm';
 import { groqAvailable } from '@/lib/services/drhp/groq';
 import { normalizeCompanyName } from '@/lib/utils/ipoDeduplication';
+import { runChecklist, type ChecklistIpoFacts, type DrhpAnalysisResult as ChecklistResult } from '@/lib/services/drhp/analyst.service';
+import { indexUploadedDocument } from '@/lib/services/drhp/uploadChecklist';
+import { toUiAnalysis } from '@/lib/services/drhp/legacyView';
+import { buildScorecard, scoreFinancials, scoreOffer, scoreOverview, scoreValuation } from '@/lib/services/drhp/scoring';
+import type { DocKind } from '@/lib/services/drhp/pipeline';
+import { IpoRepository } from '@/lib/repositories/ipo.repository';
+import { isDatabaseConfigured } from '@/db';
 import type { LiveMarketIpoItem } from '@/types/liveMarket';
 import { resolveIpoLifecycleStatus } from './nseIpoService';
 import { IpoService } from './ipoService';
@@ -62,7 +69,7 @@ export async function analyzeDrhpFiling(
   companyName?: string,
   customDrhpText?: string,
   userId?: string,
-  opts: { identifyIssuer?: boolean } = {}
+  opts: { identifyIssuer?: boolean; pageCount?: number | null } = {}
 ): Promise<DrhpAnalysisResult> {
   if (!customDrhpText || customDrhpText.trim().length <= MIN_DOCUMENT_CHARS) {
     throw new DrhpDocumentRequiredError((symbol || '').trim().toUpperCase());
@@ -103,6 +110,79 @@ export async function analyzeDrhpFiling(
     drhpRagService.indexDocument(ragKey, customDrhpText, `${resolvedSymbol}_Prospectus`, resolvedName);
   }
 
+  // The AI read the issuer's name: use it when the cover did not already identify a listed IPO.
+  const adoptIssuer = (issuerName: string | null | undefined) => {
+    const name = (issuerName ?? '').trim();
+    if (name.length <= 3) return;
+    const aiMatch = findRadarIpo(allRadarIpos, '', name);
+    if (aiMatch) {
+      const newSymbol = aiMatch.symbol.toUpperCase();
+      if (userId && newSymbol !== resolvedSymbol) {
+        // Follow-up questions look the upload up by symbol: index it under the issuer's one too.
+        drhpRagService.indexUserDocument(newSymbol, userId, customDrhpText, `${newSymbol}_Prospectus`, aiMatch.companyName);
+      }
+      resolvedSymbol = newSymbol;
+      resolvedName = aiMatch.companyName;
+      match = aiMatch;
+      liveTelemetry = toTelemetry(aiMatch);
+    } else if (!match) {
+      resolvedName = name;
+    }
+  };
+
+  if (geminiKey() || groqAvailable()) {
+    // The same 4-checkpoint analysis as an IPO's published RHP/DRHP: OFS vs fresh issue, 3-year
+    // P&L and cash flow, valuation vs listed peers, risks and growth, scored by fixed rules.
+    try {
+      const index = indexUploadedDocument(customDrhpText, opts.pageCount);
+      const facts = await checklistFactsFor(resolvedSymbol, match);
+      const checklist = await runChecklist({
+        documentId: `upload:${ragKey}`,
+        symbol: resolvedSymbol,
+        companyName: resolvedName,
+        ipo: facts,
+        retrieveChunks: index.retrieveChunks,
+      });
+      if (opts.identifyIssuer) {
+        const before = resolvedSymbol;
+        adoptIssuer(checklist.overview.issuerName);
+        if (resolvedSymbol !== before) {
+          // Scored without this IPO's price band and issue split: score again with them.
+          const facts2 = await checklistFactsFor(resolvedSymbol, match);
+          if (facts2) {
+            checklist.scorecard = rescoreWith(checklist, facts2);
+            checklist.valuation.issuePriceUsed = facts2.priceHigh;
+          }
+        }
+      }
+      checklist.symbol = resolvedSymbol;
+      checklist.companyName = resolvedName;
+      const pageCount = opts.pageCount ?? index.outline.reduce((m, o) => Math.max(m, o.pageEnd), 0);
+      const res = toUiAnalysis(
+        {
+          symbol: resolvedSymbol,
+          state: 'READY',
+          documentId: null,
+          documentKind: offerDocumentKind(customDrhpText),
+          sourceUrl: null,
+          pageCount,
+          analysisId: null,
+          analysedAt: checklist.generatedAt,
+          error: null,
+          result: checklist,
+          stage: null,
+        },
+        resolvedName,
+        index.outline
+      );
+      res.liveTelemetry = liveTelemetry;
+      res.ragIndexReady = true;
+      return res;
+    } catch (e) {
+      console.warn('[GeminiAnalyst] checklist analysis failed, using a single AI verdict:', (e as Error)?.message || 'offline');
+    }
+  }
+
   if (geminiKey() || groqAvailable()) {
     try {
       const excerpts = buildAnalysisExcerpts(ragKey, customDrhpText);
@@ -128,21 +208,7 @@ ${wrapUntrusted('untrusted_document', excerpts, MAX_PROMPT_DOCUMENT_CHARS)}
 
 Give: verdict (Subscribe / Avoid / Neutral), a 2-3 sentence rationale grounded in the excerpts, confidenceScore, up to 3 company-specific strengths and up to 3 company-specific risks, the financial figures, and the business moat.`,
       });
-      if (opts.identifyIssuer && parsed.issuerName.trim().length > 3) {
-        const aiMatch = findRadarIpo(allRadarIpos, '', parsed.issuerName);
-        if (aiMatch) {
-          const newSymbol = aiMatch.symbol.toUpperCase();
-          if (userId && newSymbol !== resolvedSymbol) {
-            // Follow-up questions look the upload up by symbol: index it under the issuer's one too.
-            drhpRagService.indexUserDocument(newSymbol, userId, customDrhpText, `${newSymbol}_Prospectus`, aiMatch.companyName);
-          }
-          resolvedSymbol = newSymbol;
-          resolvedName = aiMatch.companyName;
-          liveTelemetry = toTelemetry(aiMatch);
-        } else if (!match) {
-          resolvedName = parsed.issuerName.trim();
-        }
-      }
+      if (opts.identifyIssuer) adoptIssuer(parsed.issuerName);
       const res = formatAnalysisResult(resolvedSymbol, resolvedName, parsed, modelUsed ? `AI analysis (${modelUsed})` : 'AI analysis', ragKey);
       res.liveTelemetry = liveTelemetry;
       res.sections = drhpRagService.getDrhpSections(ragKey);
@@ -160,6 +226,38 @@ Give: verdict (Subscribe / Avoid / Neutral), a 2-3 sentence rationale grounded i
   res.forensicRiskMatrix = drhpRagService.getForensicRiskMatrix(ragKey);
   res.ragIndexReady = true;
   return res;
+}
+
+/** RHP or DRHP, from the document's own title. */
+function offerDocumentKind(text: string): DocKind | null {
+  const head = text.slice(0, 8_000);
+  if (/draft\s+red\s+herring\s+prospectus/i.test(head)) return 'DRHP';
+  if (/red\s+herring\s+prospectus/i.test(head)) return 'RHP';
+  return null;
+}
+
+/** Price band, issue split and sector P/E for scoring, from the IPO database (else the live feed). */
+async function checklistFactsFor(symbol: string, match: LiveMarketIpoItem | undefined): Promise<ChecklistIpoFacts | null> {
+  if (isDatabaseConfigured() && symbol) {
+    try {
+      const ipo = await IpoRepository.getBySymbol(symbol);
+      if (ipo) return { freshIssueCr: ipo.freshIssueCr, ofsCr: ipo.ofsCr, priceHigh: ipo.priceHigh ?? null, peRatio: ipo.extra.peRatio ?? null };
+    } catch {
+      // Database unreachable: fall back to the live feed below.
+    }
+  }
+  if (!match) return null;
+  return { freshIssueCr: null, ofsCr: null, priceHigh: match.priceHigh ?? null, peRatio: null };
+}
+
+/** The scorecard again with the identified IPO's market facts (the extracted facts are unchanged). */
+function rescoreWith(r: ChecklistResult, facts: ChecklistIpoFacts) {
+  return buildScorecard([
+    scoreOffer(r.offer, { freshIssueCr: facts.freshIssueCr, ofsCr: facts.ofsCr }),
+    scoreFinancials(r.financials),
+    scoreValuation(r.valuation, facts.priceHigh, facts.peRatio),
+    scoreOverview(r.overview),
+  ]);
 }
 
 /** The issuer's name from the cover page of an offer document ("JIO PLATFORMS LIMITED"), if found. */

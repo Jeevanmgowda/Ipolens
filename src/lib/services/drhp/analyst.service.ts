@@ -5,7 +5,7 @@ import { IpoRepository } from '@/lib/repositories/ipo.repository';
 import { MAX_PROMPT_DOCUMENT_CHARS, MAX_QUESTION_CHARS, UNTRUSTED_DATA_RULE, wrapUntrusted } from '@/lib/security/promptSafety';
 import { NotFoundError, BadRequestError } from './config';
 import { generateJson, maxExcerptsPerCall } from './llm';
-import { retrieveMany, formatContext } from './retriever';
+import { retrieveMany, formatContext, type RetrievedChunk } from './retriever';
 import { getDocument } from './document.service';
 import type { DrhpSection } from './document-parsing';
 import {
@@ -58,8 +58,14 @@ export interface DrhpAnalysisResult {
   timings?: Record<string, number>;
 }
 
+/** Finds the passages for a set of queries: the database index, or an uploaded document in memory. */
+export type ChunkRetriever = (
+  queries: string[],
+  opts: { sections?: DrhpSection[]; maxChunks?: number; preferTables?: boolean }
+) => Promise<RetrievedChunk[]>;
+
 async function extract<T extends import('zod').ZodTypeAny>(
-  documentId: string,
+  retrieveChunks: ChunkRetriever,
   schemaDef: T,
   task: string,
   queries: string[],
@@ -69,10 +75,10 @@ async function extract<T extends import('zod').ZodTypeAny>(
 ) {
   // Fewer, focused excerpts when the provider has a small per-minute token budget (Groq free tier).
   const maxChunks = maxExcerptsPerCall(14);
-  const chunks = await retrieveMany(documentId, queries, { sections, maxChunks, preferTables });
+  const chunks = await retrieveChunks(queries, { sections, maxChunks, preferTables });
   if (!chunks.length) {
     // Section detection can miss on unusual layouts; retry over the whole document.
-    const all = await retrieveMany(documentId, queries, { maxChunks, preferTables });
+    const all = await retrieveChunks(queries, { maxChunks, preferTables });
     chunks.push(...all);
   }
   return generateJson({
@@ -80,8 +86,20 @@ async function extract<T extends import('zod').ZodTypeAny>(
     tier: 'analysis',
     onModelUsed,
     system: EXTRACTION_SYSTEM,
-    prompt: `${task}\n\nEXCERPTS:\n\n${wrapUntrusted('untrusted_document', formatContext(chunks), MAX_PROMPT_DOCUMENT_CHARS)}`,
+    prompt: `${task}
+
+EXCERPTS:
+
+${wrapUntrusted('untrusted_document', formatContext(chunks), MAX_PROMPT_DOCUMENT_CHARS)}`,
   });
+}
+
+/** Market facts the scoring uses alongside the document (price band, issue split, sector P/E). */
+export interface ChecklistIpoFacts {
+  freshIssueCr: number | null;
+  ofsCr: number | null;
+  priceHigh: number | null;
+  peRatio: number | null;
 }
 
 export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisResult> {
@@ -89,14 +107,34 @@ export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisR
   if (!doc) throw new NotFoundError('Document not found.');
   if (doc.status !== 'READY') throw new BadRequestError(`Document is not indexed yet (status ${doc.status}).`);
   const ipo = doc.symbol ? await IpoRepository.getBySymbol(doc.symbol) : null;
-  const model = env().GEMINI_ANALYSIS_MODEL;
+  return runChecklist({
+    documentId,
+    symbol: doc.symbol,
+    companyName: doc.companyName || ipo?.companyName || null,
+    ipo: ipo ? { freshIssueCr: ipo.freshIssueCr, ofsCr: ipo.ofsCr, priceHigh: ipo.priceHigh ?? null, peRatio: ipo.extra.peRatio ?? null } : null,
+    retrieveChunks: (queries, opts) => retrieveMany(documentId, queries, opts),
+  });
+}
 
+/**
+ * The 4-checkpoint analysis over any searchable copy of an offer document: the indexed one in the
+ * database, or a prospectus a user uploaded.
+ */
+export async function runChecklist(input: {
+  documentId: string;
+  symbol: string | null;
+  companyName: string | null;
+  ipo: ChecklistIpoFacts | null;
+  retrieveChunks: ChunkRetriever;
+}): Promise<DrhpAnalysisResult> {
+  const { documentId, ipo, retrieveChunks } = input;
+  const model = env().GEMINI_ANALYSIS_MODEL;
   const modelsUsed = new Set<string>();
   const used = (m: string) => modelsUsed.add(m);
   const tExtract = Date.now();
   const [offer, financials, valuation, overview] = await Promise.all([
     extract(
-      documentId,
+      retrieveChunks,
       OfferStructureSchema,
       'Extract the offer structure: fresh issue and offer-for-sale sizes, the selling shareholders (marking promoters), and the objects of the issue with amounts.',
       ['offer for sale fresh issue aggregating crore', 'selling shareholders promoter selling shareholder', 'objects of the offer net proceeds utilisation'],
@@ -104,7 +142,7 @@ export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisR
       used
     ),
     extract(
-      documentId,
+      retrieveChunks,
       FinancialsSchema,
       'Extract restated financial figures for the last three full financial years (and the latest stub period if given): revenue from operations, EBITDA, profit after tax, net cash from operating activities, total borrowings, net worth, RoNW and basic EPS.',
       [
@@ -120,7 +158,7 @@ export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisR
       true
     ),
     extract(
-      documentId,
+      retrieveChunks,
       ValuationSchema,
       'From the "Basis for Offer Price" chapter extract: basic EPS for the latest financial year, the P/E at the upper end of the price band if stated, and the comparison with listed industry peers (name, P/E, RoNW, revenue).',
       ['basis for offer price price earnings ratio P/E', 'comparison with listed industry peers', 'basic and diluted earnings per share EPS'],
@@ -129,9 +167,9 @@ export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisR
       true
     ),
     extract(
-      documentId,
+      retrieveChunks,
       OverviewSchema,
-      'Summarise the business, the most significant business risks (rate severity), growth opportunities, material litigation and customer/supplier concentration. Cite a page for each item.',
+      'Summarise the business, the most significant business risks (rate severity), growth opportunities, material litigation and customer/supplier concentration. Cite a page for each item. Also name the issuer (the company whose shares are offered).',
       [
         'internal risk factors business could be adversely affected',
         'dependence on top customers suppliers concentration revenue',
@@ -148,7 +186,7 @@ export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisR
   const scorecard = buildScorecard([
     scoreOffer(offer, ipo ? { freshIssueCr: ipo.freshIssueCr, ofsCr: ipo.ofsCr } : undefined),
     scoreFinancials(financials),
-    scoreValuation(valuation, priceHigh, ipo?.extra.peRatio ?? null),
+    scoreValuation(valuation, priceHigh, ipo?.peRatio ?? null),
     scoreOverview(overview),
   ]);
 
@@ -162,7 +200,7 @@ export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisR
       'You are a careful Indian equity research writer. Explain an IPO checklist result to a retail investor in plain English. ' +
       'Use only the facts provided. Do not change the score or give personalised advice.',
     prompt: JSON.stringify({
-      company: doc.companyName || ipo?.companyName || doc.symbol,
+      company: input.companyName || input.symbol,
       score: scorecard.total,
       verdict: scorecard.verdictLabel,
       factors: scorecard.factors.map((f) => ({ factor: f.label, score: f.score, reasons: f.reasons })),
@@ -176,8 +214,8 @@ export async function analyzeDocument(documentId: string): Promise<DrhpAnalysisR
 
   const result: DrhpAnalysisResult = {
     documentId,
-    symbol: doc.symbol,
-    companyName: doc.companyName || ipo?.companyName || null,
+    symbol: input.symbol,
+    companyName: input.companyName,
     generatedAt: new Date().toISOString(),
     // The model(s) that actually answered, after any quota/overload fallback.
     model: modelsUsed.size ? [...modelsUsed].join(' + ') : model,

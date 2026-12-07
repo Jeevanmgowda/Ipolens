@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { analyzeDrhpFiling, DrhpDocumentRequiredError, issuerFromCover } from '../src/services/geminiAnalyst';
 
 // The shared AI helper (Gemini with Groq fallback). Each test sets what it returns.
-const llm = vi.hoisted(() => ({ generateJson: vi.fn() }));
+const llm = vi.hoisted(() => ({ generateJson: vi.fn(), maxExcerptsPerCall: (n: number) => n }));
 vi.mock('@/lib/services/drhp/llm', () => llm);
 
 // The live IPO list: the IPO previously picked on the page (Milestone) and the one in the upload (Jio).
@@ -106,7 +106,10 @@ describe('DRHP analyst with AI available', () => {
     expect(analysis.source).toContain('gemini-flash-lite-latest');
     expect(analysis.financials.patMargin).toBe('2.90%');
 
-    const prompt: string = llm.generateJson.mock.calls[0][0].prompt;
+    // The checklist calls get the verdict object here, fail to score it, and the single-verdict path runs.
+    const prompt: string = llm.generateJson.mock.calls
+      .map((c) => c[0].prompt as string)
+      .find((p) => p.startsWith('Evaluate the primary market offering'))!;
     // Facts from deep inside the document reach the model; the glossary alone would not do.
     expect(prompt).toContain('₹21,450.10 million');
     expect(prompt).toContain('4 tax proceedings');
@@ -145,7 +148,9 @@ describe('Uploaded documents are identified by their own issuer', () => {
     expect(analysis.companyName).toBe('Jio Platforms Ltd.');
     expect(analysis.liveTelemetry?.status).toBe('UPCOMING');
     // The model is not told a name the document may contradict.
-    expect(llm.generateJson.mock.calls[0][0].prompt).not.toContain('RHP20261125');
+    expect(
+      llm.generateJson.mock.calls.map((c) => c[0].prompt as string).find((p) => p.startsWith('Evaluate the primary market offering'))
+    ).not.toContain('RHP20261125');
   });
 
   it('uses the AI-read issuer when the cover gives none', async () => {
@@ -176,3 +181,55 @@ function verdictFor(issuerName: string) {
     businessMoat: 'Scale.',
   };
 }
+
+describe('Uploaded documents get the 4-checkpoint analysis', () => {
+  const pageOf = (heading: string, body: string) => `${heading}
+${body} ${'disclosure text '.repeat(40)}`;
+  const jioRhp = [
+    pageOf('RED HERRING PROSPECTUS', 'JIO PLATFORMS LIMITED Offer of equity shares'),
+    pageOf('THE OFFER', 'Fresh issue aggregating 4,000 crore and offer for sale aggregating 6,000 crore.'),
+    pageOf('RISK FACTORS', 'We depend on our promoter for spectrum and capital.'),
+    pageOf('BASIS FOR OFFER PRICE', 'Price earnings ratio 30 times; comparison with listed industry peers.'),
+    pageOf('RESTATED FINANCIAL INFORMATION', 'Revenue from operations 1,00,000 crore; profit after tax 20,000 crore; net cash from operating activities.'),
+  ].join('');
+
+  beforeEach(() => {
+    vi.stubEnv('GEMINI_API_KEY', 'test-gemini-key-123456');
+    llm.generateJson.mockReset();
+    llm.generateJson.mockImplementation(async (opts: { prompt: string; system: string; onModelUsed?: (m: string) => void }) => {
+      opts.onModelUsed?.('gemini-flash-lite-latest');
+      const p = opts.prompt;
+      if (p.startsWith('Extract the offer structure')) {
+        return { freshIssueCr: 4000, ofsCr: 6000, totalIssueCr: 10000, freshIssueShares: null, ofsShares: null, sellingShareholders: [], objectsOfIssue: [{ purpose: 'Repay borrowings', amountCr: 3000 }], notes: 'Mostly OFS.', citations: [2] };
+      }
+      if (p.startsWith('Extract restated financial')) {
+        const y = (label: string, revenueCr: number, patCr: number) => ({ label, isFullYear: true, revenueCr, ebitdaCr: null, patCr, cfoCr: patCr, totalDebtCr: null, netWorthCr: null, ronwPct: null, epsBasic: null });
+        return { unit: 'INR crore', periods: [y('FY2024', 80000, 15000), y('FY2025', 90000, 18000), y('FY2026', 100000, 20000)], notes: '', citations: [5] };
+      }
+      if (p.startsWith('From the "Basis for Offer Price"')) {
+        return { epsForPe: 10, issuePeAtUpperBand: 30, peers: [{ name: 'Peer Telecom', peRatio: 40, ronwPct: null, revenueCr: null }], notes: '', citations: [4] };
+      }
+      if (p.startsWith('Summarise the business')) {
+        // The excerpts sent are page-cited from the uploaded file's own pages.
+        expect(p).toContain('[pages 3 | Risk Factors]');
+        return { issuerName: 'Jio Platforms Limited', businessSummary: 'Digital services.', risks: [{ title: 'Promoter dependence', detail: 'Spectrum', severity: 'medium', page: 3 }], growthDrivers: [], litigation: { material: false, summary: '', page: null }, customerConcentration: { level: 'unknown', summary: '', page: null }, citations: [3] };
+      }
+      return { summary: 'Large profitable platform priced below peers.', pros: [{ point: 'Profitable', page: 5 }], cons: [{ point: 'Large OFS', page: 2 }] };
+    });
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('scores OFS, cash flow and P&L, valuation, and risks with page citations', async () => {
+    const analysis = await analyzeDrhpFiling('RHP', 'RHP', jioRhp, 'user-ck-1', { identifyIssuer: true, pageCount: 5 });
+
+    expect(analysis.symbol).toBe('JPL');
+    expect(analysis.companyName).toBe('Jio Platforms Ltd.');
+    expect(analysis.drhpScorecard?.factors.map((f) => f.key)).toEqual(['offer', 'financials', 'valuation', 'drhp']);
+    expect(analysis.confidenceScore).toBe(Math.round((analysis.drhpScorecard?.total ?? 0) * 10));
+    expect(analysis.issueStructure?.ofsCr).toBe(6000);
+    expect(analysis.financials.peRatio).toBe('30.0x');
+    expect(analysis.source).toContain('RHP (5 pages)');
+    expect(analysis.forensicRiskMatrix?.length).toBeGreaterThanOrEqual(4);
+    expect(analysis.sections?.map((s) => s.title)).toContain('Basis for Offer Price');
+  });
+});
