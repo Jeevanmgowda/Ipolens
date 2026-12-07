@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { deflateRawSync, crc32 } from 'zlib';
 import { extractLargestPdf, isZip } from '@/lib/services/drhp/zip';
-import { effectiveOfferDocument, isLastingFailure, offerDocumentsFor } from '@/lib/services/drhp/pipeline';
+import { effectiveOfferDocument, isLastingFailure, LASTING_FAILURE_TTL_MS, offerDocumentsFor } from '@/lib/services/drhp/pipeline';
 import { downloadOfferDocument } from '@/lib/services/drhp/document.service';
 import { BadRequestError } from '@/lib/services/drhp/config';
 import type { SafeResponse } from '@/lib/security/safeFetch';
@@ -103,6 +103,42 @@ describe('RHP first, DRHP when the RHP cannot be used', () => {
     expect(isLastingFailure('The downloaded file is not a PDF.')).toBe(true);
     expect(isLastingFailure('This PDF has almost no extractable text (it may be a scanned image). Upload the text-based RHP/DRHP.')).toBe(true);
     expect(isLastingFailure('Gemini quota is exhausted. Try again later.')).toBe(false);
+  });
+
+  it('retries a lasting failure once it is older than the TTL', () => {
+    const now = Date.now();
+    const recent = [{ sourceUrl: 'https://company.example/rhp.pdf', status: 'FAILED', error: 'The downloaded file is not a PDF.', updatedAt: new Date(now - 60_000) }];
+    expect(effectiveOfferDocument(ipo, recent, now)?.kind).toBe('DRHP');
+    const old = [{ ...recent[0], updatedAt: new Date(now - LASTING_FAILURE_TTL_MS - 1) }];
+    expect(effectiveOfferDocument(ipo, old, now)?.kind).toBe('RHP');
+  });
+});
+
+describe('downloadOfferDocument hosts and blocked pages', () => {
+  beforeEach(() => {
+    mockState.safeGet = null;
+  });
+
+  it("accepts a company-hosted PDF and sends the site's origin as Referer", async () => {
+    const pdf = Buffer.from('%PDF-1.7 rhp');
+    mockState.safeGet = async () => ({ status: 200, contentType: 'application/pdf', body: pdf, finalUrl: 'https://cloudinteriors.in/Offer%20Documents/RHP.pdf' });
+    const out = await downloadOfferDocument('https://cloudinteriors.in/Offer%20Documents/RHP.pdf');
+    expect(Buffer.from(out.bytes).toString('latin1')).toBe(pdf.toString('latin1'));
+    const { safeGet } = await import('@/lib/security/safeFetch');
+    const opts = vi.mocked(safeGet).mock.calls.at(-1)![1]!;
+    expect(opts.headers?.Referer).toBe('https://cloudinteriors.in/');
+  });
+
+  it('reports a bot-check interstitial instead of "No PDF link"', async () => {
+    mockState.safeGet = async () => ({
+      status: 200,
+      contentType: 'text/html',
+      body: Buffer.from('<html><script>var c=document.cookie; /incap_ses_/</script></html>'),
+      finalUrl: 'https://www.bsesme.com/download/1/x.zip',
+    });
+    const err = await downloadOfferDocument('https://www.bsesme.com/download/1/x.zip').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(BadRequestError);
+    expect((err as Error).message).toMatch(/bot check/);
   });
 });
 

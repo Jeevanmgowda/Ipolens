@@ -24,12 +24,26 @@ async function inParallel<T>(items: T[], fn: (item: T) => Promise<unknown>, conc
     })
   );
 }
-const ALLOWED_HOSTS = ['sebi.gov.in', 'bseindia.com', 'bsesme.com', 'nseindia.com'];
-
 export type DrhpDocument = typeof schema.drhpDocumentsTable.$inferSelect;
 
+/**
+ * Offer documents live on SEBI/exchange hosts and, for many SME IPOs, on the company's own site
+ * (e.g. cloudinteriors.in/Offer Documents/RHP.pdf). Any public HTTPS host is accepted: safeGet
+ * blocks private/loopback addresses on every hop, and only real PDFs (or zips of PDFs) are kept.
+ */
 function hostAllowed(url: URL): boolean {
-  return url.protocol === 'https:' && ALLOWED_HOSTS.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`));
+  return url.protocol === 'https:';
+}
+
+/** Bot-protection interstitials (Imperva/Incapsula on bsesme.com) and exchange error pages. */
+function blockedPageReason(html: string): string | null {
+  if (/incap_ses_|_Incapsula_Resource|Request unsuccessful\. Incapsula/i.test(html)) {
+    return 'The exchange site blocked the automated download (bot check).';
+  }
+  if (/error_IndiaInx|error_BSE|Page Not Found|File not found/i.test(html)) {
+    return 'The exchange returned an error page instead of the document (the link may be expired).';
+  }
+  return null;
 }
 
 /** Downloads an offer document. SEBI filing pages embed the PDF; follow that link. */
@@ -40,7 +54,7 @@ export async function downloadOfferDocument(rawUrl: string, depth = 0): Promise<
   } catch {
     throw new BadRequestError('Invalid document URL.');
   }
-  if (!hostAllowed(url)) throw new BadRequestError(`Only offer documents hosted on ${ALLOWED_HOSTS.join(', ')} can be fetched.`);
+  if (!hostAllowed(url)) throw new BadRequestError('Only HTTPS document links can be fetched.');
 
   let res: SafeResponse;
   try {
@@ -48,7 +62,10 @@ export async function downloadOfferDocument(rawUrl: string, depth = 0): Promise<
       timeoutMs: 90_000,
       maxBytes: MAX_PDF_BYTES,
       maxRedirects: 3,
-      headers: { 'User-Agent': BROWSER_UA, Accept: 'application/pdf,text/html;q=0.9' },
+      lenientHeaders: true,
+      // bseindia.com answers 404 to /downloads/ipo/*.zip unless a Referer is sent and Accept allows
+      // */* (the zips are served as application/x-zip-compressed).
+      headers: { 'User-Agent': BROWSER_UA, Accept: 'application/pdf,application/zip,text/html;q=0.9,*/*;q=0.8', Referer: `${url.origin}/` },
     });
   } catch (err) {
     if (err instanceof UnsafeUrlError) throw new BadRequestError(err.message);
@@ -62,8 +79,10 @@ export async function downloadOfferDocument(rawUrl: string, depth = 0): Promise<
 
   const type = res.contentType;
   if (type.includes('html')) {
-    if (depth > 0) throw new BadRequestError('No PDF found at that link.');
     const html = res.body.toString('utf8');
+    const blocked = blockedPageReason(html);
+    if (blocked) throw new BadRequestError(blocked);
+    if (depth > 0) throw new BadRequestError('No PDF found at that link.');
     const match =
       /file=(https?:\/\/[^"'&\s]+\.pdf)/i.exec(html) || /(https?:\/\/[^"'\s]+\.pdf)/i.exec(html) || /src="([^"]+\.pdf)"/i.exec(html);
     if (!match) throw new BadRequestError('No PDF link was found on that page.');

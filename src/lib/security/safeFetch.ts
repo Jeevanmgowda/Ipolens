@@ -128,6 +128,11 @@ export interface SafeGetOptions {
   maxBytes?: number;
   maxRedirects?: number;
   headers?: Record<string, string>;
+  /**
+   * Tolerate malformed response headers (Node's insecureHTTPParser). bseindia.com sends headers
+   * with stray whitespace that the strict parser rejects. Only for plain file downloads.
+   */
+  lenientHeaders?: boolean;
 }
 
 function requestOnce(url: URL, options: Required<Omit<SafeGetOptions, 'maxRedirects'>>): Promise<SafeResponse & { location?: string }> {
@@ -142,7 +147,7 @@ function requestOnce(url: URL, options: Required<Omit<SafeGetOptions, 'maxRedire
     reject = done(reject);
     const req = https.get(
       url,
-      { headers: options.headers, lookup: safeLookup, timeout: options.timeoutMs },
+      { headers: options.headers, lookup: safeLookup, timeout: options.timeoutMs, insecureHTTPParser: options.lenientHeaders },
       (res) => {
         const status = res.statusCode || 0;
         const contentType = String(res.headers['content-type'] || '');
@@ -183,6 +188,7 @@ export async function safeGet(rawUrl: string, options: SafeGetOptions = {}): Pro
     timeoutMs: options.timeoutMs ?? 2500,
     maxBytes: options.maxBytes ?? 512 * 1024,
     headers: { 'User-Agent': 'Mozilla/5.0 (compatible; IPOLENS/1.0)', ...(options.headers || {}) },
+    lenientHeaders: options.lenientHeaders ?? false,
   };
   const maxRedirects = options.maxRedirects ?? 3;
   let url = assertSafeUrl(rawUrl);

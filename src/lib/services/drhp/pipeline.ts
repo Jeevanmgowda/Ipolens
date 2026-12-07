@@ -48,12 +48,28 @@ export function isLastingFailure(error: string | null | undefined): boolean {
   return Boolean(error) && !/quota|timeout|timed out|network|fetch failed|ECONN|ETIMEDOUT|ENOTFOUND|\b429\b|503|502|500|high demand|did not finish/i.test(error || '');
 }
 
+/**
+ * How long a "lasting" failure is trusted. Exchanges re-upload files, links get fixed and download
+ * code improves, so an unusable document is tried again after this long instead of never.
+ */
+export const LASTING_FAILURE_TTL_MS = 12 * 60 * 60_000;
+
+/** A document row that should be skipped now: it failed for a lasting reason, recently. */
+export function isSkippableFailure(
+  d: { status: string; error: string | null; updatedAt?: Date | null },
+  now = Date.now()
+): boolean {
+  if (d.status !== 'FAILED' || !isLastingFailure(d.error)) return false;
+  return !d.updatedAt || now - d.updatedAt.getTime() < LASTING_FAILURE_TTL_MS;
+}
+
 /** The document to use now: the first candidate that has not failed for a lasting reason. */
 export function effectiveOfferDocument(
   ipo: Pick<IpoRecord, 'extra'>,
-  docs: Array<{ sourceUrl: string | null; status: string; error: string | null }>
+  docs: Array<{ sourceUrl: string | null; status: string; error: string | null; updatedAt?: Date | null }>,
+  now = Date.now()
 ): { url: string; kind: DocKind } | null {
-  const failed = new Set(docs.filter((d) => d.status === 'FAILED' && isLastingFailure(d.error)).map((d) => d.sourceUrl));
+  const failed = new Set(docs.filter((d) => isSkippableFailure(d, now)).map((d) => d.sourceUrl));
   return offerDocumentsFor(ipo).find((c) => !failed.has(c.url)) ?? null;
 }
 
@@ -200,7 +216,7 @@ export async function analyseIpo(symbol: string, opts: { force?: boolean } = {})
     // recorded as FAILED so later runs go straight to the next one.
     for (const wanted of offerDocumentsFor(ipo)) {
       const known = docs.find((d) => d.sourceUrl === wanted.url);
-      if (known && known.status === 'FAILED' && isLastingFailure(known.error)) continue;
+      if (known && isSkippableFailure(known)) continue;
       if (known && known.status !== 'FAILED') {
         doc = known;
         break;

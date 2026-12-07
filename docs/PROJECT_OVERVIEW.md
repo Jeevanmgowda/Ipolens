@@ -239,7 +239,7 @@ sequenceDiagram
 **How it works**
 
 1. **Pick the document.** `offerDocumentsFor(ipo)` reads the RHP link, else the DRHP link, from `ipos.raw`. When an RHP replaces a DRHP the IPO is analysed again.
-2. **Download.** `downloadOfferDocument()` fetches from allow-listed SEBI/BSE/NSE/company hosts (via `safeFetch`; ZIPs are unpacked by `zip.ts`). Unusable documents are recorded as `FAILED` so later runs skip them.
+2. **Download.** `downloadOfferDocument()` fetches from any public HTTPS host — SEBI, BSE, NSE or the company site — via the SSRF-safe `safeFetch` (ZIPs are unpacked by `zip.ts`). Unusable documents are recorded as `FAILED` and skipped for 12 hours, then retried.
 3. **Register.** `registerPdf()` hashes the file (SHA-256, so the same PDF is never processed twice), extracts page text with `unpdf`, and stores `drhp_documents` + `drhp_pages`. Documents are system-owned (`user_id = 'system'`).
 4. **Index.** `indexDocument()` splits pages into section-aware chunks (`document-parsing.ts`) and stores them in `drhp_chunks` with a full-text `tsvector`, so analysis can start immediately. Embeddings (768-dim, pgvector) are added later in small paced batches by `embedPendingChunks()` / `topUpEmbeddings()` to stay inside Gemini's free-tier quota.
 5. **Retrieve.** `retriever.ts` does hybrid search inside one document: Postgres full-text rank fused with pgvector cosine similarity using Reciprocal Rank Fusion (k = 60); full-text only when no embeddings exist yet.
