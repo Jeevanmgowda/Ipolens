@@ -6,6 +6,8 @@ export interface FamilyPanProfile {
   userId?: string;
   /** Server-only HMAC of the PAN (never sent to clients). */
   panHash?: string;
+  /** Server-only AES-256-GCM ciphertext of the PAN (in-memory store only; never sent to clients). */
+  panEncrypted?: string;
   name: string;
   relationship: PanRelationship;
   pan: string; // Stored securely, masked on display e.g. "ABCDE****F"

@@ -19,6 +19,8 @@ import {
   ScanSearch,
   TrendingUp,
   RefreshCw,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 export const PanManager: React.FC = () => {
@@ -37,6 +39,35 @@ export const PanManager: React.FC = () => {
   const [bankUpi, setBankUpi] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
+
+  // Full PANs fetched on demand when the eye toggle is switched on; dropped when switched off.
+  const [revealedPans, setRevealedPans] = useState<Record<string, string>>({});
+  const [revealingId, setRevealingId] = useState<string | null>(null);
+
+  const togglePanVisibility = async (id: string) => {
+    if (revealedPans[id]) {
+      setRevealedPans((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      return;
+    }
+    setRevealingId(id);
+    try {
+      const res = await fetch(`/api/pans/${encodeURIComponent(id)}/reveal`, { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && json.pan) {
+        setRevealedPans((prev) => ({ ...prev, [id]: json.pan }));
+      } else {
+        toast.error(json?.error || 'Could not show the PAN number.');
+      }
+    } catch {
+      toast.error('Could not show the PAN number.');
+    } finally {
+      setRevealingId(null);
+    }
+  };
 
   const fetchProfiles = async () => {
     try {
@@ -238,9 +269,20 @@ export const PanManager: React.FC = () => {
 
               <div className="mt-4 pt-3 border-t border-white/5 space-y-2 text-xs">
                 <div className="flex items-center justify-between font-mono">
-                  <span className="text-slate-400">Masked PAN:</span>
-                  <span className="text-slate-200 font-semibold">
-                    {maskPan(profile.pan)}
+                  <span className="text-slate-400">{revealedPans[profile.id] ? 'PAN:' : 'Masked PAN:'}</span>
+                  <span className="text-slate-200 font-semibold flex items-center gap-1.5">
+                    {revealedPans[profile.id] ?? maskPan(profile.pan)}
+                    <button
+                      type="button"
+                      onClick={() => togglePanVisibility(profile.id)}
+                      disabled={revealingId === profile.id}
+                      aria-pressed={Boolean(revealedPans[profile.id])}
+                      aria-label={revealedPans[profile.id] ? `Hide PAN for ${profile.name}` : `Show PAN for ${profile.name}`}
+                      title={revealedPans[profile.id] ? 'Hide PAN' : 'Show PAN'}
+                      className="p-1 rounded-md text-slate-400 hover:text-cyan-300 hover:bg-cyan-500/10 transition cursor-pointer disabled:opacity-50 disabled:cursor-wait"
+                    >
+                      {revealedPans[profile.id] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
                   </span>
                 </div>
 

@@ -117,7 +117,35 @@ export class DbRepositoryService {
     // Strip server-only fields before profiles leave the repository.
     return getUserPansStore()
       .filter((p) => p.userId === userId)
-      .map(({ panHash: _hash, userId: _owner, ...publicProfile }) => publicProfile);
+      .map(({ panHash: _hash, panEncrypted: _enc, userId: _owner, ...publicProfile }) => publicProfile);
+  }
+
+  /**
+   * Decrypts the full PAN of one of the user's own family profiles, for an explicit
+   * reveal in the UI. Null when the profile is not theirs, does not exist, or has no
+   * stored ciphertext (e.g. rows saved before encryption, or a failed decrypt).
+   */
+  static async revealPan(userId: string, id: string): Promise<string | null> {
+    let payload: string | null | undefined;
+    const database = repoDb();
+    if (database) {
+      try {
+        const rows = await database
+          .select({ panEncrypted: schema.familyPansTable.panEncrypted })
+          .from(schema.familyPansTable)
+          .where(and(eq(schema.familyPansTable.id, id), eq(schema.familyPansTable.userId, userId)))
+          .limit(1);
+        payload = rows[0]?.panEncrypted;
+      } catch (err) {
+        handleDbError('revealing family_pan', err);
+        return null;
+      }
+    } else {
+      payload = getUserPansStore().find((p) => p.id === id && p.userId === userId)?.panEncrypted;
+    }
+    if (!payload) return null;
+    const pan = decryptPan(payload);
+    return isRawPan(pan) ? pan : null;
   }
 
   /**
@@ -231,7 +259,7 @@ export class DbRepositoryService {
     }
 
     const memoryStore = getUserPansStore();
-    const ownedProfile = { ...secureProfile, userId, panHash };
+    const ownedProfile = { ...secureProfile, userId, panHash, panEncrypted: encrypted ?? undefined };
     const existingIdx = memoryStore.findIndex((p) => p.id === secureProfile.id);
     if (existingIdx === -1) {
       memoryStore.push(ownedProfile);

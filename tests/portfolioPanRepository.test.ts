@@ -136,4 +136,12 @@ describe('family PAN persistence', () => {
     expect(await DbRepositoryService.deletePan('pan_missing', USER)).toBe(false);
     expect(await DbRepositoryService.deletePan('pan_a', USER)).toBe(true);
   });
+  it('reveals the full PAN only to the owning user', async () => {
+    await DbRepositoryService.createPanIfAbsent(profile('pan_a'), USER, 'AAAPA1111A');
+    const [listed] = await DbRepositoryService.getPans(USER);
+    expect(listed.pan).not.toBe('AAAPA1111A');
+    expect(await DbRepositoryService.revealPan(USER, 'pan_a')).toBe('AAAPA1111A');
+    expect(await DbRepositoryService.revealPan(OTHER, 'pan_a')).toBeNull();
+    expect(await DbRepositoryService.revealPan(USER, 'pan_missing')).toBeNull();
+  });
 });
