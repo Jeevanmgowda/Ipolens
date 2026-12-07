@@ -53,7 +53,10 @@ export function getCanonicalSymbol(symbol?: string | null): string {
     ZINKA: 'BLACKBUCK',
     ENVIRO: 'EIEL',
     SHREESGI: 'SHREESIDHI',
-    JPL: 'JIOPLAT',
+    // Jio Platforms is stored (and listed) as JPL; JIOPLAT is the app's old placeholder ticker.
+    // Canonicalising toward JPL keeps every card and pop-up on the real stored row.
+    JIOPLAT: 'JPL',
+    RELIANCEJIO: 'JPL',
   };
   return canonicalMap[clean] || clean;
 }

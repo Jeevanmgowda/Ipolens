@@ -19,6 +19,7 @@ const KNOWN_DOMAINS: Record<string, string> = {
   TATATECH: 'tatatechnologies.com',
   JIOFIN: 'jio.com',
   JIOPLAT: 'jio.com',
+  JPL: 'jio.com',
   IREDA: 'ireda.in',
   DOMS: 'domsindia.com',
   PREMIERENE: 'premierenergies.com',
