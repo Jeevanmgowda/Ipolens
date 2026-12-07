@@ -58,12 +58,25 @@ export const FinancialsSchema = z.object({
 export type Financials = z.infer<typeof FinancialsSchema>;
 
 export const ValuationSchema = z.object({
-  epsForPe: num.describe('Basic EPS of the latest full financial year used for the P/E in "Basis for Offer Price"'),
-  issuePeAtUpperBand: num.describe('P/E at the upper price band if the DRHP/RHP states it'),
+  epsForPe: num.describe(
+    'Basic EPS of the latest full financial year used for the P/E in "Basis for Offer Price", adjusted for any bonus issue or share split (use the post-bonus column when both are shown)'
+  ),
+  issuePeAtUpperBand: num.describe(
+    'P/E at the upper price band (or issue price) if the DRHP/RHP states it, adjusted for any bonus issue or share split (use the post-bonus column when both are shown)'
+  ),
   peers: z
-    .array(z.object({ name: z.string(), peRatio: num, ronwPct: num, revenueCr: num }))
+    .array(
+      z.object({
+        name: z.string(),
+        marketPrice: num.describe("The peer's share price (CMP) in the comparison table"),
+        eps: num.describe("The peer's basic EPS in the comparison table"),
+        peRatio: num.describe("The peer's P/E in the table (normally its price divided by its EPS)"),
+        ronwPct: num,
+        revenueCr: num,
+      })
+    )
     .max(10)
-    .describe('Listed peers from the "Basis for Offer Price" comparison table'),
+    .describe('Listed peers from the "Basis for Offer Price" comparison table, excluding the issuer itself'),
   notes: z.string(),
   citations: pages,
 });

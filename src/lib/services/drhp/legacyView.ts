@@ -11,7 +11,7 @@ import type { DrhpAnalysisResult } from './analyst.service';
 import type { IpoDrhpStatus } from './pipeline';
 import type { SectionOutlineEntry } from './document.service';
 import { SECTION_LABELS, type DrhpSection } from './document-parsing';
-import { chronologicalFullYears, corePat, oneOffPat } from './scoring';
+import { chronologicalFullYears, corePat, median, oneOffPat, usablePeerPes } from './scoring';
 
 /**
  * Maps the real DRHP analyst output (page-cited extraction + deterministic 4-factor score) to the
@@ -208,8 +208,8 @@ export function toUiAnalysis(status: IpoDrhpStatus, companyName?: string, outlin
       ? (Math.pow(last.revenueCr / first.revenueCr, 1 / years) - 1) * 100
       : null;
   const margin = (a: number | null | undefined, b: number | null | undefined) => (a !== null && a !== undefined && b ? (a / b) * 100 : null);
-  const peerPes = r.valuation.peers.map((p) => p.peRatio).filter((x): x is number => typeof x === 'number' && x > 0).sort((a, b) => a - b);
-  const medianPe = peerPes.length ? peerPes[Math.floor((peerPes.length - 1) / 2)] : null;
+  // The checked peer median the score used (outliers and misread columns removed).
+  const medianPe = median(usablePeerPes(r.valuation.peers).pes);
   const issuePe =
     r.valuation.issuePeAtUpperBand ??
     (r.valuation.issuePriceUsed && r.valuation.epsForPe && r.valuation.epsForPe > 0 ? r.valuation.issuePriceUsed / r.valuation.epsForPe : null);

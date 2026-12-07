@@ -217,6 +217,45 @@ export function median(values: number[]): number | null {
   return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
 }
 
+const MIN_PLAUSIBLE_PE = 3;
+const MAX_PLAUSIBLE_PEER_PE = 200;
+const MAX_PLAUSIBLE_ISSUE_PE = 300;
+
+type Peer = Valuation['peers'][number];
+
+/**
+ * Peer P/Es that can be compared against. When the table's price and EPS are known, a P/E that
+ * does not equal price / EPS (e.g. the EPS column read as the P/E) is replaced by the computed
+ * one. P/Es under 3x or over 200x (near-zero earnings) are left out of the median.
+ */
+export function usablePeerPes(peers: Peer[]): { pes: number[]; notes: string[] } {
+  const pes: number[] = [];
+  const notes: string[] = [];
+  for (const p of peers) {
+    let pe = p.peRatio;
+    const price = p.marketPrice ?? null;
+    const eps = p.eps ?? null;
+    if (price !== null && price > 0 && eps !== null && eps > 0) {
+      const computed = price / eps;
+      if (pe === null || Math.abs(pe / computed - 1) > 0.1) {
+        if (pe !== null) notes.push(`${p.name}: P/E taken as ${round(computed, 1)}x (price ₹${price} / EPS ₹${eps}), not ${pe}x.`);
+        pe = computed;
+      }
+    }
+    if (pe === null || !Number.isFinite(pe)) continue;
+    if (pe <= 0 || (eps !== null && eps <= 0)) {
+      notes.push(`${p.name} is loss-making (P/E not meaningful) and is left out of the peer comparison.`);
+      continue;
+    }
+    if (pe < MIN_PLAUSIBLE_PE || pe > MAX_PLAUSIBLE_PEER_PE) {
+      notes.push(`${p.name}'s P/E of ${round(pe, 1)}x is left out of the peer comparison as an outlier.`);
+      continue;
+    }
+    pes.push(pe);
+  }
+  return { pes, notes };
+}
+
 export function scoreValuation(
   v: Valuation,
   priceHigh: number | null,
@@ -241,7 +280,25 @@ export function scoreValuation(
         `on underlying profit it is ${round(issuePe, 1)}x.`
     );
   }
-  const peerMedian = median(v.peers.map((p) => p.peRatio ?? NaN));
+  const peerCheck = usablePeerPes(v.peers);
+  reasons.push(...peerCheck.notes);
+  const peerMedian = median(peerCheck.pes);
+
+  // An IPO priced under 3x or over 300x earnings is almost always a misread (e.g. the pre-bonus
+  // column, or EPS in the wrong unit): do not score the valuation on it.
+  if (issuePe !== null && (issuePe < MIN_PLAUSIBLE_PE || issuePe > MAX_PLAUSIBLE_ISSUE_PE)) {
+    reasons.push(
+      `The issue P/E read from the document (${round(issuePe, 1)}x) is implausible for an IPO, likely a misread figure (e.g. before a bonus issue), so the valuation is not scored on it.`
+    );
+    return {
+      key: 'valuation',
+      label: 'Valuation vs peers',
+      score: 0.5,
+      max: 2.5,
+      reasons,
+      metrics: { issuePe: null, peerMedianPe: peerMedian !== null ? round(peerMedian, 1) : null, premiumPct: null },
+    };
+  }
   const metrics = { issuePe: issuePe !== null ? round(issuePe, 1) : null, peerMedianPe: peerMedian !== null ? round(peerMedian, 1) : null, premiumPct: null as number | null };
 
   if (issuePe === null) {
@@ -250,7 +307,11 @@ export function scoreValuation(
     return { key: 'valuation', label: 'Valuation vs peers', score: 0.5, max: 2.5, reasons, metrics };
   }
   if (peerMedian === null) {
-    reasons.push(`Issue P/E ${round(issuePe, 1)}x, but no listed peer P/E was disclosed to compare against.`);
+    reasons.push(
+      v.peers.length
+        ? `Issue P/E ${round(issuePe, 1)}x, but none of the listed peers has a usable P/E to compare against.`
+        : `Issue P/E ${round(issuePe, 1)}x, but no listed peer P/E was disclosed to compare against.`
+    );
     return { key: 'valuation', label: 'Valuation vs peers', score: 1, max: 2.5, reasons, metrics };
   }
   const premium = (issuePe / peerMedian - 1) * 100;

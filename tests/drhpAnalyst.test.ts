@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { tagSections, chunkPages, detectSectionStart } from '@/lib/services/drhp/document-parsing';
-import { scoreOffer, scoreFinancials, scoreValuation, scoreOverview, buildScorecard, median, chronologicalFullYears, latestFullYear, verifyAdjustedPat, mentionsAmountCr } from '@/lib/services/drhp/scoring';
+import { scoreOffer, scoreFinancials, scoreValuation, scoreOverview, buildScorecard, median, chronologicalFullYears, latestFullYear, verifyAdjustedPat, mentionsAmountCr, usablePeerPes } from '@/lib/services/drhp/scoring';
 import type { Financials, OfferStructure, Overview, Valuation } from '@/lib/services/drhp/schemas';
 import { createTestDatabase } from './helpers/testDb';
 import { seedIpo, seedUser } from './helpers/seed';
@@ -29,7 +29,7 @@ vi.mock('@/lib/services/drhp/gemini', () => {
         ], notes: '', citations: [5, 6] };
       }
       if (prompt.startsWith('From the "Basis for Offer Price"')) {
-        return { epsForPe: 5, issuePeAtUpperBand: null, peers: [{ name: 'Peer 1', peRatio: 25, ronwPct: 14, revenueCr: 900 }, { name: 'Peer 2', peRatio: 15, ronwPct: 12, revenueCr: 700 }], notes: '', citations: [7] };
+        return { epsForPe: 5, issuePeAtUpperBand: null, peers: [{ name: 'Peer 1', marketPrice: null, eps: null, peRatio: 25, ronwPct: 14, revenueCr: 900 }, { name: 'Peer 2', marketPrice: null, eps: null, peRatio: 15, ronwPct: 12, revenueCr: 700 }], notes: '', citations: [7] };
       }
       if (prompt.startsWith('Summarise the business')) {
         return { businessSummary: 'Makes widgets.', risks: [{ title: 'Customer concentration', detail: 'Top 5 = 60%', severity: 'high', page: 2 }], growthDrivers: [{ title: 'Exports', detail: 'x', page: 4 }, { title: 'Capacity', detail: 'y', page: 4 }], litigation: { material: false, summary: 'None material', page: null }, customerConcentration: { level: 'high', summary: 'Top 5 = 60%', page: 2 }, citations: [2, 4] };
@@ -100,7 +100,7 @@ describe('Deterministic 4-factor scoring', () => {
     expect(s.metrics.latestCorePatCr).toBe(122.15);
     expect(s.reasons.join(' ')).toMatch(/includes a one-off gain of ₹169.5 Cr; underlying PAT is ₹122.15 Cr/);
 
-    const v = { epsForPe: 27.2, issuePeAtUpperBand: null, peers: [{ name: 'A', peRatio: 36, ronwPct: null, revenueCr: null }, { name: 'B', peRatio: 44, ronwPct: null, revenueCr: null }], notes: '', citations: [] };
+    const v = { epsForPe: 27.2, issuePeAtUpperBand: null, peers: [{ name: 'A', marketPrice: null, eps: null, peRatio: 36, ronwPct: null, revenueCr: null }, { name: 'B', marketPrice: null, eps: null, peRatio: 44, ronwPct: null, revenueCr: null }], notes: '', citations: [] };
     const reported = scoreValuation(v, 473, null);
     const underlying = scoreValuation(v, 473, null, latestFullYear(f));
     expect(reported.metrics.issuePe).toBeCloseTo(17.4, 1);
@@ -108,6 +108,38 @@ describe('Deterministic 4-factor scoring', () => {
     expect(underlying.metrics.issuePe).toBeCloseTo(41.5, 0);
     expect(underlying.score).toBeLessThan(reported.score);
     expect(underlying.reasons.join(' ')).toMatch(/on underlying profit it is 41/);
+  });
+
+  describe('P/E checks (real misreads)', () => {
+    const peer = (name: string, peRatio: number | null, marketPrice: number | null = null, eps: number | null = null) =>
+      ({ name, marketPrice, eps, peRatio, ronwPct: null, revenueCr: null });
+    const val = (peers: Valuation['peers'], issuePeAtUpperBand: number | null = null, epsForPe: number | null = null): Valuation =>
+      ({ epsForPe, issuePeAtUpperBand, peers, notes: '', citations: [] });
+
+    it('uses price / EPS when the P/E was read from the EPS column (Shreyas Fabtech RHP p. 107)', () => {
+      // "Sambhv Steel Tubes Limited 123.53 2.41 51.26": price, EPS, P/E.
+      const { pes, notes } = usablePeerPes([peer('Sambhv Steel Tubes Limited', 2.41, 123.53, 2.41)]);
+      expect(pes[0]).toBeCloseTo(51.26, 1);
+      expect(notes[0]).toMatch(/P\/E taken as 51.3x/);
+      const s = scoreValuation(val([peer('Sambhv Steel Tubes Limited', 2.41, 123.53, 2.41)], null, 3.65), 70, null);
+      expect(s.metrics.peerMedianPe).toBeCloseTo(51.3, 1);
+      expect(s.metrics.issuePe).toBeCloseTo(19.2, 1); // was scored as +696% vs a 2.4x "peer"
+      expect(s.score).toBe(2.5);
+    });
+
+    it('leaves a near-zero-earnings peer out of the median (ESDS vs E2E Networks at 819.78x)', () => {
+      const s = scoreValuation(val([peer('E2E Networks Limited', 819.78)], null, 12.03), 429, null);
+      expect(s.metrics.peerMedianPe).toBeNull();
+      expect(s.reasons.join(' ')).toMatch(/E2E Networks Limited's P\/E of 819.8x is left out/);
+      expect(s.score).toBe(1); // no usable peer: not "96% cheaper than peers"
+    });
+
+    it('does not score an implausible issue P/E (Yogiraj Powertech: 1.31x is the pre-bonus column)', () => {
+      const s = scoreValuation(val([peer('Parth Electricals', 28.92), peer('Lakshya Powertech', 4.68)], 1.31, 57.08), null, null);
+      expect(s.metrics.issuePe).toBeNull();
+      expect(s.score).toBe(0.5);
+      expect(s.reasons.join(' ')).toMatch(/1.3x\) is implausible/);
+    });
   });
 
   it('keeps an adjusted PAT only when the document backs it', () => {
@@ -166,7 +198,7 @@ describe('Deterministic 4-factor scoring', () => {
   });
 
   it('scores valuation against the peer median', () => {
-    const v = (peers: number[]): Valuation => ({ epsForPe: 5, issuePeAtUpperBand: null, peers: peers.map((p, i) => ({ name: `P${i}`, peRatio: p, ronwPct: null, revenueCr: null })), notes: '', citations: [] });
+    const v = (peers: number[]): Valuation => ({ epsForPe: 5, issuePeAtUpperBand: null, peers: peers.map((p, i) => ({ name: `P${i}`, marketPrice: null, eps: null, peRatio: p, ronwPct: null, revenueCr: null })), notes: '', citations: [] });
     expect(median([10, 30, 20])).toBe(20);
     expect(scoreValuation(v([30, 40]), 100, null).score).toBe(2.5); // 20x vs 35x
     expect(scoreValuation(v([10]), 100, null).score).toBe(0.25); // 20x vs 10x
