@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 import { getRegistrar } from '@/lib/registrars';
+import type { IpoProfile } from '@/types/ipoProfile';
 
 export type IpoLifecycleStatus = 'Upcoming' | 'Open' | 'Closed' | 'Listed';
 
@@ -101,6 +102,10 @@ export interface IpoExtra {
   refundDate?: string | null;
   creditDate?: string | null;
   leadManagers?: string[];
+  /** Objects of the issue, restated financials and anchor book from the source page. */
+  profile?: IpoProfile | null;
+  /** When `profile` was last read from the source (ISO). */
+  profileFetchedAt?: string | null;
   registrarWebsite?: string | null;
   bseScripCode?: number | null;
   igDetailCompleted?: boolean;
@@ -363,6 +368,18 @@ export class IpoRepository {
     await db
       .update(schema.iposTable)
       .set({ raw: { ...raw, igDetailCompleted: true }, updatedAt: new Date() })
+      .where(eq(schema.iposTable.id, id));
+  }
+
+  /** Merges fields into a record's stored extras without touching anything else. */
+  static async patchExtra(id: string, patch: Partial<IpoExtra>): Promise<void> {
+    const db = getDb();
+    const rows = await db.select({ raw: schema.iposTable.raw }).from(schema.iposTable).where(eq(schema.iposTable.id, id)).limit(1);
+    if (!rows[0]) return;
+    const raw = (rows[0].raw as IpoExtra) || {};
+    await db
+      .update(schema.iposTable)
+      .set({ raw: { ...raw, ...patch }, updatedAt: new Date() })
       .where(eq(schema.iposTable.id, id));
   }
 

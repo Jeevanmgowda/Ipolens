@@ -1,4 +1,6 @@
-export type IpoStatus = 'upcoming' | 'open' | 'closed' | 'listed' | 'Active' | 'Forthcoming' | 'Closed' | 'Listed';
+import type { IpoAnchorBook, IpoFinancialPeriod, IpoIssueObject } from './ipoProfile';
+
+export type IpoStatus ='upcoming' | 'open' | 'closed' | 'listed' | 'Active' | 'Forthcoming' | 'Closed' | 'Listed';
 export type IssueType = 'regular' | 'sme';
 export type IpoSeries = 'EQ' | 'SME' | 'DEBT';
 
@@ -133,22 +135,21 @@ export interface LiveIpoDetail {
   volume?: number;
   gmpEstimate?: number;
   expectedListingGainPct?: number;
-  objectsOfIssue?: string[];
+  /** Objects of the issue as published; null/absent when the source lists none. */
+  objectsOfIssue?: IpoIssueObject[] | null;
   leadManagers?: string[];
-  anchorDetails?: {
-    anchorPortionCr?: number;
-    anchorCount?: number;
-    keyAnchors?: string[];
-    bidPrice?: number;
-  };
-  financialSummary?: {
-    fy: string;
-    revenueCr: number;
-    ebitdaCr: number;
-    patCr: number;
-    eps: number;
-    nav: number;
-  }[];
+  /** Anchor allocation, once allotted and published. */
+  anchorBook?: IpoAnchorBook | null;
+  /** Scheduled anchor bidding date (ISO), when announced. */
+  anchorBidDate?: string | null;
+  /** Restated financials per period, ₹ crore. */
+  financials?: IpoFinancialPeriod[];
+  freshIssueCr?: number;
+  ofsCr?: number;
+  rhpUrl?: string | null;
+  drhpUrl?: string | null;
+  /** Where the offer profile was read from and when. */
+  profileSource?: { name: string; url: string; fetchedAt: string | null } | null;
   /** Day range from the live quote, when one was fetched. */
   dayHigh?: number;
   dayLow?: number;

@@ -9,6 +9,8 @@ import { MarketDataService } from '@/lib/services/market-data.service';
 import { refreshActiveIpos } from '@/lib/ingestion/active-refresh';
 import { getNseMarketStatus } from '@/lib/marketHours';
 import { getCanonicalSymbol } from '@/lib/utils/ipoDeduplication';
+import { IpoRepository } from '@/lib/repositories/ipo.repository';
+import { getIpoProfile } from '@/lib/services/ipo-profile.service';
 
 /** Resolves with the promise's value, or rejects after `ms` so a slow upstream cannot stall the page. */
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
@@ -42,11 +44,17 @@ export async function GET(
       if (!ipo) {
         return NextResponse.json({ success: false, error: `IPO "${symbol}" was not found.` }, { status: 404 });
       }
-      let liveQuote = null;
-      if (ipo.isListed || ipo.status === 'Listed') {
-        const qRes = await MarketDataService.getQuotes([ipo.symbol]).catch(() => null);
-        liveQuote = qRes?.quotes?.[ipo.symbol] ?? null;
-      }
+      const isListed = ipo.isListed || ipo.status === 'Listed';
+      // Offer profile (objects, lead managers, anchor book, financials) and the live quote load
+      // together; a profile missing or stale in the store is read from its source page.
+      const [profileRes, qRes] = await Promise.all([
+        IpoRepository.getById(ipo.id)
+          .then((rec) => (rec ? withTimeout(getIpoProfile(rec), 8_000) : null))
+          .catch(() => null),
+        isListed ? MarketDataService.getQuotes([ipo.symbol]).catch(() => null) : Promise.resolve(null),
+      ]);
+      const liveQuote = qRes?.quotes?.[ipo.symbol] ?? null;
+      const profile = profileRes?.profile ?? null;
       return NextResponse.json({
         success: true,
         data: {
@@ -72,7 +80,13 @@ export async function GET(
           gmpUpdatedAt: ipo.gmpUpdatedAt ?? null,
           gmpSource: ipo.gmpSource ?? null,
           subscriptionUpdatedAt: ipo.subscriptionUpdatedAt ?? null,
-          refreshedFromSource: Boolean(refresh?.refreshed.length),
+          objectsOfIssue: profile?.objects ?? null,
+          leadManagers: profileRes?.leadManagers ?? [],
+          anchorBook: profile?.anchorBook ?? null,
+          anchorBidDate: profile?.anchorBidDate ?? null,
+          financials: profile?.financials ?? [],
+          profileSource: profile ? { name: 'InvestorGain', url: profile.sourceUrl, fetchedAt: profileRes?.fetchedAt ?? null } : null,
+          refreshedFromSource: Boolean(refresh?.refreshed.length || profileRes?.refreshed),
           fetchedAt: new Date().toISOString(),
           rhpUrl: ipo.rhpUrl,
           drhpUrl: ipo.drhpUrl,
