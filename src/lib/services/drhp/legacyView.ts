@@ -11,7 +11,7 @@ import type { DrhpAnalysisResult } from './analyst.service';
 import type { IpoDrhpStatus } from './pipeline';
 import type { SectionOutlineEntry } from './document.service';
 import { SECTION_LABELS, type DrhpSection } from './document-parsing';
-import { chronologicalFullYears } from './scoring';
+import { chronologicalFullYears, corePat, oneOffPat } from './scoring';
 
 /**
  * Maps the real DRHP analyst output (page-cited extraction + deterministic 4-factor score) to the
@@ -250,9 +250,18 @@ export function toUiAnalysis(status: IpoDrhpStatus, companyName?: string, outlin
     financials: {
       revenueCagr: fmtPct(cagr),
       ebitdaMargin: fmtPct(margin(last?.ebitdaCr, last?.revenueCr)),
-      patMargin: fmtPct(margin(last?.patCr, last?.revenueCr)),
+      patMargin:
+        last && oneOffPat(last) !== 0
+          ? `${fmtPct(margin(last.patCr, last.revenueCr))} (${fmtPct(margin(corePat(last), last.revenueCr))} excl. one-off items)`
+          : fmtPct(margin(last?.patCr, last?.revenueCr)),
       debtToEquity: last?.totalDebtCr !== null && last?.totalDebtCr !== undefined && last?.netWorthCr ? fmtX(last.totalDebtCr / last.netWorthCr) : DASH,
-      peRatio: fmtX(issuePe),
+      peRatio: (() => {
+        // The scored P/E is restated on underlying profit when one-off items moved the EPS.
+        const scored = r.scorecard.factors.find((f) => f.key === 'valuation')?.metrics.issuePe;
+        return typeof scored === 'number' && issuePe !== null && Math.abs(scored - issuePe) > 0.5
+          ? `${fmtX(issuePe)} (${fmtX(scored)} excl. one-off items)`
+          : fmtX(issuePe);
+      })(),
       industryPe: fmtX(medianPe),
     },
     metricsTable,

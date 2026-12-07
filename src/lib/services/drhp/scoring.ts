@@ -81,6 +81,25 @@ export function chronologicalFullYears<T extends { label: string; isFullYear: bo
   return keyed.sort((a, b) => a.k! - b.k! || a.i - b.i).map((x) => x.p);
 }
 
+/**
+ * Profit after tax without exceptional (one-off) items, e.g. a gain on a deemed disposal of
+ * investments, so a single windfall does not read as a profitable business. Analyses stored
+ * before this was extracted have no adjusted figure and are taken as reported.
+ */
+export function corePat(y: { patCr: number | null; adjustedPatCr?: number | null }): number | null {
+  return y.adjustedPatCr ?? y.patCr;
+}
+
+/** How much one-off items added to reported profit (negative when they lowered it). */
+export function oneOffPat(y: { patCr: number | null; adjustedPatCr?: number | null }): number {
+  return y.patCr !== null && y.adjustedPatCr !== null && y.adjustedPatCr !== undefined ? round(y.patCr - y.adjustedPatCr, 2) : 0;
+}
+
+/** The latest full financial year, for adjusting the issue P/E by its exceptional items. */
+export function latestFullYear(f: Financials): Financials['periods'][number] | undefined {
+  return chronologicalFullYears(f.periods).at(-1);
+}
+
 export function scoreFinancials(f: Financials): FactorScore {
   const years = chronologicalFullYears(f.periods).slice(-3);
   const reasons: string[] = [];
@@ -91,14 +110,23 @@ export function scoreFinancials(f: Financials): FactorScore {
   const last = years[years.length - 1];
   let score = 0;
 
-  if (last.patCr !== null && last.patCr > 0) {
+  const lastPat = corePat(last);
+  const firstPat = corePat(first);
+  const oneOff = oneOffPat(last);
+  if (oneOff !== 0 && last.patCr !== null) {
+    reasons.push(
+      `Reported PAT ₹${last.patCr} Cr in ${last.label} ${oneOff > 0 ? 'includes a one-off gain' : 'is after a one-off loss'} of ₹${round(Math.abs(oneOff), 2)} Cr; ` +
+        `underlying PAT is ₹${lastPat} Cr, which is what is scored.`
+    );
+  }
+  if (lastPat !== null && lastPat > 0) {
     score += 0.75;
-    reasons.push(`Profitable in ${last.label} (PAT ₹${last.patCr} Cr).`);
-  } else reasons.push(`Loss-making or PAT unavailable in ${last.label}.`);
+    reasons.push(`Profitable in ${last.label} (${oneOff ? 'underlying ' : ''}PAT ₹${lastPat} Cr).`);
+  } else reasons.push(`Loss-making${oneOff ? ' before exceptional items' : ''} or PAT unavailable in ${last.label}.`);
 
-  if (first.patCr !== null && last.patCr !== null && last.patCr > first.patCr) {
+  if (firstPat !== null && lastPat !== null && lastPat > firstPat) {
     score += 0.5;
-    reasons.push(`PAT improved from ₹${first.patCr} Cr (${first.label}).`);
+    reasons.push(`PAT improved from ₹${firstPat} Cr (${first.label}).`);
   }
 
   let cagr: number | null = null;
@@ -107,7 +135,7 @@ export function scoreFinancials(f: Financials): FactorScore {
     if (cagr >= 15) score += 0.5;
     else if (cagr >= 5) score += 0.25;
     reasons.push(`Revenue CAGR ${round(cagr, 1)}% over ${years.length - 1} year(s).`);
-    if (cagr >= 15 && (last.patCr ?? 0) <= 0) reasons.push('Sales are growing but the business is not yet profitable.');
+    if (cagr >= 15 && (lastPat ?? 0) <= 0) reasons.push('Sales are growing but the business is not yet profitable.');
   }
 
   if (last.cfoCr !== null && last.cfoCr > 0) {
@@ -115,7 +143,7 @@ export function scoreFinancials(f: Financials): FactorScore {
     reasons.push(`Positive operating cash flow in ${last.label} (₹${last.cfoCr} Cr).`);
   } else if (last.cfoCr !== null) reasons.push(`Negative operating cash flow in ${last.label}.`);
 
-  const sumPat = years.reduce((s, y) => s + (y.patCr ?? 0), 0);
+  const sumPat = years.reduce((s, y) => s + (corePat(y) ?? 0), 0);
   const sumCfo = years.reduce((s, y) => s + (y.cfoCr ?? 0), 0);
   if (years.every((y) => y.cfoCr === null)) {
     reasons.push('Operating cash flow was not found in the document excerpts, so cash conversion could not be checked.');
@@ -136,7 +164,7 @@ export function scoreFinancials(f: Financials): FactorScore {
     score: clamp(score),
     max: 2.5,
     reasons,
-    metrics: { revenueCagrPct: cagr !== null ? round(cagr, 1) : null, latestPatCr: last.patCr, latestCfoCr: last.cfoCr, debtToEquity: de !== null ? round(de, 2) : null },
+    metrics: { revenueCagrPct: cagr !== null ? round(cagr, 1) : null, latestPatCr: last.patCr, latestCorePatCr: lastPat, latestCfoCr: last.cfoCr, debtToEquity: de !== null ? round(de, 2) : null },
   };
 }
 
@@ -147,10 +175,30 @@ export function median(values: number[]): number | null {
   return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
 }
 
-export function scoreValuation(v: Valuation, priceHigh: number | null, listedIssuePe: number | null): FactorScore {
+export function scoreValuation(
+  v: Valuation,
+  priceHigh: number | null,
+  listedIssuePe: number | null,
+  latest?: { label: string; patCr: number | null; adjustedPatCr?: number | null }
+): FactorScore {
   const reasons: string[] = [];
-  const issuePe =
-    v.issuePeAtUpperBand ?? (priceHigh && v.epsForPe && v.epsForPe > 0 ? priceHigh / v.epsForPe : null) ?? listedIssuePe;
+  const fromDocument = v.issuePeAtUpperBand ?? (priceHigh && v.epsForPe && v.epsForPe > 0 ? priceHigh / v.epsForPe : null);
+  let issuePe = fromDocument ?? listedIssuePe;
+  // The document's EPS includes one-off items: a windfall makes the issue look cheap. Restate the
+  // P/E on underlying profit (P/E scales with reported PAT / underlying PAT).
+  const oneOff = latest ? oneOffPat(latest) : 0;
+  const core = latest ? corePat(latest) : null;
+  if (fromDocument !== null && oneOff !== 0 && latest?.patCr && latest.patCr > 0 && core !== null) {
+    if (core <= 0) {
+      reasons.push(`Profitable in ${latest.label} only because of a one-off gain of ₹${round(oneOff, 2)} Cr: the P/E of ${round(fromDocument, 1)}x is not meaningful.`);
+      return { key: 'valuation', label: 'Valuation vs peers', score: 0.5, max: 2.5, reasons, metrics: { issuePe: null, peerMedianPe: null, premiumPct: null } };
+    }
+    issuePe = fromDocument * (latest.patCr / core);
+    reasons.push(
+      `The ${round(fromDocument, 1)}x P/E uses ${latest.label} earnings that include a one-off ${oneOff > 0 ? 'gain' : 'loss'} of ₹${round(Math.abs(oneOff), 2)} Cr; ` +
+        `on underlying profit it is ${round(issuePe, 1)}x.`
+    );
+  }
   const peerMedian = median(v.peers.map((p) => p.peRatio ?? NaN));
   const metrics = { issuePe: issuePe !== null ? round(issuePe, 1) : null, peerMedianPe: peerMedian !== null ? round(peerMedian, 1) : null, premiumPct: null as number | null };
 
