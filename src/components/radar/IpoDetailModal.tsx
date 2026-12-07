@@ -392,9 +392,6 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
           >
             <Brain className="w-3.5 h-3.5" />
             <span>ML Gain Model</span>
-            <span className="px-1 py-0.2 rounded bg-emerald-400/20 text-emerald-300 text-[11px] ml-0.5 font-semibold">
-              {mlPrediction.benchmarkComparison.trainedOnIpos.toLocaleString('en-IN')} IPOs
-            </span>
           </button>
 
           <button
