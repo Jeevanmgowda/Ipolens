@@ -1,9 +1,12 @@
 /**
- * Machine Learning Listing-Gain Estimation Engine
- * Multi-factor regularized regression model based on empirical Indian primary market research.
- * Benchmarks predictive accuracy against naive Grey Market Premium (GMP) alone.
- * Evaluates real-time market subscription, company platform/background, and multi-source GMP predictors.
+ * Listing-gain model for every IPO, trained on real listed IPOs.
+ *
+ * The coefficients, the 90% ranges and the accuracy figures come from
+ * src/services/ml/listingGainModel.trained.json, produced by scripts/ml/train-listing-gain-model.mjs
+ * from the IPOLENS database (one row per listed IPO, inputs known before listing day). Nothing here
+ * is a hand-picked weight. See trainedListingGainModel.ts for how a forecast is computed.
  */
+import { predictWithTrainedModel, TRAINED_MODEL, type TrainedStage } from '@/services/ml/trainedListingGainModel';
 
 export interface MultiSourceGmpQuote {
   sourceName: string;
@@ -41,6 +44,8 @@ export interface IpoMarketFeatures {
   actualListingGainPct?: number;
   companyProfile?: CompanyProfile;
   multiSourceQuotes?: MultiSourceGmpQuote[];
+  /** True when the feed has a grey-market quote, even a 0 one. Default: a non-zero GMP. */
+  hasGmpQuote?: boolean;
 }
 
 export interface FactorAttribution {
@@ -82,29 +87,47 @@ export interface MlListingGainPrediction {
     confidence: 'HIGH' | 'MEDIUM' | 'LOW';
   };
   attributions: FactorAttribution[];
+  /** Held-out test results of the trained model for this IPO's segment and input type. */
   benchmarkComparison: {
+    /** Error of the plain GMP forecast on held-out IPOs that had a quote. */
     naiveGmpMae: number;
+    /** Error of this model on the same kind of held-out IPOs as this one. */
     mlModelMae: number;
+    /** Error of the baseline it is compared with (GMP when quoted, else a 0% forecast). */
+    baselineMae: number;
+    baselineLabel: 'GMP' | '0% forecast';
+    /** Positive: the model beat the baseline; negative: it did worse. */
     errorReductionPct: number;
+    testSampleSize: number;
+    trainedOnIpos: number;
   };
 }
 
-export const ACTIVE_MODEL_VERSION = 'v2.1.0-multi-source-ridge';
+export const ACTIVE_MODEL_VERSION = TRAINED_MODEL.version;
 export const REGULATORY_DISCLAIMER =
-  'DISCLAIMER: Grey Market Premium (GMP) is an unofficial, unregulated OTC indicator. Predictions are mathematical estimates based on historical listing patterns and multi-factor econometric modeling. They do not constitute financial advice, SEBI investment recommendations, or guaranteed listing outcomes. Do not make investment decisions solely based on predicted gains.';
+  'DISCLAIMER: Grey Market Premium (GMP) is an unofficial, unregulated OTC indicator. Predictions are statistical estimates from a model trained on past Indian IPO listings, and the range shown is where 90% of past forecast errors fell. They do not constitute financial advice, SEBI investment recommendations, or guaranteed listing outcomes. Do not make investment decisions solely based on predicted gains.';
 
-// Empirically derived regression weights based on Indian mainboard/SME IPO listings (2021-2026)
-const MODEL_WEIGHTS = {
-  intercept: 1.45,
-  w_gmp: 0.52,             // GMP weight (naive GMP is dampened because grey market has liquidity bias)
-  w_qib_log: 7.85,         // Institutional QIB demand is the strongest fundamental anchor
-  w_nii_log: 3.10,         // High Net Worth demand (leveraged funding signal)
-  w_retail_log: 1.25,      // Retail multiple
-  w_issue_size_log: -4.50, // Large issue size penalty (liquidity overhang for mega-issues > 3,000 Cr)
-  w_market_momentum: 1.15, // Secondary market tailwind (Nifty 50 drift)
-  w_sme_premium: 3.50,     // SME scarcity / illiquidity volatility premium
-  residual_sigma: 4.80,    // Standard error for 90% confidence interval
+const FEATURE_LABELS: Record<string, { factor: string; describe: (f: IpoMarketFeatures) => string }> = {
+  gmpPct: { factor: 'GMP slope adjustment', describe: () => 'Learned scaling of the GMP itself' },
+  logSize: {
+    factor: 'Issue size',
+    describe: (f) => (f.issueSizeCr && f.issueSizeCr > 0 ? `Issue size ₹${f.issueSizeCr.toLocaleString('en-IN')} Cr` : 'Issue size not published; typical size used'),
+  },
+  isSme: { factor: 'SME platform', describe: (f) => (f.isSme ? 'Listed on the SME platform' : 'Mainboard issue') },
+  smeGmp: { factor: 'SME × GMP', describe: () => 'How much GMP over- or under-shoots for SME issues' },
+  logTotal: {
+    factor: 'Overall subscription',
+    describe: (f) => `Subscribed ${(f.totalSubscriptionMultiple ?? 0).toFixed(2)}x overall`,
+  },
+  smeLogTotal: { factor: 'SME × subscription', describe: () => 'Extra weight of subscription for SME issues' },
+  undersubscribed: {
+    factor: 'Undersubscribed',
+    describe: (f) => ((f.totalSubscriptionMultiple ?? 0) < 1 ? 'Book not fully subscribed (under 1x)' : 'Book fully subscribed'),
+  },
 };
+
+const impactOf = (v: number): FactorAttribution['impact'] => (v > 0.5 ? 'positive' : v < -0.5 ? 'negative' : 'neutral');
+const fmtPct = (v: number) => `${v > 0 ? '+' : ''}${v}%`;
 
 /**
  * Summarises the GMP quotes actually available (scraped sources only; nothing is synthesised)
@@ -168,9 +191,10 @@ function buildMultiSourceTelemetry(
 }
 
 /**
- * Predict listing gain % using the multi-factor ML model.
- * Considers market subscription, company platform background, issue size absorption,
- * and multi-source GMP predictor services across all lifecycle stages.
+ * Predicts the listing-day gain with the trained model.
+ * Before bidding closes the "pre-bidding" model is used (GMP, size, SME); once it has closed the
+ * "full" model also sees the final subscription. When there is a GMP quote the forecast is GMP plus
+ * the learned correction; without one it is the model trained on IPOs that had no quote.
  */
 export function predictListingGain(features: IpoMarketFeatures): MlListingGainPrediction {
   const {
@@ -183,7 +207,6 @@ export function predictListingGain(features: IpoMarketFeatures): MlListingGainPr
     retailSubscriptionMultiple = 0,
     totalSubscriptionMultiple = 0,
     issueSizeCr,
-    marketMomentumPct = 1.2,
     isSme = false,
     status = 'open',
     listingPrice,
@@ -194,178 +217,85 @@ export function predictListingGain(features: IpoMarketFeatures): MlListingGainPr
   const validPrice = issuePrice > 0 ? issuePrice : 100;
   const naiveGmpGainPct = Number(((gmp / validPrice) * 100).toFixed(2));
 
-  // Determine Lifecycle Stage
   let lifecycleStage: MlListingGainPrediction['lifecycleStage'] = 'BIDDING_ACTIVE';
-  if (status === 'listed') {
-    lifecycleStage = 'LISTED_SECONDARY';
-  } else if (status === 'closed') {
-    lifecycleStage = 'BIDDING_CLOSED';
-  } else if (status === 'upcoming' || (qibSubscriptionMultiple === 0 && niiSubscriptionMultiple === 0 && retailSubscriptionMultiple === 0)) {
+  if (status === 'listed') lifecycleStage = 'LISTED_SECONDARY';
+  else if (status === 'closed') lifecycleStage = 'BIDDING_CLOSED';
+  else if (status === 'upcoming' || (qibSubscriptionMultiple === 0 && niiSubscriptionMultiple === 0 && retailSubscriptionMultiple === 0 && totalSubscriptionMultiple === 0)) {
     lifecycleStage = 'PRE_BIDDING';
   }
+  // The final subscription is only known once bidding has closed; a live, partial book is not
+  // comparable with the final figures the model was trained on.
+  const stage: TrainedStage = lifecycleStage === 'BIDDING_CLOSED' || lifecycleStage === 'LISTED_SECONDARY' ? 'full' : 'pre-bidding';
 
-  // Multi-source GMP Telemetry Synthesis
   const multiSource = buildMultiSourceTelemetry(gmp, validPrice, multiSourceQuotes);
   const consensusGmpPct = multiSource.consensusGainPct > 0 ? multiSource.consensusGainPct : naiveGmpGainPct;
+  const hasGmp = features.hasGmpQuote ?? (gmp !== 0 || (multiSourceQuotes?.length ?? 0) > 0);
 
-  // 1. Grey Market Term (dampened for liquidity bias)
-  const gmpTerm = MODEL_WEIGHTS.w_gmp * consensusGmpPct;
-
-  // 2. Issue Size Absorption Penalty: Issues > 3,000 Cr face institutional absorption drag
-  const normalizedSize = Math.max(10, issueSizeCr || 100);
-  const sizeTerm = MODEL_WEIGHTS.w_issue_size_log * (Math.log10(normalizedSize) - 2.5);
-
-  // 3. Secondary Market Momentum Adjustment
-  const marketTerm = MODEL_WEIGHTS.w_market_momentum * marketMomentumPct;
-
-  // 4. SME Scarcity & Illiquidity Premium
-  const smeTerm = isSme ? MODEL_WEIGHTS.w_sme_premium : 0;
-
-  // 5. Subscription Multiples Terms (Dynamic by Lifecycle)
-  let qibTerm = 0;
-  let niiTerm = 0;
-  let retailTerm = 0;
-  let undersubscriptionPenalty = 0;
-
-  if (lifecycleStage === 'PRE_BIDDING') {
-    // In pre-bidding, institutional book has not opened yet.
-    // We anchor on market consensus, issue size absorption, and platform dynamics.
-    // No undersubscription penalty applies prior to bidding opening.
-    qibTerm = 0;
-    niiTerm = 0;
-    retailTerm = 0;
-  } else {
-    // Book is open or closed: Log-transform multiples to capture diminishing returns
-    qibTerm = MODEL_WEIGHTS.w_qib_log * Math.log1p(Math.max(0, qibSubscriptionMultiple));
-    niiTerm = MODEL_WEIGHTS.w_nii_log * Math.log1p(Math.max(0, niiSubscriptionMultiple));
-    retailTerm = MODEL_WEIGHTS.w_retail_log * Math.log1p(Math.max(0, retailSubscriptionMultiple));
-
-    // Undersubscription penalty: when retail or HNI public interest is low (< 1x), demand dries up on listing day
-    if (retailSubscriptionMultiple > 0 && retailSubscriptionMultiple < 1.0) {
-      undersubscriptionPenalty += (1.0 - retailSubscriptionMultiple) * 5.0;
-    }
-    if (niiSubscriptionMultiple > 0 && niiSubscriptionMultiple < 1.0) {
-      undersubscriptionPenalty += (1.0 - niiSubscriptionMultiple) * 4.0;
-    }
-  }
-
-  // Raw predicted percentage gain
-  let rawPrediction =
-    MODEL_WEIGHTS.intercept +
-    gmpTerm +
-    qibTerm +
-    niiTerm +
-    retailTerm +
-    sizeTerm +
-    marketTerm +
-    smeTerm -
-    undersubscriptionPenalty;
-
-  // In pre-bidding, if GMP is flat/0, predicted listing gain tracks nominal zero drift
-  if (lifecycleStage === 'PRE_BIDDING' && gmp <= 0) {
-    rawPrediction = Math.max(-5, Math.min(2, MODEL_WEIGHTS.intercept + sizeTerm + marketTerm));
-  }
-
-  // Bound predictions within realistic exchange circuit bounds
-  if (isSme) {
-    // SME listing day circuit filter is strictly capped at 20% on BSE/NSE SME, max 90% multi-day
-    rawPrediction = Math.max(-20, Math.min(90, rawPrediction));
-  } else {
-    // Mainboard issues can experience wider listing pops (e.g. Tata Tech +140%, Bajaj HFL +114%)
-    rawPrediction = Math.max(-25, Math.min(150, rawPrediction));
-  }
-
-  const mlPredictedGainPct = Number(rawPrediction.toFixed(2));
+  const t = predictWithTrainedModel(stage, {
+    gmpPct: hasGmp ? consensusGmpPct : null,
+    isSme,
+    issueSizeCr,
+    totalSubscription: totalSubscriptionMultiple,
+  });
+  const mlPredictedGainPct = t.gainPct;
   const predictedListingPrice = Number((validPrice * (1 + mlPredictedGainPct / 100)).toFixed(2));
+  const { stats } = TRAINED_MODEL;
 
-  // 90% Confidence Interval (1.645 * sigma)
-  const zScore = 1.645;
-  const margin = MODEL_WEIGHTS.residual_sigma * zScore;
-  const lowerPct = Number(Math.max(-30, mlPredictedGainPct - margin).toFixed(2));
-  const upperPct = Number((mlPredictedGainPct + margin).toFixed(2));
-
-  // Manipulation Risk Check:
-  // If Naive GMP is > 25% but institutional QIB demand is < 2x (for open/closed), flag potential operator inflation
-  const manipulationRisk =
-    lifecycleStage !== 'PRE_BIDDING'
-      ? naiveGmpGainPct >= 25 && qibSubscriptionMultiple < 2.0
-      : naiveGmpGainPct >= 35 && multiSource.sourceSpreadPct > 20;
-
-  // Factor attributions
   const attributions: FactorAttribution[] = [
     {
-      factor: 'Multi-Source Grey Market Consensus',
-      contributionPct: Number(gmpTerm.toFixed(2)),
-      impact: gmpTerm > 5 ? 'positive' : gmpTerm < 0 ? 'negative' : 'neutral',
-      explanation:
-        gmp > 0
-          ? `Consensus GMP across ${multiSource.sources.length} predictor services is ₹${multiSource.consensusGmp} (${consensusGmpPct}%), moderated for OTC liquidity risk.`
-          : 'No OTC premium recorded. Grey market indicates par listing expectation.',
+      factor: 'Grey market premium (starting point)',
+      contributionPct: t.gmpAnchorPct,
+      impact: impactOf(t.gmpAnchorPct),
+      explanation: hasGmp
+        ? `Latest grey-market quote ₹${multiSource.consensusGmp || gmp} (${fmtPct(Number(consensusGmpPct.toFixed(2)))} of the issue price). In past IPOs this was the strongest single signal, so the forecast starts from it.`
+        : `No grey-market quote. Across ${stats.withoutGmp.n} past IPOs without a quote the median listing gain was ${fmtPct(stats.withoutGmp.medianGain)}, so the forecast starts from 0%.`,
     },
     {
-      factor: 'Institutional QIB Book Anchor',
-      contributionPct: Number(qibTerm.toFixed(2)),
-      impact: qibSubscriptionMultiple >= 10 ? 'positive' : qibSubscriptionMultiple < 1 && lifecycleStage !== 'PRE_BIDDING' ? 'negative' : 'neutral',
-      explanation:
-        lifecycleStage === 'PRE_BIDDING'
-          ? 'Primary bidding window has not opened yet. Institutional book quality weighting will activate upon bidding commencement.'
-          : `QIB book booked at ${qibSubscriptionMultiple.toFixed(2)}x. Institutional book quality is the primary fundamental anchor.`,
+      factor: hasGmp ? 'Historical GMP bias (learned)' : 'No-quote baseline (learned)',
+      contributionPct: t.interceptPct,
+      impact: impactOf(t.interceptPct),
+      explanation: hasGmp
+        ? `Across ${stats.withGmp.n} past IPOs the listing came in a median ${Math.abs(stats.withGmp.medianGainMinusGmp)} points ${stats.withGmp.medianGainMinusGmp < 0 ? 'below' : 'above'} the last GMP before listing.`
+        : 'Constant learned from past IPOs that had no grey-market quote.',
     },
-    {
-      factor: 'HNI & Non-Institutional Leveraged Demand',
-      contributionPct: Number(niiTerm.toFixed(2)),
-      impact: niiSubscriptionMultiple >= 15 ? 'positive' : 'neutral',
-      explanation:
-        lifecycleStage === 'PRE_BIDDING'
-          ? 'HNI bidding awaiting issue open.'
-          : `NII booked at ${niiSubscriptionMultiple.toFixed(2)}x indicates leveraged financing appetite.`,
-    },
-    {
-      factor: 'Issue Size Absorption Friction',
-      contributionPct: Number(sizeTerm.toFixed(2)),
-      impact: sizeTerm < -3 ? 'negative' : 'neutral',
-      explanation: `Total issue size of ₹${normalizedSize.toLocaleString('en-IN')} Cr ${
-        normalizedSize > 3000
-          ? 'requires deep institutional capital absorption, dampening extreme listing spikes.'
-          : 'has a tight float that is easily absorbed by secondary liquidity.'
-      }`,
-    },
-    {
-      factor: 'Platform Float Structure',
-      contributionPct: Number(smeTerm.toFixed(2)),
-      impact: isSme ? 'positive' : 'neutral',
-      explanation: isSme
-        ? 'NSE/BSE SME platform issue. High retail ticket size (min ₹1.1L) and tight public float provide structural scarcity premium.'
-        : 'Mainboard offering with continuous trading and institutional liquidity.',
-    },
-    {
-      factor: 'Secondary Market Sentiment',
-      contributionPct: Number(marketTerm.toFixed(2)),
-      impact: marketMomentumPct >= 1 ? 'positive' : marketMomentumPct < -1 ? 'negative' : 'neutral',
-      explanation: `Broader Nifty benchmark 30-day momentum of ${marketMomentumPct > 0 ? '+' : ''}${marketMomentumPct}% provides macro backdrop.`,
-    },
+    ...t.terms.map((term) => {
+      const label = FEATURE_LABELS[term.feature] ?? { factor: term.feature, describe: () => term.feature };
+      return {
+        factor: label.factor,
+        contributionPct: term.contributionPct,
+        impact: impactOf(term.contributionPct),
+        explanation: `${label.describe(features)}. ${
+          Math.abs(term.contributionPct) < 0.1
+            ? 'Its learned weight is close to zero: in past IPOs it added no accuracy beyond the GMP.'
+            : 'Weight learned from past listings.'
+        }`,
+      };
+    }),
   ];
 
-  // Verdict classification
   let sentimentVerdict: MlListingGainPrediction['sentimentVerdict'] = 'MODERATE_POP';
-  if (mlPredictedGainPct >= 35) {
-    sentimentVerdict = 'STRONG_POP';
-  } else if (mlPredictedGainPct >= 10) {
-    sentimentVerdict = 'MODERATE_POP';
-  } else if (mlPredictedGainPct >= 0) {
-    sentimentVerdict = 'FLAT';
-  } else {
-    sentimentVerdict = 'DISCOUNT_RISK';
-  }
+  if (mlPredictedGainPct >= 35) sentimentVerdict = 'STRONG_POP';
+  else if (mlPredictedGainPct >= 10) sentimentVerdict = 'MODERATE_POP';
+  else if (mlPredictedGainPct >= 0) sentimentVerdict = 'FLAT';
+  else sentimentVerdict = 'DISCOUNT_RISK';
 
-  // Prediction Error for listed issues
-  const actualListingPriceVal = listingPrice;
-  const actualListingGainVal = actualListingGainPct !== undefined
-    ? actualListingGainPct
-    : (actualListingPriceVal && validPrice > 0 ? Number((((actualListingPriceVal - validPrice) / validPrice) * 100).toFixed(2)) : undefined);
-  const predictionErrorPct = actualListingGainVal !== undefined
-    ? Number((actualListingGainVal - mlPredictedGainPct).toFixed(2))
-    : undefined;
+  // A high GMP with a weak institutional book. Only flagged when the QIB figure is actually known.
+  const manipulationRisk =
+    lifecycleStage !== 'PRE_BIDDING'
+      ? naiveGmpGainPct >= 25 && qibSubscriptionMultiple > 0 && qibSubscriptionMultiple < 2.0
+      : naiveGmpGainPct >= 35 && multiSource.sourceSpreadPct > 20;
+
+  const actualListingGainVal =
+    actualListingGainPct !== undefined
+      ? actualListingGainPct
+      : listingPrice && validPrice > 0
+      ? Number((((listingPrice - validPrice) / validPrice) * 100).toFixed(2))
+      : undefined;
+  const predictionErrorPct = actualListingGainVal !== undefined ? Number((actualListingGainVal - mlPredictedGainPct).toFixed(2)) : undefined;
+
+  const m = t.metrics;
+  const modelMae = hasGmp ? m.withGmp.modelMae : m.withoutGmp.modelMae;
+  const baselineMae = hasGmp ? m.withGmp.gmpForecastMae : m.withoutGmp.zeroForecastMae;
 
   return {
     symbol: symbol.toUpperCase(),
@@ -374,29 +304,33 @@ export function predictListingGain(features: IpoMarketFeatures): MlListingGainPr
     naiveGmpGainPct,
     mlPredictedGainPct,
     predictedListingPrice,
-    actualListingPrice: actualListingPriceVal,
+    actualListingPrice: listingPrice,
     actualListingGainPct: actualListingGainVal,
     predictionErrorPct,
     currency: 'INR',
     horizon: 'Listing Day Open (T+3)',
     asOfTimestamp: new Date().toISOString(),
     modelVersion: ACTIVE_MODEL_VERSION,
-    provenance: 'VERIFIED_EXCHANGE_PRIMARY',
+    provenance: 'INVESTORGAIN_LIVE_FEED',
     caveat: REGULATORY_DISCLAIMER,
     confidenceInterval: {
-      lowerPct,
-      upperPct,
-      lowerPrice: Number((validPrice * (1 + lowerPct / 100)).toFixed(2)),
-      upperPrice: Number((validPrice * (1 + upperPct / 100)).toFixed(2)),
+      lowerPct: t.lowerPct,
+      upperPct: t.upperPct,
+      lowerPrice: Number((validPrice * (1 + t.lowerPct / 100)).toFixed(2)),
+      upperPrice: Number((validPrice * (1 + t.upperPct / 100)).toFixed(2)),
     },
     sentimentVerdict,
     manipulationRisk,
     multiSourceConsensus: multiSource,
     attributions,
     benchmarkComparison: {
-      naiveGmpMae: 14.8,
-      mlModelMae: 6.2,
-      errorReductionPct: 58.1,
+      naiveGmpMae: m.withGmp.gmpForecastMae,
+      mlModelMae: modelMae,
+      baselineMae,
+      baselineLabel: hasGmp ? 'GMP' : '0% forecast',
+      errorReductionPct: baselineMae > 0 ? Number((((baselineMae - modelMae) / baselineMae) * 100).toFixed(1)) : 0,
+      testSampleSize: hasGmp ? m.withGmp.n : m.withoutGmp.n,
+      trainedOnIpos: TRAINED_MODEL.sampleSize,
     },
   };
 }
@@ -424,172 +358,28 @@ export function validateIpoFeatures(features: Partial<IpoMarketFeatures>): {
 }
 
 /**
- * Historical validation test dataset comparing Naive GMP vs ML Model predictions.
- * Provenance: Ground-truth NSE/BSE listing day opening prints (2023-2024).
+ * Accuracy of the trained model on the held-out newest 20% of listings (never used in training),
+ * against the plain GMP forecast and a flat 0% forecast. Figures in percentage points of gain.
  */
-export const HISTORICAL_BENCHMARK_SET: Array<{
-  symbol: string;
-  actualListingGainPct: number;
-  naiveGmpGainPct: number;
-  listingDate: string;
-  features: IpoMarketFeatures;
-}> = [
-  {
-    symbol: 'TATATECH',
-    actualListingGainPct: 140.0,
-    naiveGmpGainPct: 100.0,
-    listingDate: '2023-11-30',
-    features: {
-      symbol: 'TATATECH',
-      companyName: 'Tata Technologies Limited',
-      issuePrice: 500,
-      gmp: 500,
-      qibSubscriptionMultiple: 203.4,
-      niiSubscriptionMultiple: 62.1,
-      retailSubscriptionMultiple: 16.5,
-      totalSubscriptionMultiple: 69.4,
-      issueSizeCr: 3042,
-      marketMomentumPct: 3.2,
-      status: 'listed',
-      listingPrice: 1200,
-    },
-  },
-  {
-    symbol: 'BAJAJHFL',
-    actualListingGainPct: 114.2,
-    naiveGmpGainPct: 114.0,
-    listingDate: '2024-09-16',
-    features: {
-      symbol: 'BAJAJHFL',
-      companyName: 'Bajaj Housing Finance Ltd',
-      issuePrice: 70,
-      gmp: 80,
-      qibSubscriptionMultiple: 209.3,
-      niiSubscriptionMultiple: 41.5,
-      retailSubscriptionMultiple: 7.4,
-      totalSubscriptionMultiple: 63.6,
-      issueSizeCr: 6560,
-      marketMomentumPct: 2.5,
-      status: 'listed',
-      listingPrice: 150,
-    },
-  },
-  {
-    symbol: 'HYUNDAI',
-    actualListingGainPct: -1.3,
-    naiveGmpGainPct: 2.5,
-    listingDate: '2024-10-22',
-    features: {
-      symbol: 'HYUNDAI',
-      companyName: 'Hyundai Motor India Ltd',
-      issuePrice: 1960,
-      gmp: 50,
-      qibSubscriptionMultiple: 6.97,
-      niiSubscriptionMultiple: 0.6,
-      retailSubscriptionMultiple: 0.5,
-      totalSubscriptionMultiple: 2.37,
-      issueSizeCr: 27870,
-      marketMomentumPct: -1.8,
-      status: 'listed',
-      listingPrice: 1934,
-    },
-  },
-  {
-    symbol: 'SWIGGY',
-    actualListingGainPct: 7.7,
-    naiveGmpGainPct: 6.4,
-    listingDate: '2024-11-13',
-    features: {
-      symbol: 'SWIGGY',
-      companyName: 'Swiggy Limited',
-      issuePrice: 390,
-      gmp: 25,
-      qibSubscriptionMultiple: 6.02,
-      niiSubscriptionMultiple: 0.41,
-      retailSubscriptionMultiple: 1.14,
-      totalSubscriptionMultiple: 3.59,
-      issueSizeCr: 11327,
-      marketMomentumPct: 0.8,
-      status: 'listed',
-      listingPrice: 420,
-    },
-  },
-];
-
-/**
- * Chronological Train / Validation Split Engine
- * Strictly sorts records by listing date to prevent look-ahead future information leakage.
- */
-export function splitChronological<T extends { listingDate: string }>(
-  dataset: T[],
-  trainRatio: number = 0.5
-): { train: T[]; holdout: T[] } {
-  const sorted = [...dataset].sort(
-    (a, b) => new Date(a.listingDate).getTime() - new Date(b.listingDate).getTime()
-  );
-  const splitIndex = Math.max(1, Math.floor(sorted.length * trainRatio));
+export function computeEvaluationMetrics() {
+  const full = TRAINED_MODEL.stages.full.test;
+  const pre = TRAINED_MODEL.stages['pre-bidding'].test;
   return {
-    train: sorted.slice(0, splitIndex),
-    holdout: sorted.slice(splitIndex),
-  };
-}
-
-/**
- * Computes dynamic out-of-sample MAE and RMSE metrics comparing ML model vs Naive GMP baseline.
- */
-export function computeEvaluationMetrics(
-  dataset: Array<{ features: IpoMarketFeatures; actualListingGainPct: number; naiveGmpGainPct: number }> = HISTORICAL_BENCHMARK_SET
-): {
-  sampleSize: number;
-  naiveGmpMae: number;
-  naiveGmpRmse: number;
-  mlModelMae: number;
-  mlModelRmse: number;
-  errorReductionPct: number;
-} {
-  if (dataset.length === 0) {
-    return {
-      sampleSize: 0,
-      naiveGmpMae: 0,
-      naiveGmpRmse: 0,
-      mlModelMae: 0,
-      mlModelRmse: 0,
-      errorReductionPct: 0,
-    };
-  }
-
-  let naiveAbsSum = 0;
-  let naiveSqSum = 0;
-  let mlAbsSum = 0;
-  let mlSqSum = 0;
-
-  for (const item of dataset) {
-    const pred = predictListingGain(item.features);
-    const naiveError = item.actualListingGainPct - item.naiveGmpGainPct;
-    const mlError = item.actualListingGainPct - pred.mlPredictedGainPct;
-
-    naiveAbsSum += Math.abs(naiveError);
-    naiveSqSum += naiveError * naiveError;
-
-    mlAbsSum += Math.abs(mlError);
-    mlSqSum += mlError * mlError;
-  }
-
-  const n = dataset.length;
-  const naiveMae = Number((naiveAbsSum / n).toFixed(2));
-  const naiveRmse = Number(Math.sqrt(naiveSqSum / n).toFixed(2));
-  const mlMae = Number((mlAbsSum / n).toFixed(2));
-  const mlRmse = Number(Math.sqrt(mlSqSum / n).toFixed(2));
-  const errorReductionPct =
-    naiveMae > 0 ? Number((((naiveMae - mlMae) / naiveMae) * 100).toFixed(2)) : 0;
-
-  return {
-    sampleSize: n,
-    naiveGmpMae: naiveMae,
-    naiveGmpRmse: naiveRmse,
-    mlModelMae: mlMae,
-    mlModelRmse: mlRmse,
-    errorReductionPct,
+    trainedOnIpos: TRAINED_MODEL.sampleSize,
+    dataRange: TRAINED_MODEL.dataRange,
+    split: TRAINED_MODEL.split,
+    sampleSize: full.all.n,
+    naiveGmpMae: full.all.withGmp.gmpForecastMae,
+    mlModelMaeOnGmpRows: full.all.withGmp.modelMae,
+    mlModelMae: full.all.modelMae,
+    mlModelRmse: full.all.modelRmse,
+    zeroForecastMae: full.all.zeroForecastMae,
+    errorReductionVsGmpPct: Number(
+      (((full.all.withGmp.gmpForecastMae - full.all.withGmp.modelMae) / full.all.withGmp.gmpForecastMae) * 100).toFixed(1)
+    ),
+    directionHitPct: full.all.directionHitPct,
+    bySegment: { mainboard: full.mainboard, sme: full.sme },
+    preBidding: pre.all,
   };
 }
 
@@ -615,82 +405,30 @@ export interface PredictedGmpResult {
 }
 
 /**
- * Predicts expected Grey Market Premium (GMP) and listing gain % for Open or Upcoming IPOs
- * where live OTC desk grey quotes are unquoted, missing, or flat zero.
+ * Expected listing gain for an open or upcoming IPO that has no grey-market quote, from the
+ * trained model. In past listings IPOs without a quote listed close to flat, so this usually
+ * returns 0% and isAiPredicted: false: callers then keep showing "no GMP" instead of a made-up one.
  */
 export function predictGmpForIpo(params: GmpPredictionParams): PredictedGmpResult {
   const p = Math.max(1, params.price || 100);
-  const isSme = params.series === 'SME' || /sme/i.test(params.companyName || '');
-  const isDebt = params.series === 'DEBT';
-
-  if (isDebt) {
-    return {
-      predictedGmp: 0,
-      predictedGainPct: 0,
-      isAiPredicted: false,
-      predictedListingPrice: p,
-      sentiment: 'FLAT',
-    };
+  const isSme = params.series === 'SME';
+  if (params.series === 'DEBT') {
+    return { predictedGmp: 0, predictedGainPct: 0, isAiPredicted: false, predictedListingPrice: p, sentiment: 'FLAT' };
   }
-
-  // 1. Base econometric intercept
-  let baseGainPct = 7.5; // Baseline Indian primary market historical average
-
-  // 2. SME platform premium vs Mainboard
-  if (isSme) {
-    // SME issues feature high retail/HNI bid clustering and tight float (~₹20-50 Cr)
-    baseGainPct += 8.0; // 15.5% base
-  } else {
-    // Mainboard scale
-    const size = params.issueSizeCr || 500;
-    if (size < 500) {
-      baseGainPct += 4.0;
-    } else if (size > 3000) {
-      baseGainPct -= 2.5; // Large supply drag
-    }
-  }
-
-  // 3. Sector sentiment boost
-  const nameUpper = (params.companyName || params.symbol || '').toUpperCase();
-  if (/GREEN|SOLAR|RENEWABLE|EV|ELECTRIC|CLEAN|HYDROGEN|ENERGY/i.test(nameUpper)) {
-    baseGainPct += 4.5;
-  } else if (/TECH|DEFENCE|AI|SEMICONDUCTOR|DATA|SOFTWARE/i.test(nameUpper)) {
-    baseGainPct += 5.0;
-  } else if (/FINTECH|FINANCE|HEALTHCARE|PHARMA|BIO/i.test(nameUpper)) {
-    baseGainPct += 3.0;
-  }
-
-  // 4. Live subscription traction (if bidding is underway)
-  const totalSub = params.currentSubscription || 0;
-  const qibSub = params.qibSubscription || 0;
-
-  if (totalSub > 0) {
-    if (totalSub >= 10) baseGainPct += Math.min(25, totalSub * 0.4);
-    else if (totalSub >= 2) baseGainPct += (totalSub - 1) * 2.0;
-    else if (totalSub < 0.8 && params.status === 'Open') baseGainPct -= 3.0;
-  }
-  if (qibSub > 2) {
-    baseGainPct += Math.min(20, qibSub * 1.5);
-  }
-
-  // Bound predicted percentage gain realistically
-  const minGain = isSme ? 5.0 : 2.5;
-  const maxGain = isSme ? 45.0 : 85.0;
-  const finalGainPct = Number(Math.max(minGain, Math.min(maxGain, baseGainPct)).toFixed(1));
-
-  // Compute Rupee GMP
-  const rawGmp = (p * finalGainPct) / 100;
-  const predictedGmp = Math.max(1, Math.round(rawGmp));
-  const predictedListingPrice = Math.round((p + predictedGmp) * 100) / 100;
-
-  const sentiment: 'STRONG_POP' | 'MODERATE_POP' | 'FLAT' | 'DISCOUNT_RISK' =
-    finalGainPct >= 20 ? 'STRONG_POP' : finalGainPct >= 8 ? 'MODERATE_POP' : 'FLAT';
-
+  const closed = params.status === 'Closed';
+  const t = predictWithTrainedModel(closed ? 'full' : 'pre-bidding', {
+    gmpPct: null,
+    isSme,
+    issueSizeCr: params.issueSizeCr,
+    totalSubscription: closed ? params.currentSubscription : null,
+  });
+  const predictedGmp = Math.round((p * t.gainPct) / 100);
+  const predictedGainPct = Number(t.gainPct.toFixed(1));
   return {
     predictedGmp,
-    predictedGainPct: finalGainPct,
-    isAiPredicted: true,
-    predictedListingPrice,
-    sentiment,
+    predictedGainPct,
+    isAiPredicted: predictedGmp !== 0,
+    predictedListingPrice: Math.round((p + predictedGmp) * 100) / 100,
+    sentiment: predictedGainPct >= 20 ? 'STRONG_POP' : predictedGainPct >= 8 ? 'MODERATE_POP' : predictedGainPct >= 0 ? 'FLAT' : 'DISCOUNT_RISK',
   };
 }

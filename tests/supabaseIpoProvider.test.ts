@@ -64,8 +64,10 @@ describe('Supabase IPO read path', () => {
     expect(unknown.hasSubscriptionData).toBe(false);
     expect(unknown.hasGmpData).toBe(false);
     expect(unknown.registrar).toBe('—');
-    // No market GMP for an upcoming issue: AI estimate, always labelled as such.
-    expect(unknown.isAiPredictedGmp).toBe(true);
+    // No market GMP for an upcoming issue: past IPOs without a quote listed close to flat, so the
+    // trained model gives no estimate and the GMP stays "not quoted" rather than an invented one.
+    expect(unknown.isAiPredictedGmp).toBe(false);
+    expect(unknown.gmp).toBe(0);
   });
 
   it('leaves DRHP filings without dates out of the market lists', async () => {

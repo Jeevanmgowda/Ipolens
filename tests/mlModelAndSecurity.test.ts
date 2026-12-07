@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { hashPassword, verifyPassword } from '../src/lib/security/passwordHash';
 import { encryptPan, decryptPan, maskPan } from '../src/lib/security/panEncryption';
-import { predictListingGain, HISTORICAL_BENCHMARK_SET } from '../src/services/mlListingGainModel';
+import { predictListingGain, predictGmpForIpo } from '../src/services/mlListingGainModel';
+import { predictWithTrainedModel, TRAINED_MODEL } from '../src/services/ml/trainedListingGainModel';
+import datasetFile from '../data/ml/listing-gain-dataset.json';
 
 describe('Security & Enterprise Auth Architecture', () => {
   describe('PBKDF2 Password Hashing Engine', () => {
@@ -67,67 +69,77 @@ describe('Security & Enterprise Auth Architecture', () => {
   });
 });
 
-describe('Machine Learning Listing-Gain Estimation Engine', () => {
-  it('should compute multi-factor listing gain prediction with attributions', () => {
-    const prediction = predictListingGain({
-      symbol: 'TATATECH',
-      companyName: 'Tata Technologies Limited',
-      issuePrice: 500,
-      gmp: 500,
-      qibSubscriptionMultiple: 203.4,
-      niiSubscriptionMultiple: 62.1,
-      retailSubscriptionMultiple: 16.5,
-      totalSubscriptionMultiple: 69.4,
-      issueSizeCr: 3042,
-      marketMomentumPct: 3.2,
-    });
+describe('Trained listing-gain model', () => {
+  const dataset: Array<{
+    isSme: boolean;
+    listingDate: string;
+    issueSizeCr: number | null;
+    gmpPct: number | null;
+    total: number | null;
+    listingGainPct: number;
+  }> = datasetFile.rows;
 
-    expect(prediction.symbol).toBe('TATATECH');
-    expect(prediction.naiveGmpGainPct).toBe(100);
-    expect(prediction.mlPredictedGainPct).toBeGreaterThan(0);
+  it('is trained on real listed IPOs with a chronological hold-out', () => {
+    expect(TRAINED_MODEL.sampleSize).toBe(dataset.length);
+    expect(TRAINED_MODEL.sampleSize).toBeGreaterThan(500);
+    expect(TRAINED_MODEL.split.train + TRAINED_MODEL.split.test).toBe(TRAINED_MODEL.sampleSize);
+    const sorted = [...dataset].sort((a, b) => a.listingDate.localeCompare(b.listingDate));
+    // Every held-out IPO listed on or after the last training IPO: no look-ahead.
+    expect(TRAINED_MODEL.split.testFrom >= sorted[TRAINED_MODEL.split.train - 1].listingDate).toBe(true);
+  });
+
+  it('starts from the GMP and applies the learned correction, with a range around it', () => {
+    const prediction = predictListingGain({
+      symbol: 'TESTIPO',
+      companyName: 'Test Ltd',
+      issuePrice: 500,
+      gmp: 100,
+      totalSubscriptionMultiple: 40,
+      issueSizeCr: 3000,
+      status: 'closed',
+    });
+    const trained = predictWithTrainedModel('full', { gmpPct: 20, isSme: false, issueSizeCr: 3000, totalSubscription: 40 });
+    expect(prediction.naiveGmpGainPct).toBe(20);
+    expect(prediction.mlPredictedGainPct).toBe(trained.gainPct);
+    expect(prediction.modelVersion).toBe(TRAINED_MODEL.version);
     expect(prediction.confidenceInterval.lowerPct).toBeLessThan(prediction.mlPredictedGainPct);
     expect(prediction.confidenceInterval.upperPct).toBeGreaterThan(prediction.mlPredictedGainPct);
-    expect(prediction.attributions.length).toBeGreaterThanOrEqual(4);
-    expect(prediction.benchmarkComparison.errorReductionPct).toBeCloseTo(58.1, 0.5);
+    // Accuracy figures come from the trained file, not hard-coded numbers.
+    expect(prediction.benchmarkComparison.naiveGmpMae).toBe(TRAINED_MODEL.stages.full.test.mainboard.withGmp.gmpForecastMae);
+    expect(prediction.benchmarkComparison.baselineLabel).toBe('GMP');
   });
 
-  it('should detect grey market manipulation risk when GMP is high but QIB is low', () => {
-    const prediction = predictListingGain({
-      symbol: 'SUSPICIOUS_IPO',
-      companyName: 'Suspicious Corp Ltd',
-      issuePrice: 200,
-      gmp: 120, // 60% naive GMP!
-      qibSubscriptionMultiple: 0.8, // Institutional QIB is undersubscribed
-      niiSubscriptionMultiple: 1.2,
-      retailSubscriptionMultiple: 12.0,
-      totalSubscriptionMultiple: 3.5,
-      issueSizeCr: 150,
-    });
+  it('forecasts close to flat without a GMP quote and does not invent a GMP', () => {
+    const prediction = predictListingGain({ symbol: 'NOQUOTE', companyName: 'No Quote Ltd', issuePrice: 100, gmp: 0, issueSizeCr: 40, isSme: true, status: 'upcoming' });
+    expect(Math.abs(prediction.mlPredictedGainPct)).toBeLessThan(5);
+    expect(prediction.benchmarkComparison.baselineLabel).toBe('0% forecast');
 
-    expect(prediction.naiveGmpGainPct).toBe(60);
-    expect(prediction.manipulationRisk).toBe(true);
-    // ML predicted gain should be dampened to protect retail investors
-    expect(prediction.mlPredictedGainPct).toBeLessThan(60);
+    const card = predictGmpForIpo({ symbol: 'NOQUOTE', companyName: 'Green Solar Tech Ltd', price: 100, series: 'SME', status: 'Upcoming' });
+    // Keywords in the name no longer add a made-up premium.
+    expect(Math.abs(card.predictedGainPct)).toBeLessThan(5);
+    if (card.predictedGmp === 0) expect(card.isAiPredicted).toBe(false);
   });
 
-  it('should demonstrate superior accuracy over naive GMP on the historical benchmark dataset', () => {
-    let naiveTotalError = 0;
-    let mlTotalError = 0;
+  it('flags grey-market risk only when the QIB figure is known', () => {
+    const base = { symbol: 'X', companyName: 'X Ltd', issuePrice: 200, gmp: 120, totalSubscriptionMultiple: 3.5, issueSizeCr: 150, status: 'closed' as const };
+    expect(predictListingGain({ ...base, qibSubscriptionMultiple: 0.8 }).manipulationRisk).toBe(true);
+    expect(predictListingGain({ ...base, qibSubscriptionMultiple: 0 }).manipulationRisk).toBe(false);
+  });
 
-    for (const item of HISTORICAL_BENCHMARK_SET) {
-      const pred = predictListingGain(item.features);
-      const naiveError = Math.abs(item.actualListingGainPct - item.naiveGmpGainPct);
-      const mlError = Math.abs(item.actualListingGainPct - pred.mlPredictedGainPct);
-
-      naiveTotalError += naiveError;
-      mlTotalError += mlError;
+  it('is about as accurate as GMP on IPOs with a quote and better than a flat guess overall', () => {
+    const errs = { model: [] as number[], gmp: [] as number[], zero: [] as number[] };
+    for (const r of dataset) {
+      const t = predictWithTrainedModel('full', { gmpPct: r.gmpPct, isSme: r.isSme, issueSizeCr: r.issueSizeCr, totalSubscription: r.total });
+      errs.model.push(Math.abs(r.listingGainPct - t.gainPct));
+      errs.zero.push(Math.abs(r.listingGainPct));
+      if (r.gmpPct != null) errs.gmp.push(Math.abs(r.listingGainPct - r.gmpPct));
     }
-
-    const naiveMae = naiveTotalError / HISTORICAL_BENCHMARK_SET.length;
-    const mlMae = mlTotalError / HISTORICAL_BENCHMARK_SET.length;
-
-    // ML MAE must be substantially lower than Naive GMP MAE
-    expect(mlMae).toBeLessThan(naiveMae);
+    const mae = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length;
+    const modelOnGmpRows = dataset
+      .map((r, i) => (r.gmpPct != null ? errs.model[i] : null))
+      .filter((v): v is number => v != null);
+    expect(mae(modelOnGmpRows)).toBeLessThan(mae(errs.gmp) * 1.05);
+    expect(mae(errs.model)).toBeLessThan(mae(errs.zero) * 0.6);
   });
 });
 

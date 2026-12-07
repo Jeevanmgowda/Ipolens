@@ -173,10 +173,13 @@ export class NSEIPOProvider implements IPODataProvider {
                 currentSubscription: u.subscriptionTotal || 0,
                 status: statusStr,
               });
-              finalGmp = mlPred.predictedGmp;
-              finalGmpPercent = mlPred.predictedGainPct;
-              isAiPredicted = true;
-              predListingPrice = mlPred.predictedListingPrice;
+              // Only when the trained model has a real basis; otherwise the GMP stays "not quoted".
+              if (mlPred.isAiPredicted) {
+                finalGmp = mlPred.predictedGmp;
+                finalGmpPercent = mlPred.predictedGainPct;
+                isAiPredicted = true;
+                predListingPrice = mlPred.predictedListingPrice;
+              }
             }
 
             const uLot = (u.lotSize && u.lotSize > 0 && !(u.lotSize === 14 && maxPrice < 700 && uSeries === 'EQ'))
@@ -349,7 +352,7 @@ export class NSEIPOProvider implements IPODataProvider {
       let isAiPredictedGmp = false;
       let predictedListingPrice: number | undefined = undefined;
 
-      // For Open and Upcoming IPOs: if live OTC desk grey quote is missing or 0, predict using ML model!
+      // For Open and Upcoming IPOs with no grey-market quote, ask the trained model.
       if (!isDebt && !isActuallyListed && (status === 'Open' || status === 'Upcoming') && gmp <= 0) {
         const mlPred = predictGmpForIpo({
           symbol: raw.symbol,
@@ -363,10 +366,13 @@ export class NSEIPOProvider implements IPODataProvider {
           niiSubscription: niiSub,
           status,
         });
-        gmp = mlPred.predictedGmp;
-        gmpPercent = mlPred.predictedGainPct;
-        isAiPredictedGmp = true;
-        predictedListingPrice = mlPred.predictedListingPrice;
+        // Only when the trained model has a real basis; otherwise the GMP stays "not quoted".
+        if (mlPred.isAiPredicted) {
+          gmp = mlPred.predictedGmp;
+          gmpPercent = mlPred.predictedGainPct;
+          isAiPredictedGmp = true;
+          predictedListingPrice = mlPred.predictedListingPrice;
+        }
       }
 
       const effectiveRemainingTime = isActuallyListed
@@ -538,7 +544,7 @@ export class NSEIPOProvider implements IPODataProvider {
         }
       }
 
-      // 4. Guaranteed ML GMP Prediction Pass for All Primary Open & Upcoming IPOs
+      // 4. Trained-model estimate for open and upcoming IPOs with no grey-market quote
       for (const item of deduplicatedItems) {
         const isListed = isIpoListed(item);
         if (!isListed && item.series !== 'DEBT' && (!item.gmp || item.gmp <= 0)) {

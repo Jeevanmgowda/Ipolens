@@ -392,7 +392,9 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
           >
             <Brain className="w-3.5 h-3.5" />
             <span>ML Gain Model</span>
-            <span className="px-1 py-0.2 rounded bg-emerald-400/20 text-emerald-300 text-[11px] ml-0.5 font-semibold">58% Better</span>
+            <span className="px-1 py-0.2 rounded bg-emerald-400/20 text-emerald-300 text-[11px] ml-0.5 font-semibold">
+              {mlPrediction.benchmarkComparison.trainedOnIpos.toLocaleString('en-IN')} IPOs
+            </span>
           </button>
 
           <button
@@ -954,7 +956,8 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     </div>
                   </div>
                   <p className="text-[11px] text-slate-500 mt-3 border-t border-white/5 pt-2">
-                    Prone to operator circular trading and thin liquidity skew. Historical Mean Absolute Error (MAE): <strong className="text-amber-300">14.2%</strong>.
+                    Unofficial and thinly traded. Average miss when used as the forecast for recent IPOs:{' '}
+                    <strong className="text-amber-300">{mlPrediction.benchmarkComparison.naiveGmpMae} pts</strong>.
                   </p>
                 </div>
 
@@ -964,7 +967,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     <div className="flex items-center justify-between">
                       <span className="text-xs text-emerald-300 font-semibold flex items-center gap-1.5">
                         <Brain className="w-4 h-4 text-emerald-400" />
-                        IPOLENS ML Multi-Factor Model
+                        IPOLENS Trained Model
                       </span>
                       <span className={`text-[11px] px-2 py-0.5 rounded font-mono font-semibold ${
                         mlPrediction.sentimentVerdict === 'STRONG_POP'
@@ -996,12 +999,13 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="mt-3 border-t border-white/5 pt-2 flex items-center justify-between text-[11px]">
+                  <div className="mt-3 border-t border-white/5 pt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px]">
                     <span className="text-slate-400">
-                      90% CI: <strong className="text-emerald-300 font-mono">₹{mlPrediction.confidenceInterval.lowerPrice} - ₹{mlPrediction.confidenceInterval.upperPrice}</strong>
+                      90% range: <strong className="text-emerald-300 font-mono">₹{mlPrediction.confidenceInterval.lowerPrice} - ₹{mlPrediction.confidenceInterval.upperPrice}</strong>
                     </span>
-                    <span className="text-emerald-400 font-semibold font-mono">
-                      MAE: {mlPrediction.benchmarkComparison.mlModelMae}% ({mlPrediction.benchmarkComparison.errorReductionPct}% error reduction)
+                    <span className="text-slate-300 font-mono">
+                      Avg miss {mlPrediction.benchmarkComparison.mlModelMae} pts vs {mlPrediction.benchmarkComparison.baselineLabel}{' '}
+                      {mlPrediction.benchmarkComparison.baselineMae} pts
                     </span>
                   </div>
                 </div>
@@ -1014,7 +1018,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                   <div>
                     <p className="font-semibold text-rose-200">Grey Market Disconnect / Operator Risk Detected</p>
                     <p className="text-rose-300/80 mt-1">
-                      Grey market premium is abnormally high (+{mlPrediction.naiveGmpGainPct}%) despite low institutional QIB bid intensity ({qibSub.toFixed(1)}x). The ML model has penalized listing expectations to mitigate post-listing distribution traps.
+                      Grey market premium is abnormally high (+{mlPrediction.naiveGmpGainPct}%) despite low institutional QIB bid intensity ({qibSub.toFixed(1)}x). Treat the grey-market figure with extra caution.
                     </p>
                   </div>
                 </div>

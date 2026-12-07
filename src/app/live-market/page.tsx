@@ -180,7 +180,7 @@ export default function LiveMarketPage() {
         }
       }
 
-      // Guaranteed ML GMP prediction for open and upcoming IPOs
+      // Trained-model estimate for open and upcoming IPOs with no grey-market quote
       for (const ipo of uniqueList) {
         const eff = getEffectiveIpoStatus(ipo);
         if (eff !== 'listed' && ipo.series !== 'DEBT' && !ipo.hasGmpData && !ipo.isAiPredictedGmp && (!ipo.gmp || ipo.gmp <= 0) && ipo.priceHigh > 0) {
