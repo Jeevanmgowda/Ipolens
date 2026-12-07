@@ -74,6 +74,7 @@ describe('Trained listing-gain model', () => {
     isSme: boolean;
     listingDate: string;
     issueSizeCr: number | null;
+    issuePrice: number;
     gmpPct: number | null;
     total: number | null;
     listingGainPct: number;
@@ -98,7 +99,7 @@ describe('Trained listing-gain model', () => {
       issueSizeCr: 3000,
       status: 'closed',
     });
-    const trained = predictWithTrainedModel('full', { gmpPct: 20, isSme: false, issueSizeCr: 3000, totalSubscription: 40 });
+    const trained = predictWithTrainedModel('full', { gmpPct: 20, isSme: false, issueSizeCr: 3000, issuePrice: 500, totalSubscription: 40 });
     expect(prediction.naiveGmpGainPct).toBe(20);
     expect(prediction.mlPredictedGainPct).toBe(trained.gainPct);
     expect(prediction.modelVersion).toBe(TRAINED_MODEL.version);
@@ -129,7 +130,7 @@ describe('Trained listing-gain model', () => {
   it('is about as accurate as GMP on IPOs with a quote and better than a flat guess overall', () => {
     const errs = { model: [] as number[], gmp: [] as number[], zero: [] as number[] };
     for (const r of dataset) {
-      const t = predictWithTrainedModel('full', { gmpPct: r.gmpPct, isSme: r.isSme, issueSizeCr: r.issueSizeCr, totalSubscription: r.total });
+      const t = predictWithTrainedModel('full', { gmpPct: r.gmpPct, isSme: r.isSme, issueSizeCr: r.issueSizeCr, issuePrice: r.issuePrice, totalSubscription: r.total });
       errs.model.push(Math.abs(r.listingGainPct - t.gainPct));
       errs.zero.push(Math.abs(r.listingGainPct));
       if (r.gmpPct != null) errs.gmp.push(Math.abs(r.listingGainPct - r.gmpPct));
@@ -140,6 +141,36 @@ describe('Trained listing-gain model', () => {
       .filter((v): v is number => v != null);
     expect(mae(modelOnGmpRows)).toBeLessThan(mae(errs.gmp) * 1.05);
     expect(mae(errs.model)).toBeLessThan(mae(errs.zero) * 0.6);
+  });
+
+  it('gives each IPO its own correction and range instead of one fixed offset from GMP', () => {
+    const corrections = new Set<number>();
+    const widths = new Set<number>();
+    for (const r of dataset.slice(-120)) {
+      if (r.gmpPct == null) continue;
+      const t = predictWithTrainedModel('full', { gmpPct: r.gmpPct, isSme: r.isSme, issueSizeCr: r.issueSizeCr, issuePrice: r.issuePrice, totalSubscription: r.total });
+      corrections.add(Math.round((t.gainPct - r.gmpPct) * 10));
+      widths.add(Math.round(t.upperPct - t.lowerPct));
+    }
+    expect(corrections.size).toBeGreaterThan(10);
+    expect(widths.size).toBeGreaterThan(5);
+  });
+
+  it('explains the forecast with attributions that add up to it', () => {
+    const p = predictListingGain({
+      symbol: 'SUM', companyName: 'Sum Ltd', issuePrice: 250, gmp: 40, issueSizeCr: 900, totalSubscriptionMultiple: 60, status: 'closed',
+    });
+    const total = p.attributions.reduce((s, a) => s + a.contributionPct, 0);
+    expect(Math.abs(total - p.mlPredictedGainPct)).toBeLessThan(0.1);
+    expect(p.attributions.map((a) => a.factor)).toEqual(
+      expect.arrayContaining(['GMP level effect', 'Issue size', 'Issue price', 'Overall subscription'])
+    );
+  });
+
+  it('beats plain GMP on held-out IPOs with a quote before bidding closes', () => {
+    const t = TRAINED_MODEL.stages['pre-bidding'].test.all;
+    expect(t.withGmp.modelMae).toBeLessThan(t.withGmp.gmpForecastMae);
+    expect(t.rangeCoveragePct).toBeGreaterThan(80);
   });
 });
 
