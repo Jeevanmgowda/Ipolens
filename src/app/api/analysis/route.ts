@@ -212,7 +212,10 @@ export async function POST(request: Request) {
       const uploadLimited = await consumeAiQuota(access.user);
       if (uploadLimited) return uploadLimited;
 
-      const estimatedPageCount = Math.max(1, Math.ceil(documentText.length / 1500));
+      // The browser sends the real page count when it extracted a large PDF's text itself.
+      const sentPages = Number(formData.get('pageCount'));
+      const estimatedPageCount =
+        Number.isInteger(sentPages) && sentPages > 0 && sentPages <= 5000 ? sentPages : Math.max(1, Math.ceil(documentText.length / 1500));
 
       if (question) {
         const qaResult = await answerDrhpQuestion(symbol, question, documentText, userId);

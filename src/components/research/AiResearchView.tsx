@@ -16,6 +16,7 @@ import { isListingDatePast, isBiddingClosed, isBiddingStarted } from '@/lib/util
 import { isSameIpo } from '@/lib/utils/ipoDeduplication';
 import { mergeIpoFeeds } from '@/lib/utils/mergeIpoFeeds';
 import { IpoLogo } from '@/components/ui/IpoLogo';
+import { prepareProspectusUpload, readApiJson } from '@/lib/client/prospectusUpload';
 import {
   ScanSearch,
   TrendingUp,
@@ -237,7 +238,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
         }),
       });
 
-      const json = await res.json();
+      const json = await readApiJson<any>(res); // eslint-disable-line @typescript-eslint/no-explicit-any
       if (res.status === 202 && json.state === 'PROCESSING') {
         // The RHP/DRHP is being fetched and analysed on the server: show progress and wait for it.
         setResult(json.previous ?? null);
@@ -376,17 +377,20 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
     setError(null);
 
     try {
+      // Large PDFs are read here and only their text is uploaded (the host caps uploads at 4.5 MB).
+      const prepared = await prepareProspectusUpload(file);
       const formData = new FormData();
-      formData.append('file', file);
+      formData.append('file', prepared.file);
       formData.append('symbol', symbol || file.name.split('.')[0].toUpperCase().slice(0, 10));
       formData.append('companyName', companyName || file.name.replace(/\.[^/.]+$/, ''));
+      if (prepared.pageCount) formData.append('pageCount', String(prepared.pageCount));
 
       const res = await fetch('/api/analysis', {
         method: 'POST',
         body: formData,
       });
 
-      const json = await res.json();
+      const json = await readApiJson<{ success?: boolean; data?: DrhpAnalysisResult; error?: string }>(res);
       if (json.success && json.data) {
         setResult(json.data);
         if (json.data.qaHistory && Array.isArray(json.data.qaHistory)) {
@@ -421,7 +425,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
         }),
       });
 
-      const json = await res.json();
+      const json = await readApiJson<any>(res); // eslint-disable-line @typescript-eslint/no-explicit-any
       if (json.success && json.data) {
         setQaHistory((prev) => [
           ...prev,
