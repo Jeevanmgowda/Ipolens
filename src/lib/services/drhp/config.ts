@@ -40,7 +40,7 @@ export function env(): DrhpConfig {
     DRHP_AUTO_DAILY_LIMIT: Number.isInteger(limit) && limit >= 0 ? Math.min(limit, 200) : 5,
     DRHP_ONDEMAND_DAILY_LIMIT: (() => {
       const n = Number(process.env.DRHP_ONDEMAND_DAILY_LIMIT);
-      return Number.isInteger(n) && n >= 0 ? Math.min(n, 500) : 20;
+      return Number.isInteger(n) && n >= 0 ? Math.min(n, 500) : 35;
     })(),
     DRHP_LLM_PROVIDER: (['groq', 'gemini'] as const).find((p) => p === process.env.DRHP_LLM_PROVIDER) ?? 'auto',
     GROQ_API_KEY: process.env.GROQ_API_KEY?.trim() || undefined,
