@@ -7,6 +7,8 @@ export const FINAL_STATUSES: ReadonlySet<AllotmentStatus> = new Set(['ALLOTTED',
 
 export type AllotmentErrorCode =
   | 'NOT_PUBLISHED'
+  /** Final NOT_ALLOTTED answer where the registrar holds no application for this PAN at all. */
+  | 'NO_APPLICATION'
   | 'DIRECT_QUERY_DISABLED'
   | 'UNSUPPORTED_REGISTRAR'
   | 'COMPANY_NOT_FOUND'

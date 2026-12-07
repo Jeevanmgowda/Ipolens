@@ -3,7 +3,6 @@ import fs from 'fs';
 import path from 'path';
 import { createSession } from '@/lib/security/session';
 import { registeredUsersStore, registerOrLoginWithGoogle } from '@/services/authStore';
-import { POST as optimizePost } from '@/app/api/pans/optimize-allocation/route';
 import { GET as pansGet, POST as pansPost } from '@/app/api/pans/route';
 import {
   GET as applicationsGet,
@@ -48,34 +47,7 @@ afterEach(() => {
   }
 });
 
-describe('R2 / C2: optimize-allocation is login-only and uses the caller\'s own PANs', () => {
-  const optimizeBody = { symbol: 'TESTIPO', price: 100, lotSize: 150, totalBudget: 100000 };
-
-  it('returns 401 without a session', async () => {
-    const res = await optimizePost(jsonRequest('http://localhost/api/pans/optimize-allocation', 'POST', optimizeBody));
-    expect(res.status).toBe(401);
-  });
-
-  it('never returns another user\'s family members', async () => {
-    const alice = await sessionFor('r2.alice@gmail.com');
-    const bob = await sessionFor('r2.bob@gmail.com');
-    await addPan(alice, 'Alice Secret Relative', 'ALIZE1234F');
-
-    const res = await optimizePost(jsonRequest('http://localhost/api/pans/optimize-allocation', 'POST', optimizeBody, bob));
-    expect(res.status).toBe(200);
-    expect(JSON.stringify(await res.json())).not.toContain('Alice Secret Relative');
-  });
-
-  it('ignores PAN profiles sent by the client', async () => {
-    const bob = await sessionFor('r2.bob@gmail.com');
-    const forged = [{ id: 'pan_forged', name: 'Forged Holder', relationship: 'Self', pan: 'FORGE****F', broker: 'X', createdAt: new Date().toISOString() }];
-
-    const res = await optimizePost(
-      jsonRequest('http://localhost/api/pans/optimize-allocation', 'POST', { ...optimizeBody, pans: forged }, bob)
-    );
-    expect(JSON.stringify(await res.json())).not.toContain('Forged Holder');
-  });
-
+describe('R2 / C2: no anonymous cross-user PAN routes remain', () => {
   it('removes the unauthenticated multi-scan route', () => {
     const routeFile = path.resolve(__dirname, '../src/app/api/allotment/multi-scan/route.ts');
     expect(fs.existsSync(routeFile)).toBe(false);

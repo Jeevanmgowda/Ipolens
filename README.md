@@ -97,7 +97,8 @@ Only the **Required** rows are needed to run the app; everything else turns a fe
 | Variable | Needed for | Default |
 | :--- | :--- | :--- |
 | `REGISTRAR_LINK_WATCH` | Every 30 min on allotment day (from 10:00 IST), check the public company lists of MUFG Intime, KFintech and Bigshare (issuer names only, no PAN) and alert followers when an IPO appears, meaning its allotment link is open. `false` sends only the 6 PM IST fallback alert. | `true` |
-| `REGISTRAR_DIRECT_QUERY` | `true` lets IPOLENS query Link Intime, KFintech and Bigshare directly. Leave `false` until real-response fixtures are captured. | `false` (registrar deep links) |
+| `REGISTRAR_DIRECT_QUERY` | `true` lets IPOLENS query Link Intime, KFintech and Bigshare directly, including the automatic look-up of saved PANs (for users who turn it on in My results) once an IPO's allotment link opens. Leave `false` until real-response fixtures are captured. | `false` (registrar deep links) |
+| `ALLOTMENT_SCAN_BUDGET` | Saved-PAN registrar look-ups per 30-minute allotment cycle, across all users. `0` turns the saved-PAN scan off. | `200` |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Browser push alerts (private key is *secret*). Generate with `npx web-push generate-vapid-keys`. | push off |
 | `VAPID_SUBJECT` | Contact for push services (`mailto:` or URL). | `mailto:alerts@ipolens.invalid` |
 

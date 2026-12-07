@@ -4,53 +4,53 @@ import type { AdapterOutcome, RegistrarAdapter } from './types';
 
 const cfg = REGISTRAR_CONFIG.kfintech;
 
-/** Random first mirror, one failover to the other (spec: "try the other once before falling back"). */
-export function mirrorOrder(random: () => number = Math.random): string[] {
-  const mirrors = [...cfg.mirrors];
-  if (random() < 0.5) mirrors.reverse();
-  return mirrors;
+/** Reads the issuer list ({ clientId, name }) embedded in the status page's script bundle. */
+export function parseKfintechIssuers(script: string): Array<{ clientId: string; name: string }> {
+  const m = script.match(/JSON\.parse\('(\[\{"clientId"[\s\S]*?\}\])'\)/);
+  if (!m) return [];
+  try {
+    const list = JSON.parse(m[1].replace(/\\'/g, "'")) as Array<{ clientId?: unknown; name?: unknown }>;
+    return list
+      .filter((r) => r && r.clientId && r.name)
+      .map((r) => ({ clientId: String(r.clientId), name: String(r.name) }));
+  } catch {
+    return [];
+  }
 }
 
-/** KFin Technologies allotment lookup with mirror failover. */
+/** KFin Technologies allotment lookup (the API behind ipostatus.kfintech.com). */
 export class KFintechAdapter implements RegistrarAdapter {
   readonly slug = 'kfintech';
 
-  constructor(private readonly random: () => number = Math.random) {}
-
   async resolveCompanyId(companyName: string): Promise<string | null> {
-    for (const base of mirrorOrder(this.random)) {
-      try {
-        const res = await fetchWithTimeout(`${base}${cfg.companyListPath}`, { headers: BASE_HEADERS });
-        const rows = (await readJsonPayload(res)) as Array<Record<string, unknown>>;
-        const want = companyKey(companyName);
-        const hit = (Array.isArray(rows) ? rows : []).find((r) => {
-          const n = companyKey(String(r.name ?? r.companyName ?? r.CompanyName ?? ''));
-          return n && (n.startsWith(want) || want.startsWith(n));
-        });
-        if (hit) return String(hit.id ?? hit.clientId ?? hit.ClientId ?? hit.code);
-        return null;
-      } catch {
-        // try the next mirror
-      }
+    const page = await fetchWithTimeout(cfg.pageUrl, { headers: { ...BASE_HEADERS, Accept: 'text/html' } });
+    const html = await page.text();
+    const src = html.match(/src="\.?\/?(static\/js\/main\.[\w]+\.js)"/)?.[1];
+    if (!src) return null;
+    const bundle = await fetchWithTimeout(new URL(src, cfg.pageUrl).href, {
+      headers: { ...BASE_HEADERS, Accept: '*/*', Referer: cfg.pageUrl },
+    });
+    const want = companyKey(companyName);
+    for (const issuer of parseKfintechIssuers(await bundle.text())) {
+      const name = companyKey(issuer.name);
+      if (name && (name.startsWith(want) || want.startsWith(name))) return issuer.clientId;
     }
     return null;
   }
 
   async checkStatus(companyIdentifier: string, panNumber: string): Promise<AdapterOutcome> {
-    let lastError: AdapterHttpError | null = null;
-    for (const base of mirrorOrder(this.random)) {
-      try {
-        const res = await fetchWithTimeout(`${base}${cfg.searchPath}`, {
-          method: 'POST',
-          headers: { ...BASE_HEADERS, 'Content-Type': 'application/json', Referer: `${base}/`, Origin: new URL(base).origin },
-          body: JSON.stringify({ clientId: companyIdentifier, pan: panNumber, type: 'PAN' }),
-        });
-        return normalizeRecord(await readJsonPayload(res), cfg.fields);
-      } catch (err) {
-        lastError = err instanceof AdapterHttpError ? err : new AdapterHttpError('HTTP_ERROR', (err as Error).message);
-        // CAPTCHA/format issues will not be fixed by another mirror only if both share them; still try once.
+    try {
+      const res = await fetchWithTimeout(`${cfg.queryUrl}?type=pan`, {
+        headers: { ...BASE_HEADERS, Accept: 'application/json, text/plain, */*', Referer: cfg.pageUrl, reqparam: panNumber, client_id: companyIdentifier },
+      });
+      return normalizeRecord(await readJsonPayload(res), cfg.fields);
+    } catch (err) {
+      // The page itself reads 404 as "Your allotment status was not found".
+      if (err instanceof AdapterHttpError && err.status === 404) {
+        return { status: 'NOT_ALLOTTED', errorCode: 'NO_APPLICATION', sharesAllotted: 0, message: 'No application found for this PAN.' };
       }
+      if (err instanceof AdapterHttpError) return manualOutcome(err.code, `KFintech could not be queried (${err.message}).`);
+      return manualOutcome('HTTP_ERROR', 'KFintech could not be queried.');
     }
-    return manualOutcome(lastError?.code ?? 'HTTP_ERROR', `KFintech could not be queried (${lastError?.message ?? 'unknown error'}).`);
   }
 }

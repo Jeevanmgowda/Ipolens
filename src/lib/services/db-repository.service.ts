@@ -251,6 +251,11 @@ export class DbRepositoryService {
           .delete(schema.familyPansTable)
           .where(and(eq(schema.familyPansTable.id, id), eq(schema.familyPansTable.userId, userId)))
           .returning({ id: schema.familyPansTable.id });
+        if (removed.length > 0) {
+          await database
+            .delete(schema.panAllotmentScansTable)
+            .where(and(eq(schema.panAllotmentScansTable.panId, id), eq(schema.panAllotmentScansTable.userId, userId)));
+        }
         return removed.length > 0;
       } catch (err) {
         handleDbError('deleting family_pan', err);
@@ -955,6 +960,7 @@ export class DbRepositoryService {
     if (this.isDatabaseActive() && db) {
       try {
         await db.delete(schema.familyPansTable).where(eq(schema.familyPansTable.userId, userId));
+        await db.delete(schema.panAllotmentScansTable).where(eq(schema.panAllotmentScansTable.userId, userId));
         await db.delete(schema.ipoApplicationsTable).where(eq(schema.ipoApplicationsTable.userId, userId));
         await db.delete(schema.portfolioHoldingsTable).where(eq(schema.portfolioHoldingsTable.userId, userId));
         await db.delete(schema.marketWatchlistTable).where(eq(schema.marketWatchlistTable.userId, userId));

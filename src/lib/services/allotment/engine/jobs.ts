@@ -1,7 +1,7 @@
-import { and, asc, eq, gte, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 import { todayIst } from '@/lib/repositories/ipo.repository';
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { effectiveRegistrarSlug, fallbackAllotmentUrl, getRegistrar } from '@/lib/registrars';
 import { notifyAllotmentOutcome } from '@/lib/services/notification.service';
 import { PnLCalculationService } from '@/lib/services/pnl.service';
@@ -10,7 +10,8 @@ import { MAX_ATTEMPTS } from './config';
 
 /**
  * Scheduled allotment work, run from Vercel Cron routes (see vercel.json):
- *  - runAllotmentCycle (every 30 min): registrar link watch, allotment-day alerts, then verification of due applications.
+ *  - runAllotmentCycle (every 30 min): registrar link watch, allotment-day alerts, saved-PAN look-ups once the
+ *    allotment link is open, then verification of due applications.
  *  - runDailyAllotmentPrep (daily): registrar company-id pre-resolution and listing-day P&L refresh.
  */
 
@@ -126,6 +127,15 @@ export async function watchAllotmentLinks(now = new Date(), gateway = new Allotm
   for (const t of await alertTargets(now, limit)) {
     if (!t.linkLiveAt) pending.set(t.symbol, t);
   }
+  // Saved PANs are scanned for every IPO in the window (scanSavedPans), so watch those IPOs too.
+  if (await anySavedPan()) {
+    const rows = await getDb()
+      .select({ symbol: ipos.symbol, companyName: ipos.companyName, registrar: ipos.registrar, registrarSlug: ipos.registrarSlug })
+      .from(ipos)
+      .where(and(alertWindow(now), isNull(ipos.allotmentLinkLiveAt)))
+      .limit(limit);
+    for (const r of rows) if (!pending.has(r.symbol)) pending.set(r.symbol, r);
+  }
 
   let seen = 0;
   for (const [symbol, ipo] of pending) {
@@ -185,22 +195,211 @@ export async function announceAllotmentOut(now = new Date(), limit = 500): Promi
   return sent;
 }
 
+/** True when some user turned on automatic look-ups and has a saved PAN to look up. */
+async function anySavedPan(): Promise<boolean> {
+  const rows = await getDb()
+    .select({ id: schema.familyPansTable.id })
+    .from(schema.familyPansTable)
+    .innerJoin(schema.usersTable, and(eq(schema.usersTable.id, schema.familyPansTable.userId), eq(schema.usersTable.autoAllotmentCheck, true)))
+    .where(isNotNull(schema.familyPansTable.panEncrypted))
+    .limit(1);
+  return rows.length > 0;
+}
+
+/** Saved-PAN look-ups per cycle, across all users, so a cycle stays inside the cron time limit. */
+export const DEFAULT_SCAN_BUDGET = 200;
+
+function scanBudget(): number {
+  const n = Number(process.env.ALLOTMENT_SCAN_BUDGET);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : DEFAULT_SCAN_BUDGET;
+}
+
+const SCAN_FINAL = ['ALLOTTED', 'NOT_ALLOTTED', 'NO_APPLICATION'] as const;
+
+/** Runs fn over items with at most `limit` in flight, pausing briefly after each so a registrar is never burst. */
+async function mapLimit<T>(items: T[], limit: number, fn: (t: T) => Promise<void>, jitter: boolean): Promise<void> {
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const item = items[next++];
+        await fn(item);
+        if (jitter) await new Promise((r) => setTimeout(r, 150 + Math.random() * 250));
+      }
+    })
+  );
+}
+
+/**
+ * True once the registrar has returned a real allotment record (allotted or not allotted) for this IPO to
+ * IPOLENS: an application finalised from a registrar answer, not one noted by the user or a "no record".
+ */
+async function registrarReturnedRecords(symbol: string): Promise<boolean> {
+  const apps = schema.ipoApplicationsTable;
+  const rows = await getDb()
+    .select({ id: apps.id })
+    .from(apps)
+    .where(
+      and(
+        eq(apps.ipoSymbol, symbol),
+        inArray(apps.allotmentStatus, ['ALLOTTED', 'NOT_ALLOTTED']),
+        or(isNull(apps.lastErrorCode), notInArray(apps.lastErrorCode, ['USER_RECORDED', 'NO_APPLICATION']))
+      )
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
+export interface ScanResult {
+  /** Saved-PAN look-ups made this cycle. */
+  scanned: number;
+  /** Results that became final this cycle and were notified (allotted or not allotted). */
+  finals: number;
+  /** Look-ups where the registrar returned no record for the PAN (NO_APPLICATION, or NO_RECORD while unconfirmed). */
+  noApplication: number;
+}
+
+/**
+ * Looks up the saved PANs of users who turned on automatic look-ups (users.auto_allotment_check) at the
+ * registrar for IPOs whose allotment link is open (seen live on the
+ * registrar's list, or from LINK_FALLBACK_HOUR_IST on the allotment date), for allotment dates in the last
+ * three days, skipping PANs with a bid recorded for the IPO (the due-applications step verifies those).
+ * One pan_allotment_scans row per PAN and IPO records the answer, so a PAN is not queried again
+ * once final. A PAN that applied gets its application recorded (see AllotmentGatewayService.checkSavedPan)
+ * and one alert; "no application" is stored without an alert. Only runs where automatic look-ups are
+ * allowed (REGISTRAR_DIRECT_QUERY or authorised credentials).
+ */
+export async function scanSavedPans(
+  now = new Date(),
+  gateway = new AllotmentGatewayService({ now: () => now }),
+  opts: { budget?: number; jitter?: boolean } = {}
+): Promise<ScanResult> {
+  const budget = opts.budget ?? scanBudget();
+  const result: ScanResult = { scanned: 0, finals: 0, noApplication: 0 };
+  if (budget <= 0) return result;
+
+  const today = todayIst(now);
+  const fallbackDue = istHourOf(now) >= LINK_FALLBACK_HOUR_IST;
+  const ipos = schema.iposTable;
+  const ipoRows = await getDb()
+    .select({
+      symbol: ipos.symbol,
+      companyName: ipos.companyName,
+      registrar: ipos.registrar,
+      registrarSlug: ipos.registrarSlug,
+      allotmentDate: ipos.allotmentDate,
+      linkLiveAt: ipos.allotmentLinkLiveAt,
+    })
+    .from(ipos)
+    .where(and(isNotNull(ipos.allotmentDate), lte(ipos.allotmentDate, today), gte(ipos.allotmentDate, shift(today, -3))));
+  const open = ipoRows.filter((i) => {
+    if (!gateway.canQuery(effectiveRegistrarSlug(i.registrarSlug, i.registrar))) return false;
+    return Boolean(i.linkLiveAt) || (i.allotmentDate ?? '') < today || fallbackDue;
+  });
+  if (!open.length) return result;
+
+  const pans = schema.familyPansTable;
+  const scans = schema.panAllotmentScansTable;
+  const apps = schema.ipoApplicationsTable;
+  const users = schema.usersTable;
+  const work: Array<{ userId: string; panId: string; holderName: string; panMasked: string; symbol: string; companyName: string }> = [];
+  for (const ipo of open) {
+    if (work.length >= budget) break;
+    const rows = await getDb()
+      .select({ userId: pans.userId, panId: pans.id, holderName: pans.name, panMasked: pans.pan })
+      .from(pans)
+      .innerJoin(users, and(eq(users.id, pans.userId), eq(users.autoAllotmentCheck, true)))
+      .leftJoin(scans, and(eq(scans.panId, pans.id), eq(scans.ipoSymbol, ipo.symbol)))
+      .leftJoin(apps, and(eq(apps.panId, pans.id), eq(apps.userId, pans.userId), eq(apps.ipoSymbol, ipo.symbol)))
+      .where(
+        and(
+          isNotNull(pans.panEncrypted),
+          // Recorded bids are verified by the due-applications step of the cycle.
+          isNull(apps.id),
+          or(isNull(scans.id), and(notInArray(scans.outcome, [...SCAN_FINAL]), lt(scans.attemptCount, MAX_ATTEMPTS)))
+        )
+      )
+      .orderBy(sql`${scans.checkedAt} asc nulls first`, asc(pans.createdAt))
+      .limit(budget - work.length);
+    for (const r of rows) {
+      work.push({ userId: r.userId, panId: r.panId, holderName: r.holderName, panMasked: r.panMasked, symbol: ipo.symbol, companyName: ipo.companyName });
+    }
+  }
+
+  // Some registrars answer a failed request exactly like "no record" (an empty result), so "didn't apply" is
+  // only trusted once the registrar has returned a real record for the IPO. Until then it is NO_RECORD and
+  // asked again next cycle.
+  const confirmed = new Map<string, boolean>();
+  const isConfirmed = async (symbol: string) => {
+    if (!confirmed.has(symbol)) confirmed.set(symbol, await registrarReturnedRecords(symbol));
+    return confirmed.get(symbol)!;
+  };
+
+  await mapLimit(
+    work,
+    2,
+    async (w) => {
+      result.scanned++;
+      const r = await gateway.checkSavedPan(w.userId, w.panId, w.symbol).catch(() => null);
+      if (r && (r.outcome === 'ALLOTTED' || r.outcome === 'NOT_ALLOTTED') && (r.source === 'registrar' || r.source === 'cache')) confirmed.set(w.symbol, true);
+      let outcome: string = r?.outcome ?? 'MANUAL_VERIFICATION_REQUIRED';
+      if (outcome === 'NO_APPLICATION' && !(await isConfirmed(w.symbol))) outcome = 'NO_RECORD';
+      const errorCode = r ? (r.errorCode ?? null) : 'HTTP_ERROR';
+      const values = {
+        outcome,
+        sharesApplied: r?.sharesApplied ?? 0,
+        sharesAllotted: r?.sharesAllotted ?? 0,
+        applicationId: r?.applicationId ?? null,
+        lastErrorCode: errorCode,
+        checkedAt: now,
+      };
+      await getDb()
+        .insert(scans)
+        .values({ id: `scan_${randomUUID()}`, userId: w.userId, panId: w.panId, ipoSymbol: w.symbol, attemptCount: 1, ...values })
+        .onConflictDoUpdate({ target: [scans.panId, scans.ipoSymbol], set: { ...values, attemptCount: sql`${scans.attemptCount} + 1` } });
+
+      if (outcome === 'NO_APPLICATION' || outcome === 'NO_RECORD') result.noApplication++;
+      if (r?.transitioned && (r.status === 'ALLOTTED' || r.status === 'NOT_ALLOTTED')) {
+        result.finals++;
+        await notifyAllotmentOutcome({
+          applicationId: r.applicationId!,
+          userId: w.userId,
+          outcome: r.status,
+          symbol: w.symbol,
+          companyName: w.companyName,
+          holderName: w.holderName,
+          panMasked: w.panMasked,
+          sharesAllotted: r.sharesAllotted,
+          refundAmount: r.refundAmount ?? 0,
+        }).catch(() => undefined);
+      }
+    },
+    opts.jitter ?? true
+  );
+  return result;
+}
+
 export interface CycleResult {
   announced: number;
   checked: number;
   finals: number;
   manual: number;
+  /** Saved-PAN look-ups made this cycle (scanSavedPans). */
+  scanned: number;
 }
 
 export async function runAllotmentCycle(
-  opts: { limit?: number; now?: Date; gateway?: AllotmentGatewayService } = {}
+  opts: { limit?: number; now?: Date; gateway?: AllotmentGatewayService; scanBudget?: number; jitter?: boolean } = {}
 ): Promise<CycleResult> {
   const now = opts.now ?? new Date();
   const gateway = opts.gateway ?? new AllotmentGatewayService({ now: () => now });
   await watchAllotmentLinks(now, gateway).catch(() => 0);
   const announced = await announceAllotmentOut(now);
+  const scan = await scanSavedPans(now, gateway, { budget: opts.scanBudget, jitter: opts.jitter }).catch(
+    (): ScanResult => ({ scanned: 0, finals: 0, noApplication: 0 })
+  );
   const due = await selectDueApplications(opts.limit ?? 50, now);
-  let finals = 0;
+  let finals = scan.finals;
   let manual = 0;
   for (const app of due) {
     const r = await gateway.verifyApplication(app.id).catch(() => null);
@@ -221,7 +420,7 @@ export async function runAllotmentCycle(
       }).catch(() => undefined);
     }
   }
-  return { announced, checked: due.length, finals, manual };
+  return { announced, checked: due.length, finals, manual, scanned: scan.scanned };
 }
 
 export interface PrepResult {

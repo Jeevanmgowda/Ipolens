@@ -72,3 +72,18 @@ export async function seedApplication(userId: string, opts: { id: string; pan: s
   });
   return { panId };
 }
+
+/** A saved family PAN with no recorded application. */
+export async function seedPan(userId: string, opts: { id: string; pan: string; name?: string; relationship?: string }) {
+  await getDb().insert(schema.familyPansTable).values({
+    id: opts.id,
+    userId,
+    name: opts.name ?? 'Member',
+    relationship: opts.relationship ?? 'Self',
+    pan: maskPan(opts.pan),
+    panEncrypted: encryptPan(opts.pan),
+    panHash: hashPanForLookup(opts.pan),
+    broker: 'Zerodha',
+  });
+  return { panId: opts.id };
+}

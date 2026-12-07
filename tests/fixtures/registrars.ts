@@ -1,7 +1,10 @@
 /**
- * Registrar response fixtures. These are hand-built from the response shapes the registrar web
- * pages are known to return (ASP.NET `{ d: ... }` wrappers, DataSet XML, JSON tables). Refresh
- * them from a real check when a registrar changes format; see README "Registrar format changed".
+ * Registrar response fixtures.
+ *  - MUFG Intime: the token and empty ("no record") answers were captured live on 2026-12-07 (no PAN of
+ *    any person used); record rows use the field names the page's own script reads (SHARES, ALLOT, PEMNDG).
+ *  - KFintech: field names from the status page's own script (App_Shares, All_Shares, Appln_No, DP_CLID).
+ * Allotted / not-allotted rows are not captured yet: they need a PAN that applied. Refresh with
+ * scripts/capture-registrar-fixtures.ts when a registrar changes format.
  */
 
 export const linkintimeAllotted = {
@@ -14,11 +17,25 @@ export const linkintimeNotAllotted = {
 
 export const linkintimeEmpty = { d: '<NewDataSet></NewDataSet>' };
 
+/** Captured live: generateToken, and SearchOnPan for a PAN with no record (also what a failed request returns). */
+export const mufgToken = { d: '012599308' };
+export const mufgNoRecord = { d: '<NewDataSet />' };
+export const mufgMessage = { d: '<NewDataSet><Table1><Msg>Invalid Request</Msg></Table1></NewDataSet>' };
+
 /** Already-parsed JSON (some deployments return objects instead of XML strings). */
 export const linkintimeJsonWrapped = { d: JSON.stringify([{ companyname: 'X', shares: '156', allot: '78' }]) };
 
-export const kfintechAllotted = { data: [{ applicationNo: 'KF123', appliedShares: 156, allottedShares: 78, dpId: '12081600' }] };
-export const kfintechNotAllotted = { data: [{ applicationNo: 'KF124', appliedShares: 78, allottedShares: 0 }] };
+export const kfintechAllotted = {
+  data: [{ Appln_No: 'KF123', Name: 'TEST HOLDER', DP_CLID: '1208160000000000', Pan_No: 'ABCDE1234F', App_Shares: '156', All_Shares: '78' }],
+};
+export const kfintechNotAllotted = {
+  data: [{ Appln_No: 'KF124', Name: 'TEST HOLDER', DP_CLID: '1208160000000000', Pan_No: 'ABCDE1234F', App_Shares: '78', All_Shares: '0' }],
+};
+
+/** The status page and the issuer list embedded in its script bundle. */
+export const kfintechPage = '<!doctype html><html><head><script defer="defer" src="./static/js/main.36045f62.js"></script></head><body></body></html>';
+export const kfintechBundle =
+  'var x=1;const rf=JSON.parse(\'[{"clientId":"27626396940","name":"MUTHOOT MERCANTILE LIMITED NOVEMBER 2026"},{"clientId":"59226619680","name":"AJWA PROJECTS LIMITED"}]\');';
 
 export const bigshareAllotted = { d: { APPLIED: '78', ALLOTED: '78', APPLICATION_NO: 'BS1' } };
 export const bigshareNotFound = { d: { Message: 'No Record Found / Not Allotted' } };

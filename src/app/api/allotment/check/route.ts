@@ -161,6 +161,17 @@ export async function POST(request: Request) {
       );
     }
     const result = await gateway.checkPan(body.symbol.toUpperCase(), pan);
+    // "No record" is not shown as "not allotted": some registrars answer a failed request the same way.
+    if (result.errorCode === 'NO_APPLICATION') {
+      return NextResponse.json({
+        success: true,
+        data: {
+          ...result,
+          status: 'MANUAL_VERIFICATION_REQUIRED',
+          message: "The registrar found no application for this PAN. If you applied, check on the registrar's site.",
+        },
+      });
+    }
     return NextResponse.json({ success: true, data: result });
   } catch (err) {
     if (err instanceof AllotmentNotFoundError) {

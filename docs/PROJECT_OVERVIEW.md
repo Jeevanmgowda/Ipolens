@@ -284,7 +284,7 @@ sequenceDiagram
 - `api/pans` stores family PANs **AES-256-GCM encrypted** (`panEncryption.ts`, key `PAN_ENCRYPTION_KEY`) plus an HMAC hash (`pan_hash`) for ownership checks without decrypting. PANs are only ever returned masked (`ABCDE****F`).
 - `api/applications` records bids. The holder, PAN and relationship come from the chosen family profile on the server; whatever the client sends for those is ignored (audit M5).
 - `src/services/duplicateEnforcer.ts` applies the SEBI rule that more than one application per PAN per IPO gets all of them rejected.
-- `api/pans/optimize-allocation` + `allocation-optimizer.service.ts` suggest how to spread lots across family PANs (UI: `SmartAllocationModal`, `MultiPanBiddingModal`).
+- `MultiPanBiddingModal` (IPO details) helps spread lots across family PANs.
 
 ### 5.5 Allotment engine
 
@@ -292,7 +292,11 @@ sequenceDiagram
 
 It is a **dual-path** engine:
 
-- **Path A, direct query:** a registrar adapter (`linkintime.adapter.ts`, `kfintech.adapter.ts`, `bigshare.adapter.ts`) behind a timeout, cache, per-PAN lock and per-registrar circuit breaker (Redis). Only enabled when `REGISTRAR_DIRECT_QUERY=true` or authorized credentials exist.
+- **Path A, direct query:** a registrar adapter (`linkintime.adapter.ts`, `kfintech.adapter.ts`, `bigshare.adapter.ts`) behind a timeout, cache, per-PAN lock and per-registrar circuit breaker (Redis). Only enabled when `REGISTRAR_DIRECT_QUERY=true` or authorized credentials exist, and only for registrars marked `automated` in `config.ts`:
+  - **MUFG Intime:** `GetDetails` (issuer list), then `generateToken` and `SearchOnPan` in one session, the token AES-encrypted as the page does. Checked live on 2026-12-07.
+  - **KFintech:** issuer list embedded in the `ipostatus.kfintech.com` script bundle; `GET …execute-api…/prod/api/query?type=pan` with `reqparam` / `client_id` headers; 404 = no record. Read from the page's code; the API host could not be reached from the build environment.
+  - **Bigshare:** not automated; its site refuses automated requests (HTTP 403), so it always uses the deep link.
+- **"No record" is never trusted alone:** MUFG Intime answers a failed request (bad token or company id) exactly like "no record". So a "no record" answer is never cached, never closes a recorded bid (it stays pending), is shown on the single check as "check on the registrar site", and in the saved-PAN scan becomes "didn't apply" only once the registrar has returned a real record for that IPO (until then `NO_RECORD`, asked again).
 - **Path B, deep link:** whenever Path A is not possible or fails, the user gets `MANUAL_VERIFICATION_REQUIRED` with the registrar's allotment page link (`src/lib/registrars.ts`).
 
 Outcomes are `ALLOTTED`, `NOT_ALLOTTED`, `PENDING` and `MANUAL_VERIFICATION_REQUIRED`. Only final outcomes are cached or persisted, so a retry can still succeed. Raw PANs are decrypted only inside the gateway and never logged, cached or returned.
@@ -316,7 +320,8 @@ flowchart TD
 ```
 
 - **Follow / notes:** `api/allotment/follow` (ask to be notified, `allotment_follows`) and `api/allotment/notes` (record results, `allotment_notes`).
-- **Jobs (`jobs.ts`):** `/api/cron/allotment` every 30 min sends one "allotment out" alert per user and IPO from 10:00 IST on the allotment date, then verifies due applications. `/api/cron/allotment-prep` daily pre-resolves registrar company ids for IPOs allotting in the next 7 days and refreshes listing-day P&L.
+- **Saved-PAN scan:** once an IPO's allotment link is seen live (or from 18:00 IST on the allotment date), `scanSavedPans` looks up the saved PANs of users who opted in (`users.auto_allotment_check`, off by default, toggled on My results via `PUT /api/user/allotment-auto-check`) that have no bid recorded for that IPO, up to `ALLOTMENT_SCAN_BUDGET` per cycle, through `AllotmentGatewayService.checkSavedPan`. One `pan_allotment_scans` row per PAN and IPO keeps the answer, so a final one is not asked again. A PAN the registrar shows as applied gets its application recorded (`auto_` id, registrar's shares, issue price) with P&L sync and one alert; "no application" (`NO_APPLICATION`, from an empty or "no record" registrar answer) is stored silently. My results lists each saved PAN's outcome. Only runs when Path A is allowed.
+- **Jobs (`jobs.ts`):** `/api/cron/allotment` every 30 min sends one "allotment out" alert per user and IPO from 10:00 IST on the allotment date, scans saved PANs, then verifies due applications. `/api/cron/allotment-prep` daily pre-resolves registrar company ids for IPOs allotting in the next 7 days and refreshes listing-day P&L.
 - **Health:** `GET /api/admin/registrar-health?days=7` reports success rate and latency per registrar.
 
 ### 5.6 Live market
@@ -390,8 +395,8 @@ Other controls: `safeFetch.ts` (HTTPS only, private/metadata IPs blocked inside 
 | DRHP | `/api/ipos/[symbol]/drhp` (GET public, POST user), `/drhp/ask` (user); legacy `/api/market/analyze-drhp`, `/api/market/drhp-rag` | mixed |
 | AI | `/api/analysis`, `/api/analysis/ml-prediction`, `/api/market/ai-prediction` | user |
 | Market | `/api/live-market`, `/api/market/quote`, `[symbol]/quote`, `[symbol]/ohlc`, `charts/[symbol]`, `stream`; `/api/market/watchlist` | public; watchlist user |
-| PANs / applications | `/api/pans`, `/api/pans/optimize-allocation`, `/api/applications` | user |
-| Allotment | `/api/allotment/check` (GET public, POST user), `follow`, `notes`, `scan` | user |
+| PANs / applications | `/api/pans`, `/api/applications` | user |
+| Allotment | `/api/allotment/check` (GET public, POST user), `follow`, `notes`, `scan`, `/api/user/allotment-auto-check` | user |
 | Portfolio | `/api/portfolio/holdings`, `/api/portfolio/upload` | user |
 | Notifications | `/api/notifications`, `/api/push/subscribe`, `/api/user/notification-settings`, `/api/user/data` | user |
 | Auth | `/api/auth/signup`, `signin`, `signout`, `me`, `google`, `google/nonce`; `/api/auth/upstox` (+ `callback`, `status`) | public; Upstox admin in production |
@@ -410,7 +415,7 @@ Tables in `src/db/schema.ts`:
 | IPO data | `ipos` (master row, `raw` JSON holds source links incl. RHP/DRHP), `ipo_subscription`, `ipo_gmp_history`, `exchange_snapshots` |
 | Market | `market_quotes`, `market_ohlc`, `market_watchlist`, `provider_tokens` (Upstox token) |
 | Users and auth | `users` (`primary_pan_hash`; `phone` and `whatsapp_opt_in` are unused since WhatsApp alerts were removed), `user_sessions` (`last_seen_at`) |
-| Applications | `family_pans` (encrypted PAN + `pan_hash`), `ipo_applications` (allotment status, attempts, last error) |
+| Applications | `family_pans` (encrypted PAN + `pan_hash`), `ipo_applications` (allotment status, attempts, last error), `pan_allotment_scans` (automatic registrar look-up per saved PAN and IPO) |
 | Allotment | `allotment_follows`, `allotment_notes` |
 | Portfolio | `portfolio_holdings`, `portfolio_pnl_journal` |
 | Notifications | `notifications`, `push_subscriptions`, `notification_log` |

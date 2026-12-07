@@ -207,6 +207,8 @@ export const usersTable = pgTable('users', {
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
   phone: varchar('phone', { length: 20 }),
   whatsappOptIn: boolean('whatsapp_opt_in').notNull().default(false), // unused: WhatsApp alerts were removed
+  /** Opt-in: look up this user's saved PANs at the registrar once an IPO's allotment link opens. */
+  autoAllotmentCheck: boolean('auto_allotment_check').notNull().default(false),
 });
 
 // 12. User Sessions Table (HttpOnly Session Security)
@@ -321,6 +323,27 @@ export const allotmentNotesTable = pgTable('allotment_notes', {
 }, (t) => [
   index('allotment_notes_user_symbol_idx').on(t.userId, t.symbol),
   uniqueIndex('allotment_notes_user_application_idx').on(t.userId, t.applicationId),
+]);
+
+/**
+ * Automatic allotment look-ups of a user's saved PANs, one row per saved PAN and IPO, so a PAN is not
+ * queried again once the registrar gave a final answer. Raw PANs are never stored here.
+ */
+export const panAllotmentScansTable = pgTable('pan_allotment_scans', {
+  id: varchar('id', { length: 64 }).primaryKey(),
+  userId: varchar('user_id', { length: 64 }).notNull(),
+  panId: varchar('pan_id', { length: 64 }).notNull(),
+  ipoSymbol: varchar('ipo_symbol', { length: 32 }).notNull(),
+  outcome: varchar('outcome', { length: 32 }).notNull().default('PENDING'), // ALLOTTED | NOT_ALLOTTED | NO_APPLICATION | NO_RECORD (unconfirmed, retried) | PENDING | MANUAL_VERIFICATION_REQUIRED
+  sharesApplied: integer('shares_applied').notNull().default(0),
+  sharesAllotted: integer('shares_allotted').notNull().default(0),
+  applicationId: varchar('application_id', { length: 64 }),
+  attemptCount: integer('attempt_count').notNull().default(0),
+  lastErrorCode: varchar('last_error_code', { length: 64 }),
+  checkedAt: timestamp('checked_at').notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('pan_allotment_scans_pan_symbol_idx').on(t.panId, t.ipoSymbol),
+  index('pan_allotment_scans_user_symbol_idx').on(t.userId, t.ipoSymbol),
 ]);
 
 export const portfolioPnlJournalTable = pgTable('portfolio_pnl_journal', {
