@@ -181,6 +181,8 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: false, error: 'File size exceeds 25 MB limit for prospectus documents.' }, { status: 413 });
       }
 
+      // With no company chosen for the upload, the issuer is read from the document itself.
+      const identifyIssuer = !formData.get('symbol') && !formData.get('companyName');
       const fields = AnalysisQuerySchema.safeParse({
         symbol: (formData.get('symbol') as string) || file.name.split('.')[0].replace(/[^A-Za-z0-9]/g, '').slice(0, 10) || 'DRHPFILE',
         companyName: (formData.get('companyName') as string) || undefined,
@@ -222,7 +224,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: true, data: qaResult });
       }
 
-      const analysis = await analyzeDrhpFiling(symbol, companyName, documentText, userId);
+      const analysis = await analyzeDrhpFiling(symbol, companyName, documentText, userId, { identifyIssuer });
       analysis.documentName = file.name.slice(0, 200);
       analysis.pageCount = estimatedPageCount;
       analysis.extractionQuality = documentText.length > 500 ? 'HIGH' : 'MEDIUM';

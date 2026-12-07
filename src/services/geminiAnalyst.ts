@@ -4,6 +4,8 @@ import { MAX_PROMPT_DOCUMENT_CHARS, UNTRUSTED_DATA_RULE, wrapUntrusted } from '@
 import { drhpRagService } from '@/lib/services/drhp-rag.service';
 import { generateJson } from '@/lib/services/drhp/llm';
 import { groqAvailable } from '@/lib/services/drhp/groq';
+import { normalizeCompanyName } from '@/lib/utils/ipoDeduplication';
+import type { LiveMarketIpoItem } from '@/types/liveMarket';
 import { resolveIpoLifecycleStatus } from './nseIpoService';
 import { IpoService } from './ipoService';
 
@@ -26,6 +28,8 @@ const DISCLAIMER =
   'DISCLAIMER: This analysis is generated for educational and informational purposes only. IPOLENS is not a SEBI-registered investment advisor. Investments in securities are subject to market risks. Please read the Draft Red Herring Prospectus (DRHP) thoroughly before making any investment decisions.';
 
 const GeminiVerdictSchema = z.object({
+  /** The issuer as the document names it (the company whose shares are offered). */
+  issuerName: z.string().max(200),
   verdict: z.enum(['Subscribe', 'Avoid', 'Neutral']),
   verdictReason: z.string().min(1).max(1200),
   confidenceScore: z.number().min(0).max(100),
@@ -57,58 +61,38 @@ export async function analyzeDrhpFiling(
   symbol: string,
   companyName?: string,
   customDrhpText?: string,
-  userId?: string
+  userId?: string,
+  opts: { identifyIssuer?: boolean } = {}
 ): Promise<DrhpAnalysisResult> {
-  const sym = (symbol || '').trim().toUpperCase();
-  const resolvedSymbol = sym;
-  const resolvedName = companyName || resolvedSymbol;
-
   if (!customDrhpText || customDrhpText.trim().length <= MIN_DOCUMENT_CHARS) {
-    throw new DrhpDocumentRequiredError(resolvedSymbol);
+    throw new DrhpDocumentRequiredError((symbol || '').trim().toUpperCase());
   }
 
   // Market figures come only from the live IPO feed (database or exchange), never a static registry.
-  let liveTelemetry: LiveIpoTelemetry | undefined;
-  {
-    try {
-      const allRadarIpos = await IpoService.getAllIpos();
-      const match = allRadarIpos.find((item) => {
-        const cleanA = item.symbol.toUpperCase().replace(/[^A-Z0-9]/g, '');
-        const cleanB = sym.replace(/[^A-Z0-9]/g, '');
-        return cleanA === cleanB || item.companyName.toLowerCase().includes(resolvedName.toLowerCase());
-      });
-      if (match) {
-        liveTelemetry = {
-          status: match.status || resolveIpoLifecycleStatus(match.openDate, match.closeDate, false, match.listingDate),
-          priceBand: match.priceBand || (match.priceLow && match.priceHigh ? `₹${match.priceLow} – ₹${match.priceHigh}` : 'TBD'),
-          issueSizeCr: match.issueSizeCr || 0,
-          lotSize: match.lotSize || 0,
-          minInvestment: match.minInvestment || 0,
-          subscriptionTotal: match.currentSubscription,
-          subscriptionRetail: match.retailSubscription,
-          subscriptionNii: match.niiSubscription,
-          subscriptionQib: match.qibSubscription,
-          gmpEstimate: match.gmp,
-          expectedListingGainPct: match.gmpPercent,
-          registrarName: match.registrar,
-          registrarUrl: match.registrarUrl,
-          issueDates: match.openDate && match.closeDate ? `${match.openDate} – ${match.closeDate}` : undefined,
-          openDate: match.openDate,
-          closeDate: match.closeDate,
-          listingDate: match.listingDate,
-          allotmentDate: match.allotmentDate,
-          series: match.series,
-          currentPrice: match.currentPrice,
-          listingPrice: match.listingPrice,
-          dayChange: match.dayChange,
-          dayChangePercent: match.dayChangePercent,
-          tradedVolume: match.volume,
-        };
-      }
-    } catch {
-      // Live IPO Radar lookup fallback
+  let allRadarIpos: LiveMarketIpoItem[] = [];
+  try {
+    allRadarIpos = await IpoService.getAllIpos();
+  } catch {
+    // Live IPO Radar lookup unavailable: the analysis still runs on the document alone.
+  }
+
+  // An uploaded file says which company it is about; the IPO picked earlier on the page may be a
+  // different one. Read the issuer from the cover and match it by name.
+  let resolvedSymbol = (symbol || '').trim().toUpperCase();
+  let resolvedName = companyName || resolvedSymbol;
+  let match = opts.identifyIssuer ? undefined : findRadarIpo(allRadarIpos, resolvedSymbol, resolvedName);
+  if (opts.identifyIssuer) {
+    const coverName = issuerFromCover(customDrhpText);
+    if (coverName) {
+      resolvedName = coverName;
+      match = findRadarIpo(allRadarIpos, '', coverName);
+    }
+    if (match) {
+      resolvedSymbol = match.symbol.toUpperCase();
+      resolvedName = match.companyName;
     }
   }
+  let liveTelemetry = match ? toTelemetry(match) : undefined;
 
   // User-supplied text is indexed into the caller's private slot only; it never replaces
   // the shared document other users see (audit H3).
@@ -136,12 +120,29 @@ ${UNTRUSTED_DATA_RULE}
 Use only facts stated in the excerpts. A ratio may be computed from figures the excerpts state (for example revenue CAGR from two years' revenue, or debt to equity from total borrowings and net worth); then add " (computed)" after it. For any financial figure that is neither stated nor computable from stated figures, answer exactly "${NOT_FOUND}".
 Strengths and risks must be specific to this company (figures, segments, customers, litigation), not generic disclaimers or definitions.
 confidenceScore (0-100) is how well the excerpts support your verdict, not the expected return.`,
-        prompt: `Evaluate the primary market offering of "${resolvedName}" (ticker: ${resolvedSymbol}) from these excerpts of its offer document (RHP/DRHP). Each excerpt starts with its page number and section.
+        prompt: `Evaluate the primary market offering ${
+          opts.identifyIssuer ? 'described in' : `of "${resolvedName}" (ticker: ${resolvedSymbol}) from`
+        } these excerpts of its offer document (RHP/DRHP). Each excerpt starts with its page number and section. Set issuerName to the company whose shares are offered, exactly as the document names it.
 
 ${wrapUntrusted('untrusted_document', excerpts, MAX_PROMPT_DOCUMENT_CHARS)}
 
 Give: verdict (Subscribe / Avoid / Neutral), a 2-3 sentence rationale grounded in the excerpts, confidenceScore, up to 3 company-specific strengths and up to 3 company-specific risks, the financial figures, and the business moat.`,
       });
+      if (opts.identifyIssuer && parsed.issuerName.trim().length > 3) {
+        const aiMatch = findRadarIpo(allRadarIpos, '', parsed.issuerName);
+        if (aiMatch) {
+          const newSymbol = aiMatch.symbol.toUpperCase();
+          if (userId && newSymbol !== resolvedSymbol) {
+            // Follow-up questions look the upload up by symbol: index it under the issuer's one too.
+            drhpRagService.indexUserDocument(newSymbol, userId, customDrhpText, `${newSymbol}_Prospectus`, aiMatch.companyName);
+          }
+          resolvedSymbol = newSymbol;
+          resolvedName = aiMatch.companyName;
+          liveTelemetry = toTelemetry(aiMatch);
+        } else if (!match) {
+          resolvedName = parsed.issuerName.trim();
+        }
+      }
       const res = formatAnalysisResult(resolvedSymbol, resolvedName, parsed, modelUsed ? `AI analysis (${modelUsed})` : 'AI analysis', ragKey);
       res.liveTelemetry = liveTelemetry;
       res.sections = drhpRagService.getDrhpSections(ragKey);
@@ -159,6 +160,63 @@ Give: verdict (Subscribe / Avoid / Neutral), a 2-3 sentence rationale grounded i
   res.forensicRiskMatrix = drhpRagService.getForensicRiskMatrix(ragKey);
   res.ragIndexReady = true;
   return res;
+}
+
+/** The issuer's name from the cover page of an offer document ("JIO PLATFORMS LIMITED"), if found. */
+export function issuerFromCover(text: string): string | null {
+  const head = text.slice(0, 6_000);
+  const m = head.match(/\b([A-Z][A-Z0-9&.'()\- ]{2,80}?\s(?:LIMITED|LTD\.?))(?![A-Za-z])/);
+  if (!m) return null;
+  const name = m[1].replace(/\s+/g, ' ').trim();
+  // Title case for display: "JIO PLATFORMS LIMITED" -> "Jio Platforms Limited".
+  return name.toLowerCase().replace(/\b([a-z])/g, (c) => c.toUpperCase());
+}
+
+/** The live IPO this document belongs to: by symbol when one was chosen, else by company name. */
+function findRadarIpo(items: LiveMarketIpoItem[], symbol: string, name: string): LiveMarketIpoItem | undefined {
+  const sym = symbol.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+  if (sym) {
+    const bySymbol = items.find((i) => i.symbol.replace(/[^A-Z0-9]/gi, '').toUpperCase() === sym);
+    if (bySymbol) return bySymbol;
+  }
+  const wanted = normalizeCompanyName(name);
+  if (wanted.length < 3) return undefined;
+  return (
+    items.find((i) => normalizeCompanyName(i.companyName) === wanted) ??
+    items.find((i) => {
+      const n = normalizeCompanyName(i.companyName);
+      return n.length >= 6 && wanted.length >= 6 && (n.includes(wanted) || wanted.includes(n));
+    })
+  );
+}
+
+function toTelemetry(match: LiveMarketIpoItem): LiveIpoTelemetry {
+  return {
+    status: match.status || resolveIpoLifecycleStatus(match.openDate, match.closeDate, false, match.listingDate),
+    priceBand: match.priceBand || (match.priceLow && match.priceHigh ? `₹${match.priceLow} – ₹${match.priceHigh}` : 'TBD'),
+    issueSizeCr: match.issueSizeCr || 0,
+    lotSize: match.lotSize || 0,
+    minInvestment: match.minInvestment || 0,
+    subscriptionTotal: match.currentSubscription,
+    subscriptionRetail: match.retailSubscription,
+    subscriptionNii: match.niiSubscription,
+    subscriptionQib: match.qibSubscription,
+    gmpEstimate: match.gmp,
+    expectedListingGainPct: match.gmpPercent,
+    registrarName: match.registrar,
+    registrarUrl: match.registrarUrl,
+    issueDates: match.openDate && match.closeDate ? `${match.openDate} – ${match.closeDate}` : undefined,
+    openDate: match.openDate,
+    closeDate: match.closeDate,
+    listingDate: match.listingDate,
+    allotmentDate: match.allotmentDate,
+    series: match.series,
+    currentPrice: match.currentPrice,
+    listingPrice: match.listingPrice,
+    dayChange: match.dayChange,
+    dayChangePercent: match.dayChangePercent,
+    tradedVolume: match.volume,
+  };
 }
 
 /**

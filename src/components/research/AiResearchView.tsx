@@ -381,8 +381,8 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
       const prepared = await prepareProspectusUpload(file);
       const formData = new FormData();
       formData.append('file', prepared.file);
-      formData.append('symbol', symbol || file.name.split('.')[0].toUpperCase().slice(0, 10));
-      formData.append('companyName', companyName || file.name.replace(/\.[^/.]+$/, ''));
+      // No symbol or name is sent: the IPO picked earlier may not be the one in this file, so the
+      // server reads the issuer from the document itself.
       if (prepared.pageCount) formData.append('pageCount', String(prepared.pageCount));
 
       const res = await fetch('/api/analysis', {
@@ -393,6 +393,9 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
       const json = await readApiJson<{ success?: boolean; data?: DrhpAnalysisResult; error?: string }>(res);
       if (json.success && json.data) {
         setResult(json.data);
+        // Questions that follow are about the company this document turned out to be.
+        if (json.data.symbol) setSymbol(json.data.symbol);
+        if (json.data.companyName) setCompanyName(json.data.companyName);
         if (json.data.qaHistory && Array.isArray(json.data.qaHistory)) {
           setQaHistory(json.data.qaHistory);
         }

@@ -1,9 +1,18 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { analyzeDrhpFiling, DrhpDocumentRequiredError } from '../src/services/geminiAnalyst';
+import { analyzeDrhpFiling, DrhpDocumentRequiredError, issuerFromCover } from '../src/services/geminiAnalyst';
 
 // The shared AI helper (Gemini with Groq fallback). Each test sets what it returns.
 const llm = vi.hoisted(() => ({ generateJson: vi.fn() }));
 vi.mock('@/lib/services/drhp/llm', () => llm);
+
+// The live IPO list: the IPO previously picked on the page (Milestone) and the one in the upload (Jio).
+const radar = vi.hoisted(() => ({
+  items: [
+    { symbol: 'MILESTONE', companyName: 'Milestone Gears Ltd.', status: 'OPEN', priceBand: '₹100 – ₹105', gmp: 12 },
+    { symbol: 'JPL', companyName: 'Jio Platforms Ltd.', status: 'UPCOMING', priceBand: 'TBD', gmp: 0 },
+  ],
+}));
+vi.mock('@/services/ipoService', () => ({ IpoService: { getAllIpos: async () => radar.items } }));
 
 const customDrhp = `
   Company: QuantumEdge Semiconductor India Ltd
@@ -62,6 +71,7 @@ describe('DRHP analyst with AI available', () => {
     glossary;
 
   const verdict = {
+    issuerName: 'Integris Medtech Limited',
     verdict: 'Neutral',
     verdictReason: 'Diversified lab solutions business with thin margins.',
     confidenceScore: 80,
@@ -110,3 +120,59 @@ describe('DRHP analyst with AI available', () => {
     expect(analysis.source).toContain('AI unavailable');
   });
 });
+
+describe('Uploaded documents are identified by their own issuer', () => {
+  const jioRhp =
+    'RED HERRING PROSPECTUS Dated November 25, 2026 Please read Section 32 of the Companies Act, 2013 ' +
+    'JIO PLATFORMS LIMITED Our Company was incorporated as a public limited company at Mumbai. ' +
+    'Revenue from operations grew steadily across Fiscal 2024 to Fiscal 2026. '.repeat(40);
+
+  beforeEach(() => {
+    vi.stubEnv('GEMINI_API_KEY', 'test-gemini-key-123456');
+    llm.generateJson.mockReset();
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('reads the issuer from the cover page', () => {
+    expect(issuerFromCover(jioRhp)).toBe('Jio Platforms Limited');
+    expect(issuerFromCover('no company here')).toBeNull();
+  });
+
+  it('labels an upload with the company in the file, not the IPO picked earlier', async () => {
+    llm.generateJson.mockResolvedValue({ ...verdictFor('Jio Platforms Limited') });
+    const analysis = await analyzeDrhpFiling('RHP20261125', 'RHP20261125', jioRhp, 'user-up-1', { identifyIssuer: true });
+    expect(analysis.symbol).toBe('JPL');
+    expect(analysis.companyName).toBe('Jio Platforms Ltd.');
+    expect(analysis.liveTelemetry?.status).toBe('UPCOMING');
+    // The model is not told a name the document may contradict.
+    expect(llm.generateJson.mock.calls[0][0].prompt).not.toContain('RHP20261125');
+  });
+
+  it('uses the AI-read issuer when the cover gives none', async () => {
+    llm.generateJson.mockResolvedValue({ ...verdictFor('Jio Platforms Limited') });
+    const text = 'Offer document text without a capitalised cover. '.repeat(40);
+    const analysis = await analyzeDrhpFiling('UPLOAD', 'UPLOAD', text, 'user-up-2', { identifyIssuer: true });
+    expect(analysis.symbol).toBe('JPL');
+    expect(analysis.companyName).toBe('Jio Platforms Ltd.');
+  });
+});
+
+function verdictFor(issuerName: string) {
+  return {
+    issuerName,
+    verdict: 'Neutral',
+    verdictReason: 'Large digital platform.',
+    confidenceScore: 70,
+    topStrengths: ['Large subscriber base'],
+    topRisks: ['Dependence on the promoter group'],
+    financials: {
+      revenueCagr: 'Not found in document',
+      ebitdaMargin: 'Not found in document',
+      patMargin: 'Not found in document',
+      debtToEquity: 'Not found in document',
+      peRatio: 'Not found in document',
+      industryPe: 'Not found in document',
+    },
+    businessMoat: 'Scale.',
+  };
+}
