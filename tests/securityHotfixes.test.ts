@@ -2,16 +2,8 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { demoAccountsEnabled, escapeHtml } from '@/lib/security/guards';
 import { createSession } from '@/lib/security/session';
-import { POST as optimizeAllocation } from '@/app/api/pans/optimize-allocation/route';
 import { GET as upstoxStart } from '@/app/api/auth/upstox/route';
 import { GET as upstoxCallback } from '@/app/api/auth/callback/upstox/route';
-
-const json = (url: string, body: unknown, cookie?: string) =>
-  new Request(`http://localhost${url}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}) },
-    body: JSON.stringify(body),
-  });
 
 const get = (url: string, cookie?: string) =>
   new NextRequest(`http://localhost${url}`, { headers: cookie ? { cookie } : {} });
@@ -30,29 +22,9 @@ describe('Hotfix: demo accounts never exist in production', () => {
 });
 
 describe('Hotfix: PAN-returning routes require sign-in and ignore client-supplied PANs', () => {
-  it('optimize-allocation rejects anonymous callers', async () => {
-    const res = await optimizeAllocation(json('/api/pans/optimize-allocation', { symbol: 'X', price: 100, lotSize: 10 }));
-    expect(res.status).toBe(401);
-  });
-
   it('the global multi-scan route has been removed', async () => {
     const fs = await import('fs');
     expect(fs.existsSync('src/app/api/allotment/multi-scan/route.ts')).toBe(false);
-  });
-
-  it('optimize-allocation does not echo PANs the client sends', async () => {
-    const cookie = await cookieFor('usr_ret_02');
-    const res = await optimizeAllocation(
-      json(
-        '/api/pans/optimize-allocation',
-        { symbol: 'X', price: 100, lotSize: 10, pans: [{ id: 'evil', name: 'Victim', pan: 'ZZZZZ9999Z', relationship: 'Self', broker: 'x', createdAt: '' }] },
-        cookie
-      )
-    );
-    expect(res.status).toBe(200);
-    const text = await res.text();
-    expect(text).not.toContain('ZZZZZ9999Z');
-    expect(text).not.toContain('Victim');
   });
 });
 

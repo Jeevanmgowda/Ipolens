@@ -304,24 +304,16 @@ describe('saved-PAN allotment scan', () => {
 
   it('looks up every saved PAN once the results are out, records applications and alerts once', async () => {
     await seedPan(userId, { id: 'p1', pan: 'AAAAA1111A', name: 'Self' });
-    await seedPan(userId, { id: 'p2', pan: 'BBBBB2222B', name: 'Spouse' });
     await seedPan(userId, { id: 'p3', pan: 'CCCCC3333C', name: 'Parent' });
     const calls: string[] = [];
-    const gateway = gatewayReturning(
-      {
-        AAAAA1111A: { status: 'ALLOTTED', sharesAllotted: 150, sharesApplied: 150, message: 'ok' },
-        BBBBB2222B: { status: 'NOT_ALLOTTED', errorCode: 'NO_APPLICATION', sharesAllotted: 0, message: 'none' },
-      },
-      { calls }
-    );
+    const gateway = gatewayReturning({ AAAAA1111A: { status: 'ALLOTTED', sharesAllotted: 150, sharesApplied: 150, message: 'ok' } }, { calls });
 
     const r = await scanSavedPans(NOW, gateway, { jitter: false });
-    expect(r).toEqual({ scanned: 3, finals: 1, noApplication: 1 });
+    expect(r).toEqual({ scanned: 2, finals: 1, noApplication: 0 });
 
     const rows = await scanRows();
     const byPan = Object.fromEntries(rows.map((x) => [x.panId, x]));
     expect(byPan.p1).toMatchObject({ outcome: 'ALLOTTED', sharesAllotted: 150, attemptCount: 1, ipoSymbol: 'TESTIPO' });
-    expect(byPan.p2).toMatchObject({ outcome: 'NO_APPLICATION', applicationId: null });
     expect(byPan.p3).toMatchObject({ outcome: 'MANUAL_VERIFICATION_REQUIRED', lastErrorCode: 'HTTP_ERROR' });
 
     const apps = await getDb().select().from(schema.ipoApplicationsTable);
@@ -337,6 +329,31 @@ describe('saved-PAN allotment scan', () => {
     const p3 = (await scanRows()).find((x) => x.panId === 'p3');
     expect(p3?.attemptCount).toBe(2);
     expect(await getDb().select().from(schema.notificationsTable)).toHaveLength(1);
+  });
+
+  it('trusts "no record" as "didn\'t apply" only after the registrar has returned a real record for the IPO', async () => {
+    await seedPan(userId, { id: 'p2', pan: 'BBBBB2222B', name: 'Spouse' });
+    const calls: string[] = [];
+    const noRecord: AdapterOutcome = { status: 'NOT_ALLOTTED', errorCode: 'NO_APPLICATION', sharesAllotted: 0, message: 'none' };
+    const gateway = gatewayReturning({ BBBBB2222B: noRecord, AAAAA1111A: { status: 'ALLOTTED', sharesAllotted: 150, message: 'ok' } }, { calls });
+
+    // Nothing proves the requests work yet: kept open and asked again (never cached).
+    expect((await scanSavedPans(NOW, gateway, { jitter: false })).noApplication).toBe(1);
+    expect((await scanRows())[0]).toMatchObject({ outcome: 'NO_RECORD', applicationId: null });
+    await scanSavedPans(NOW, gateway, { jitter: false });
+    expect(calls).toEqual(['BBBBB2222B', 'BBBBB2222B']);
+    expect((await scanRows())[0].attemptCount).toBe(2);
+
+    // Another PAN gets a real record for this IPO: the next "no record" is final.
+    await seedPan(userId, { id: 'p1', pan: 'AAAAA1111A' });
+    await scanSavedPans(NOW, gateway, { jitter: false });
+    await scanSavedPans(NOW, gateway, { jitter: false });
+    const p2 = (await scanRows()).find((x) => x.panId === 'p2');
+    expect(p2?.outcome).toBe('NO_APPLICATION');
+    calls.length = 0;
+    await scanSavedPans(NOW, gateway, { jitter: false });
+    expect(calls).toEqual([]);
+    expect(await getDb().select().from(schema.ipoApplicationsTable)).toHaveLength(1); // p1 only
   });
 
   it('waits for the link on allotment day, then scans once it is seen live', async () => {

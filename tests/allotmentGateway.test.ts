@@ -195,6 +195,54 @@ describe('Allotment notifications', () => {
   });
 });
 
+describe('registrar safety rules', () => {
+  let close: () => Promise<void>;
+  let userId: string;
+  beforeEach(async () => {
+    ({ close } = await createTestDatabase());
+    globalMemoryFallback.flushall();
+    userId = (await seedUser()).id;
+  });
+  afterEach(async () => close());
+
+  it('never closes a recorded bid on a "no record" answer, and does not cache it', async () => {
+    await seedIpo();
+    await seedApplication(userId, { id: 'app1', pan: 'AAAAA1111A' });
+    const { adapter, calls } = fakeAdapter({
+      AAAAA1111A: { status: 'NOT_ALLOTTED', errorCode: 'NO_APPLICATION', sharesAllotted: 0, message: 'none' },
+    });
+    const gw = gatewayWith(adapter);
+    const r = await gw.verifyApplication('app1');
+    expect(r.status).toBe('PENDING');
+    expect(r.errorCode).toBe('NO_APPLICATION');
+    expect(r.transitioned).toBe(false);
+    const [row] = await getDb().select().from(schema.ipoApplicationsTable).where(eq(schema.ipoApplicationsTable.id, 'app1'));
+    expect(row.allotmentStatus).toBe('PENDING');
+    expect(row.lastErrorCode).toBe('NO_APPLICATION');
+    await gw.verifyApplication('app1');
+    expect(calls).toHaveLength(2); // asked again, not served from cache
+  });
+
+  it('keeps Bigshare on the registrar link even with direct queries on', async () => {
+    await seedIpo({ registrar: 'Bigshare Services Pvt.Ltd.', registrarSlug: 'bigshare' });
+    await seedApplication(userId, { id: 'app1', pan: 'AAAAA1111A' });
+    const calls: string[] = [];
+    const adapter: RegistrarAdapter = {
+      slug: 'bigshare',
+      async checkStatus(_c, pan) {
+        calls.push(pan);
+        return { status: 'ALLOTTED', sharesAllotted: 150, message: 'ok' };
+      },
+    };
+    const gw = new AllotmentGatewayService({ adapters: { bigshare: adapter }, redis: globalMemoryFallback as never, directQuery: true, now: NOW });
+    expect(gw.canQuery('bigshare')).toBe(false);
+    expect(gw.canQuery('linkintime')).toBe(true);
+    const r = await gw.verifyApplication('app1');
+    expect(r.status).toBe('MANUAL_VERIFICATION_REQUIRED');
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe('AllotmentGatewayService.checkSavedPan', () => {
   let close: () => Promise<void>;
   let userId: string;

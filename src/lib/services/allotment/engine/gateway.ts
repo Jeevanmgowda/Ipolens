@@ -9,7 +9,7 @@ import { PnLCalculationService } from '@/lib/services/pnl.service';
 import { LinkIntimeAdapter } from './linkintime.adapter';
 import { KFintechAdapter } from './kfintech.adapter';
 import { BigshareAdapter } from './bigshare.adapter';
-import { BREAKER_THRESHOLD, BREAKER_WINDOW_SECONDS, CACHE_TTL_SECONDS, LOCK_TTL_MS } from './config';
+import { BREAKER_THRESHOLD, BREAKER_WINDOW_SECONDS, CACHE_TTL_SECONDS, LOCK_TTL_MS, isAutomatedRegistrar } from './config';
 import { breakerKey, cacheKey, hashPan, isValidPan, lockKey, maskPan, normalizePan, manualOutcome } from './helpers';
 import { recordRegistrarHealth } from './health';
 import {
@@ -104,7 +104,7 @@ export class AllotmentGatewayService {
 
   /** True when an automatic lookup could be attempted for this registrar. */
   canQuery(slug: string): boolean {
-    return Boolean(this.adapters[slug]) && (this.directQuery || hasAuthorizedCredentials(slug));
+    return Boolean(this.adapters[slug]) && isAutomatedRegistrar(slug) && (this.directQuery || hasAuthorizedCredentials(slug));
   }
 
   /**
@@ -112,7 +112,7 @@ export class AllotmentGatewayService {
    * opens. This reads only the list of issuers (no PAN), so it is on unless REGISTRAR_LINK_WATCH=false.
    */
   canWatchList(slug: string): boolean {
-    return Boolean(this.adapters[slug]?.resolveCompanyId) && this.linkWatch;
+    return Boolean(this.adapters[slug]?.resolveCompanyId) && isAutomatedRegistrar(slug) && this.linkWatch;
   }
 
   /**
@@ -169,7 +169,7 @@ export class AllotmentGatewayService {
     }
 
     const adapter = this.adapters[slug];
-    if (!adapter) {
+    if (!adapter || !isAutomatedRegistrar(slug)) {
       return {
         outcome: manualOutcome('UNSUPPORTED_REGISTRAR', `Automatic checks are not available for ${getRegistrar(slug).name}. Verify on the registrar site.`),
         source: 'fallback',
@@ -341,11 +341,16 @@ export class AllotmentGatewayService {
         );
         outcome = r.outcome;
         source = r.source;
-        if (FINAL_STATUSES.has(outcome.status)) {
+        if (isCacheable(outcome)) {
           await this.redis.set(cacheKey(symbol, panHash), JSON.stringify(outcome), 'EX', CACHE_TTL_SECONDS).catch(() => null);
         }
       }
 
+      // A recorded bid is never closed by a "no record" answer: the registrar may not have published it
+      // yet, and some registrars answer a failed request the same way. It stays pending (the user can note it).
+      if (outcome.errorCode === 'NO_APPLICATION') {
+        outcome = { status: 'PENDING', errorCode: 'NO_APPLICATION', message: 'The registrar has no record of this application yet.' };
+      }
       const result = this.build(symbol, rawPan, slug, sharesApplied, outcome, source);
       let transitioned = false;
       let refundAmount: number | undefined;
@@ -406,7 +411,7 @@ export class AllotmentGatewayService {
         { symbol: ipo.symbol, companyName: ipo.companyName, id: ipo.id, registrarSlug: slug, registrarCompanyId: row[0]?.cid ?? null, allotmentDate: ipo.allotmentDate },
         rawPan
       );
-      if (FINAL_STATUSES.has(outcome.status)) {
+      if (isCacheable(outcome)) {
         await this.redis.set(cacheKey(ipo.symbol, panHash), JSON.stringify(outcome), 'EX', CACHE_TTL_SECONDS).catch(() => null);
       }
       return this.build(ipo.symbol, rawPan, slug, 0, outcome, source);
@@ -506,6 +511,11 @@ export class AllotmentGatewayService {
     }
     return { ...result, panNumber: pan.pan, applicationId, outcome: result.status, transitioned: created, created, refundAmount };
   }
+}
+
+/** Only real registrar records are cached; a "no record" answer is always asked again. */
+function isCacheable(outcome: AdapterOutcome): boolean {
+  return FINAL_STATUSES.has(outcome.status) && outcome.errorCode !== 'NO_APPLICATION';
 }
 
 /** Outcome of a saved-PAN check: the four statuses, plus NO_APPLICATION when the PAN did not apply. */

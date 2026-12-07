@@ -284,7 +284,7 @@ sequenceDiagram
 - `api/pans` stores family PANs **AES-256-GCM encrypted** (`panEncryption.ts`, key `PAN_ENCRYPTION_KEY`) plus an HMAC hash (`pan_hash`) for ownership checks without decrypting. PANs are only ever returned masked (`ABCDE****F`).
 - `api/applications` records bids. The holder, PAN and relationship come from the chosen family profile on the server; whatever the client sends for those is ignored (audit M5).
 - `src/services/duplicateEnforcer.ts` applies the SEBI rule that more than one application per PAN per IPO gets all of them rejected.
-- `api/pans/optimize-allocation` + `allocation-optimizer.service.ts` suggest how to spread lots across family PANs (UI: `SmartAllocationModal`, `MultiPanBiddingModal`).
+- `MultiPanBiddingModal` (IPO details) helps spread lots across family PANs.
 
 ### 5.5 Allotment engine
 
@@ -292,7 +292,11 @@ sequenceDiagram
 
 It is a **dual-path** engine:
 
-- **Path A, direct query:** a registrar adapter (`linkintime.adapter.ts`, `kfintech.adapter.ts`, `bigshare.adapter.ts`) behind a timeout, cache, per-PAN lock and per-registrar circuit breaker (Redis). Only enabled when `REGISTRAR_DIRECT_QUERY=true` or authorized credentials exist.
+- **Path A, direct query:** a registrar adapter (`linkintime.adapter.ts`, `kfintech.adapter.ts`, `bigshare.adapter.ts`) behind a timeout, cache, per-PAN lock and per-registrar circuit breaker (Redis). Only enabled when `REGISTRAR_DIRECT_QUERY=true` or authorized credentials exist, and only for registrars marked `automated` in `config.ts`:
+  - **MUFG Intime:** `GetDetails` (issuer list), then `generateToken` and `SearchOnPan` in one session, the token AES-encrypted as the page does. Checked live on 2026-12-07.
+  - **KFintech:** issuer list embedded in the `ipostatus.kfintech.com` script bundle; `GET …execute-api…/prod/api/query?type=pan` with `reqparam` / `client_id` headers; 404 = no record. Read from the page's code; the API host could not be reached from the build environment.
+  - **Bigshare:** not automated; its site refuses automated requests (HTTP 403), so it always uses the deep link.
+- **"No record" is never trusted alone:** MUFG Intime answers a failed request (bad token or company id) exactly like "no record". So a "no record" answer is never cached, never closes a recorded bid (it stays pending), is shown on the single check as "check on the registrar site", and in the saved-PAN scan becomes "didn't apply" only once the registrar has returned a real record for that IPO (until then `NO_RECORD`, asked again).
 - **Path B, deep link:** whenever Path A is not possible or fails, the user gets `MANUAL_VERIFICATION_REQUIRED` with the registrar's allotment page link (`src/lib/registrars.ts`).
 
 Outcomes are `ALLOTTED`, `NOT_ALLOTTED`, `PENDING` and `MANUAL_VERIFICATION_REQUIRED`. Only final outcomes are cached or persisted, so a retry can still succeed. Raw PANs are decrypted only inside the gateway and never logged, cached or returned.
@@ -391,7 +395,7 @@ Other controls: `safeFetch.ts` (HTTPS only, private/metadata IPs blocked inside 
 | DRHP | `/api/ipos/[symbol]/drhp` (GET public, POST user), `/drhp/ask` (user); legacy `/api/market/analyze-drhp`, `/api/market/drhp-rag` | mixed |
 | AI | `/api/analysis`, `/api/analysis/ml-prediction`, `/api/market/ai-prediction` | user |
 | Market | `/api/live-market`, `/api/market/quote`, `[symbol]/quote`, `[symbol]/ohlc`, `charts/[symbol]`, `stream`; `/api/market/watchlist` | public; watchlist user |
-| PANs / applications | `/api/pans`, `/api/pans/optimize-allocation`, `/api/applications` | user |
+| PANs / applications | `/api/pans`, `/api/applications` | user |
 | Allotment | `/api/allotment/check` (GET public, POST user), `follow`, `notes`, `scan`, `/api/user/allotment-auto-check` | user |
 | Portfolio | `/api/portfolio/holdings`, `/api/portfolio/upload` | user |
 | Notifications | `/api/notifications`, `/api/push/subscribe`, `/api/user/notification-settings`, `/api/user/data` | user |

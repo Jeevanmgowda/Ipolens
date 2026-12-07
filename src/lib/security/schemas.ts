@@ -80,15 +80,3 @@ export const NotificationBodySchema = z.object({
   metadata: z.record(z.string().max(40), z.union([z.string().max(200), z.number(), z.boolean()])).optional(),
 });
 
-export const OptimizeAllocationSchema = z.object({
-  symbol: SymbolSchema.optional(),
-  companyName: CompanyNameSchema.optional(),
-  price: z.coerce.number().positive().max(1_000_000).optional(),
-  lotSize: z.coerce.number().int().positive().max(1_000_000).optional(),
-  gmp: z.coerce.number().min(-1_000_000).max(1_000_000).optional(),
-  totalBudget: z.coerce.number().positive().max(10_000_000_000).optional(),
-  strategy: z.enum(['max_probability', 'max_expected_profit', 'capital_efficient']).optional(),
-  selectedPanIds: z.array(RecordIdSchema).max(50).optional(),
-  /** Client copies of profiles: only their ids are used, to narrow the selection. */
-  pans: z.array(z.object({ id: RecordIdSchema })).max(50).optional(),
-});

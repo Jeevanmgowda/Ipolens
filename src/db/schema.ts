@@ -334,7 +334,7 @@ export const panAllotmentScansTable = pgTable('pan_allotment_scans', {
   userId: varchar('user_id', { length: 64 }).notNull(),
   panId: varchar('pan_id', { length: 64 }).notNull(),
   ipoSymbol: varchar('ipo_symbol', { length: 32 }).notNull(),
-  outcome: varchar('outcome', { length: 32 }).notNull().default('PENDING'), // ALLOTTED | NOT_ALLOTTED | NO_APPLICATION | PENDING | MANUAL_VERIFICATION_REQUIRED
+  outcome: varchar('outcome', { length: 32 }).notNull().default('PENDING'), // ALLOTTED | NOT_ALLOTTED | NO_APPLICATION | NO_RECORD (unconfirmed, retried) | PENDING | MANUAL_VERIFICATION_REQUIRED
   sharesApplied: integer('shares_applied').notNull().default(0),
   sharesAllotted: integer('shares_allotted').notNull().default(0),
   applicationId: varchar('application_id', { length: 64 }),

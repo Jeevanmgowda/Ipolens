@@ -86,7 +86,7 @@ interface ResultApplication {
   foundAutomatically?: boolean;
 }
 
-type SavedPanOutcome = 'ALLOTTED' | 'NOT_ALLOTTED' | 'NO_APPLICATION' | 'PENDING' | 'MANUAL_VERIFICATION_REQUIRED';
+type SavedPanOutcome = 'ALLOTTED' | 'NOT_ALLOTTED' | 'NO_APPLICATION' | 'NO_RECORD' | 'PENDING' | 'MANUAL_VERIFICATION_REQUIRED';
 
 interface SavedPanResult {
   panId: string;
@@ -178,6 +178,8 @@ function SavedPanOutcomeText({ pan, enabled, autoCheck, phase }: { pan: SavedPan
       return <span className="text-rose-300">Not allotted</span>;
     case 'NO_APPLICATION':
       return <span className="text-slate-400">Didn&rsquo;t apply</span>;
+    case 'NO_RECORD':
+      return <span className="text-slate-400">No record found yet. Checking again.</span>;
     case 'MANUAL_VERIFICATION_REQUIRED':
       return <span className="text-amber-300">Couldn&rsquo;t read the registrar. Check on its site.</span>;
     default:

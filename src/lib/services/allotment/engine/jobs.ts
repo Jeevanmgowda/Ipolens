@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, isNotNull, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 import { getDb, schema } from '@/db';
 import { todayIst } from '@/lib/repositories/ipo.repository';
 import { createHash, randomUUID } from 'crypto';
@@ -230,12 +230,32 @@ async function mapLimit<T>(items: T[], limit: number, fn: (t: T) => Promise<void
   );
 }
 
+/**
+ * True once the registrar has returned a real allotment record (allotted or not allotted) for this IPO to
+ * IPOLENS: an application finalised from a registrar answer, not one noted by the user or a "no record".
+ */
+async function registrarReturnedRecords(symbol: string): Promise<boolean> {
+  const apps = schema.ipoApplicationsTable;
+  const rows = await getDb()
+    .select({ id: apps.id })
+    .from(apps)
+    .where(
+      and(
+        eq(apps.ipoSymbol, symbol),
+        inArray(apps.allotmentStatus, ['ALLOTTED', 'NOT_ALLOTTED']),
+        or(isNull(apps.lastErrorCode), notInArray(apps.lastErrorCode, ['USER_RECORDED', 'NO_APPLICATION']))
+      )
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
 export interface ScanResult {
   /** Saved-PAN look-ups made this cycle. */
   scanned: number;
   /** Results that became final this cycle and were notified (allotted or not allotted). */
   finals: number;
-  /** Look-ups where the registrar holds no application for the PAN. */
+  /** Look-ups where the registrar returned no record for the PAN (NO_APPLICATION, or NO_RECORD while unconfirmed). */
   noApplication: number;
 }
 
@@ -306,13 +326,24 @@ export async function scanSavedPans(
     }
   }
 
+  // Some registrars answer a failed request exactly like "no record" (an empty result), so "didn't apply" is
+  // only trusted once the registrar has returned a real record for the IPO. Until then it is NO_RECORD and
+  // asked again next cycle.
+  const confirmed = new Map<string, boolean>();
+  const isConfirmed = async (symbol: string) => {
+    if (!confirmed.has(symbol)) confirmed.set(symbol, await registrarReturnedRecords(symbol));
+    return confirmed.get(symbol)!;
+  };
+
   await mapLimit(
     work,
     2,
     async (w) => {
       result.scanned++;
       const r = await gateway.checkSavedPan(w.userId, w.panId, w.symbol).catch(() => null);
-      const outcome = r?.outcome ?? 'MANUAL_VERIFICATION_REQUIRED';
+      if (r && (r.outcome === 'ALLOTTED' || r.outcome === 'NOT_ALLOTTED') && (r.source === 'registrar' || r.source === 'cache')) confirmed.set(w.symbol, true);
+      let outcome: string = r?.outcome ?? 'MANUAL_VERIFICATION_REQUIRED';
+      if (outcome === 'NO_APPLICATION' && !(await isConfirmed(w.symbol))) outcome = 'NO_RECORD';
       const errorCode = r ? (r.errorCode ?? null) : 'HTTP_ERROR';
       const values = {
         outcome,
@@ -327,7 +358,7 @@ export async function scanSavedPans(
         .values({ id: `scan_${randomUUID()}`, userId: w.userId, panId: w.panId, ipoSymbol: w.symbol, attemptCount: 1, ...values })
         .onConflictDoUpdate({ target: [scans.panId, scans.ipoSymbol], set: { ...values, attemptCount: sql`${scans.attemptCount} + 1` } });
 
-      if (outcome === 'NO_APPLICATION') result.noApplication++;
+      if (outcome === 'NO_APPLICATION' || outcome === 'NO_RECORD') result.noApplication++;
       if (r?.transitioned && (r.status === 'ALLOTTED' || r.status === 'NOT_ALLOTTED')) {
         result.finals++;
         await notifyAllotmentOutcome({

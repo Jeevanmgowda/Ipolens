@@ -24,32 +24,44 @@ export const BASE_HEADERS: Record<string, string> = {
   'X-Requested-With': 'XMLHttpRequest',
 };
 
+/**
+ * Request formats below were read from each registrar's own allotment page on 2026-12-07.
+ * `automated: false` keeps a registrar on the deep link (Path B) even when direct queries are on.
+ */
 export const REGISTRAR_CONFIG = {
   linkintime: {
+    automated: true,
     companyListUrl: 'https://in.mpms.mufg.com/Initial_Offer/IPO.aspx/GetDetails',
+    /** The page asks for a one-time value, AES-encrypts it with a fixed key and sends it as `token`. */
+    tokenUrl: 'https://in.mpms.mufg.com/Initial_Offer/IPO.aspx/generateToken',
+    tokenKey: '8080808080808080',
     searchUrl: 'https://in.mpms.mufg.com/Initial_Offer/IPO.aspx/SearchOnPan',
     referer: 'https://in.mpms.mufg.com/Initial_Offer/public-issues.html',
     origin: 'https://in.mpms.mufg.com',
-    /** Field names seen in the SearchOnPan payload (case-insensitive). */
+    /** SearchOnPan returns DataSet XML: <Table> rows per application, <Table1><Msg> for messages, none for no record. */
     fields: {
       allotted: ['allot', 'alloted', 'allotted', 'shares_allotted', 'alloted_shares'],
       applied: ['shares', 'applied', 'shares_applied', 'appliedqty'],
-      applicationNo: ['application_no', 'appno', 'applicationno'],
+      applicationNo: ['pemndg', 'application_no', 'appno', 'applicationno'],
       dpId: ['dpclid', 'dp_id', 'dpid'],
     },
   },
   kfintech: {
-    mirrors: ['https://ipostatus.kfintech.com', 'https://ris.kfintech.com/ipostatus'],
-    searchPath: '/api/SearchOnPan',
-    companyListPath: '/api/GetIPOCompanies',
+    automated: true,
+    /** The status page; its script bundle holds the list of issuers ({ clientId, name }). */
+    pageUrl: 'https://ipostatus.kfintech.com/',
+    /** GET ?type=pan with headers reqparam: <PAN>, client_id: <clientId>. 404 means no record. */
+    queryUrl: 'https://0uz601ms56.execute-api.ap-south-1.amazonaws.com/prod/api/query',
     fields: {
-      allotted: ['allotted', 'alloted', 'allotedshares', 'shares_allotted', 'allottedshares'],
-      applied: ['applied', 'appliedshares', 'shares_applied', 'bidqty'],
-      applicationNo: ['applicationno', 'application_no', 'appno'],
-      dpId: ['dpid', 'dp_id', 'clientid'],
+      allotted: ['all_shares', 'allotted', 'allottedshares'],
+      applied: ['app_shares', 'applied', 'appliedshares'],
+      applicationNo: ['appln_no', 'applicationno'],
+      dpId: ['dp_clid', 'dpid'],
     },
   },
   bigshare: {
+    /** ipo.bigshareonline.com refuses automated requests (HTTP 403), so Bigshare stays on the deep link. */
+    automated: false,
     companyPageUrl: 'https://ipo.bigshareonline.com/IPO_Status.html',
     companyListUrl: 'https://ipo1.bigshareonline.com/Data.aspx/FetchIpodetailsCompany',
     searchUrl: 'https://ipo1.bigshareonline.com/Data.aspx/FetchIpodetails',
@@ -62,3 +74,9 @@ export const REGISTRAR_CONFIG = {
     },
   },
 } as const;
+
+/** Whether IPOLENS may query this registrar automatically at all (see `automated`). */
+export function isAutomatedRegistrar(slug: string): boolean {
+  const cfg = (REGISTRAR_CONFIG as Record<string, { automated: boolean }>)[slug];
+  return Boolean(cfg?.automated);
+}
