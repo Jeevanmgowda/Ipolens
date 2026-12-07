@@ -21,7 +21,7 @@ import {
   type Overview,
   type Narrative,
 } from './schemas';
-import { scoreOffer, scoreFinancials, scoreValuation, scoreOverview, buildScorecard, type Scorecard } from './scoring';
+import { scoreOffer, scoreFinancials, scoreValuation, scoreOverview, buildScorecard, latestFullYear, type Scorecard } from './scoring';
 
 /**
  * DRHP analyst: the 4-factor IPO checklist.
@@ -144,13 +144,14 @@ export async function runChecklist(input: {
     extract(
       retrieveChunks,
       FinancialsSchema,
-      'Extract restated financial figures for the last three full financial years (and the latest stub period if given): revenue from operations, EBITDA, profit after tax, net cash from operating activities, total borrowings, net worth, RoNW and basic EPS.',
+      'Extract restated financial figures for the last three full financial years (and the latest stub period if given): revenue from operations, EBITDA, profit after tax, profit excluding exceptional items (Adjusted PAT) where exceptional items are disclosed, net cash from operating activities, total borrowings, net worth, RoNW and basic EPS.',
       [
         'summary of financial information revenue from operations other income total income profit for the year',
         'restated summary statement of profit and loss revenue from operations profit after tax',
         'restated statement of cash flows net cash generated from operating activities',
         'total borrowings net worth return on net worth',
         'key performance indicators EBITDA margin',
+        'exceptional items adjusted profit adjusted PAT restated profit before exceptional items',
       ],
       // The offer document summary (often tagged with The Offer) carries the clean 3-year table.
       ['cover', 'the_offer', 'financial_statements', 'mdna', 'basis_for_offer_price'],
@@ -186,7 +187,7 @@ export async function runChecklist(input: {
   const scorecard = buildScorecard([
     scoreOffer(offer, ipo ? { freshIssueCr: ipo.freshIssueCr, ofsCr: ipo.ofsCr } : undefined),
     scoreFinancials(financials),
-    scoreValuation(valuation, priceHigh, ipo?.peRatio ?? null),
+    scoreValuation(valuation, priceHigh, ipo?.peRatio ?? null, latestFullYear(financials)),
     scoreOverview(overview),
   ]);
 

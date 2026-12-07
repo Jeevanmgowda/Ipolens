@@ -8,7 +8,7 @@ import { normalizeCompanyName } from '@/lib/utils/ipoDeduplication';
 import { runChecklist, type ChecklistIpoFacts, type DrhpAnalysisResult as ChecklistResult } from '@/lib/services/drhp/analyst.service';
 import { indexUploadedDocument } from '@/lib/services/drhp/uploadChecklist';
 import { toUiAnalysis } from '@/lib/services/drhp/legacyView';
-import { buildScorecard, scoreFinancials, scoreOffer, scoreOverview, scoreValuation } from '@/lib/services/drhp/scoring';
+import { buildScorecard, latestFullYear, scoreFinancials, scoreOffer, scoreOverview, scoreValuation } from '@/lib/services/drhp/scoring';
 import type { DocKind } from '@/lib/services/drhp/pipeline';
 import { IpoRepository } from '@/lib/repositories/ipo.repository';
 import { isDatabaseConfigured } from '@/db';
@@ -255,7 +255,7 @@ function rescoreWith(r: ChecklistResult, facts: ChecklistIpoFacts) {
   return buildScorecard([
     scoreOffer(r.offer, { freshIssueCr: facts.freshIssueCr, ofsCr: facts.ofsCr }),
     scoreFinancials(r.financials),
-    scoreValuation(r.valuation, facts.priceHigh, facts.peRatio),
+    scoreValuation(r.valuation, facts.priceHigh, facts.peRatio, latestFullYear(r.financials)),
     scoreOverview(r.overview),
   ]);
 }

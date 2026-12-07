@@ -39,6 +39,11 @@ export const FinancialsSchema = z.object({
         revenueCr: num.describe('Revenue from operations'),
         ebitdaCr: num,
         patCr: num.describe('Restated profit after tax (negative for a loss)'),
+        adjustedPatCr: num.describe(
+          'Profit after tax excluding exceptional or one-off items (often labelled "Adjusted PAT" or "Adjusted profit"). ' +
+            'If only the exceptional items are given: in Indian financial statements they sit with expenses, so a figure in brackets is a gain ' +
+            'that raised profit and must be subtracted. Null when no exceptional items are disclosed.'
+        ),
         cfoCr: num.describe('Net cash from operating activities'),
         totalDebtCr: num.describe('Total borrowings'),
         netWorthCr: num,

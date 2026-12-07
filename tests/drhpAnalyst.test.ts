@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { tagSections, chunkPages, detectSectionStart } from '@/lib/services/drhp/document-parsing';
-import { scoreOffer, scoreFinancials, scoreValuation, scoreOverview, buildScorecard, median, chronologicalFullYears } from '@/lib/services/drhp/scoring';
+import { scoreOffer, scoreFinancials, scoreValuation, scoreOverview, buildScorecard, median, chronologicalFullYears, latestFullYear } from '@/lib/services/drhp/scoring';
 import type { Financials, OfferStructure, Overview, Valuation } from '@/lib/services/drhp/schemas';
 import { createTestDatabase } from './helpers/testDb';
 import { seedIpo, seedUser } from './helpers/seed';
@@ -80,16 +80,48 @@ describe('Deterministic 4-factor scoring', () => {
 
   it('flags growth without profit', () => {
     const f: Financials = { unit: 'INR crore', notes: '', citations: [], periods: [
-      { label: 'FY24', isFullYear: true, revenueCr: 100, ebitdaCr: -20, patCr: -30, cfoCr: -25, totalDebtCr: 10, netWorthCr: 50, ronwPct: null, epsBasic: -2 },
-      { label: 'FY25', isFullYear: true, revenueCr: 200, ebitdaCr: -10, patCr: -20, cfoCr: -15, totalDebtCr: 10, netWorthCr: 40, ronwPct: null, epsBasic: -1 },
+      { label: 'FY24', isFullYear: true, revenueCr: 100, ebitdaCr: -20, patCr: -30, adjustedPatCr: null, cfoCr: -25, totalDebtCr: 10, netWorthCr: 50, ronwPct: null, epsBasic: -2 },
+      { label: 'FY25', isFullYear: true, revenueCr: 200, ebitdaCr: -10, patCr: -20, adjustedPatCr: null, cfoCr: -15, totalDebtCr: 10, netWorthCr: 40, ronwPct: null, epsBasic: -1 },
     ] };
     const s = scoreFinancials(f);
     expect(s.score).toBeLessThan(1.5);
     expect(s.reasons.join(' ')).toMatch(/not yet profitable/);
   });
 
+  it('scores profit and P/E without a one-off exceptional gain (Integris FY2026)', () => {
+    // RHP p. 24: FY2026 restated profit ₹2,916.48M includes a ₹1,695.01M exceptional gain on a
+    // deemed disposal of investments; excluding it, profit is ₹1,221.47M (p. 27 "Adjusted profit" row).
+    const y = (label: string, revenueCr: number, patCr: number, adjustedPatCr: number | null, cfoCr: number) =>
+      ({ label, isFullYear: true, revenueCr, ebitdaCr: null, patCr, adjustedPatCr, cfoCr, totalDebtCr: null, netWorthCr: null, ronwPct: null, epsBasic: null });
+    const f: Financials = { unit: 'INR crore', notes: '', citations: [], periods: [
+      y('FY2024', 1553.38, -4.88, 21.46, 97.26), y('FY2025', 1902.47, 70.68, 103.35, 155.54), y('FY2026', 2578.6, 291.65, 122.15, 232.45),
+    ] };
+    const s = scoreFinancials(f);
+    expect(s.metrics.latestCorePatCr).toBe(122.15);
+    expect(s.reasons.join(' ')).toMatch(/includes a one-off gain of ₹169.5 Cr; underlying PAT is ₹122.15 Cr/);
+
+    const v = { epsForPe: 27.2, issuePeAtUpperBand: null, peers: [{ name: 'A', peRatio: 36, ronwPct: null, revenueCr: null }, { name: 'B', peRatio: 44, ronwPct: null, revenueCr: null }], notes: '', citations: [] };
+    const reported = scoreValuation(v, 473, null);
+    const underlying = scoreValuation(v, 473, null, latestFullYear(f));
+    expect(reported.metrics.issuePe).toBeCloseTo(17.4, 1);
+    // 17.4x on reported EPS is ~41.5x on underlying profit: above the peer median, not below it.
+    expect(underlying.metrics.issuePe).toBeCloseTo(41.5, 0);
+    expect(underlying.score).toBeLessThan(reported.score);
+    expect(underlying.reasons.join(' ')).toMatch(/on underlying profit it is 41/);
+  });
+
+  it('treats a profit that exists only because of a one-off gain as a loss', () => {
+    const y = (label: string, patCr: number, adjustedPatCr: number | null) =>
+      ({ label, isFullYear: true, revenueCr: 100, ebitdaCr: null, patCr, adjustedPatCr, cfoCr: null, totalDebtCr: null, netWorthCr: null, ronwPct: null, epsBasic: null });
+    const f: Financials = { unit: 'INR crore', notes: '', citations: [], periods: [y('FY2025', -5, null), y('FY2026', 10, -20)] };
+    expect(scoreFinancials(f).reasons.join(' ')).toMatch(/Loss-making before exceptional items/);
+    const v = scoreValuation({ epsForPe: 2, issuePeAtUpperBand: null, peers: [], notes: '', citations: [] }, 100, null, latestFullYear(f));
+    expect(v.metrics.issuePe).toBeNull();
+    expect(v.reasons[0]).toMatch(/only because of a one-off gain/);
+  });
+
   it('orders years oldest-first even when the model lists them newest-first', () => {
-    const p = (label: string, revenueCr: number, patCr: number, isFullYear = true) => ({ label, isFullYear, revenueCr, ebitdaCr: null, patCr, cfoCr: null, totalDebtCr: null, netWorthCr: null, ronwPct: null, epsBasic: null });
+    const p = (label: string, revenueCr: number, patCr: number, isFullYear = true) => ({ label, isFullYear, revenueCr, ebitdaCr: null, patCr, adjustedPatCr: null, cfoCr: null, totalDebtCr: null, netWorthCr: null, ronwPct: null, epsBasic: null });
     const f: Financials = { unit: 'INR crore', notes: '', citations: [], periods: [
       p('FY2026', 223, 7.9), p('FY2025', 193, 5.1), p('FY2024', 210, 3.8), p('30 Jun 2026 (Stub)', 79, 3.5, false),
     ] };
