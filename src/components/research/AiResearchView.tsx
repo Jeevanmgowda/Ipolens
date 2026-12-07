@@ -963,7 +963,16 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
 
                 {/* Institutional Conviction Meter */}
                 {(() => {
-                  const scoreVal = Math.min(100, Math.max(10, Math.round(result.confidenceScore || 75)));
+                  // No score means no AI verdict was produced: say so rather than showing a number.
+                  if (!result.confidenceScore) {
+                    return (
+                      <div className="hidden sm:flex flex-col items-end px-3.5 py-2 rounded-xl bg-slate-950/80 border border-white/10 shadow-inner">
+                        <span className="text-[11px] text-slate-400 font-semibold">Conviction Score</span>
+                        <span className="text-sm font-semibold text-slate-400 mt-1">No verdict</span>
+                      </div>
+                    );
+                  }
+                  const scoreVal = Math.min(100, Math.max(0, Math.round(result.confidenceScore)));
                   const tierLabel =
                     scoreVal >= 80 ? 'High Conviction' : scoreVal >= 65 ? 'Moderate' : 'Cautious';
                   const tierColor =

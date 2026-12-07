@@ -132,6 +132,11 @@ export class DrhpRagService {
     const avgDocLength =
       doc.chunks.reduce((acc, c) => acc + c.content.length, 0) / Math.max(1, N);
 
+    // Document frequency per query term, counted once (not once per chunk: a full RHP has
+    // thousands of chunks, which made each query quadratic).
+    const lowered = doc.chunks.map((c) => c.content.toLowerCase());
+    const docFreq = new Map(queryTokens.map((qt) => [qt, lowered.filter((t) => t.includes(qt)).length]));
+
     const scoredChunks = doc.chunks.map((chunk) => {
       const chunkTokens = this.tokenize(chunk.content);
       const chunkLen = chunk.content.length;
@@ -157,9 +162,7 @@ export class DrhpRagService {
         const tf = chunkTokens.filter((ct) => ct === qToken || ct.includes(qToken)).length;
         if (tf > 0) {
           // Document frequency in corpus
-          const df = doc.chunks.filter((c) =>
-            c.content.toLowerCase().includes(qToken)
-          ).length;
+          const df = docFreq.get(qToken) ?? 0;
           const idf = Math.log((N - df + 0.5) / (df + 0.5) + 1);
           const k1 = 1.2;
           const b = 0.75;

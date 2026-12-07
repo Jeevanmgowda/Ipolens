@@ -1,9 +1,9 @@
 import { DrhpAnalysisResult, AnalystVerdict, LiveIpoTelemetry, RetrievedChunk } from '@/types/ai';
-import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
 import { MAX_PROMPT_DOCUMENT_CHARS, UNTRUSTED_DATA_RULE, wrapUntrusted } from '@/lib/security/promptSafety';
 import { drhpRagService } from '@/lib/services/drhp-rag.service';
-import { env as drhpEnv } from '@/lib/services/drhp/config';
+import { generateJson } from '@/lib/services/drhp/llm';
+import { groqAvailable } from '@/lib/services/drhp/groq';
 import { resolveIpoLifecycleStatus } from './nseIpoService';
 import { IpoService } from './ipoService';
 
@@ -42,21 +42,6 @@ const GeminiVerdictSchema = z.object({
   businessMoat: z.string().max(1200),
 });
 type GeminiVerdict = z.infer<typeof GeminiVerdictSchema>;
-
-const withTimeout = <T>(promise: Promise<T>, ms: number = 7000): Promise<T> => {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`API request timed out after ${ms}ms`)), ms);
-    promise
-      .then((val) => {
-        clearTimeout(timer);
-        resolve(val);
-      })
-      .catch((err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
-  });
-};
 
 function geminiKey(): string | undefined {
   const rawKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
@@ -134,67 +119,37 @@ export async function analyzeDrhpFiling(
     drhpRagService.indexDocument(ragKey, customDrhpText, `${resolvedSymbol}_Prospectus`, resolvedName);
   }
 
-  const apiKey = geminiKey();
-  if (apiKey) {
+  if (geminiKey() || groqAvailable()) {
     try {
-      const ai = new GoogleGenAI({ apiKey });
-      const prompt = `You are the IPOLENS IPO prospectus analysis assistant (educational use, not investment advice).
-Evaluate the primary market offering for Indian IPO "${resolvedName}" (ticker: ${resolvedSymbol}).
+      const excerpts = buildAnalysisExcerpts(ragKey, customDrhpText);
+      let modelUsed = '';
+      const parsed = await generateJson({
+        schema: GeminiVerdictSchema,
+        tier: 'analysis',
+        // The shared default chain (as the main DRHP pipeline uses): it starts with the low-latency
+        // model; starting from the larger one stalled to the timeout before falling back.
+        timeoutMs: 60_000,
+        attemptsPerModel: 2,
+        onModelUsed: (m) => (modelUsed = m),
+        system: `You are the IPOLENS IPO prospectus analysis assistant (educational use, not investment advice).
 ${UNTRUSTED_DATA_RULE}
-Use only facts stated in the document. For any financial figure the document does not state, answer exactly "${NOT_FOUND}".
-Here is the Draft Red Herring Prospectus (DRHP) text:
-${wrapUntrusted('untrusted_document', customDrhpText, MAX_PROMPT_DOCUMENT_CHARS)}
+Use only facts stated in the excerpts. A ratio may be computed from figures the excerpts state (for example revenue CAGR from two years' revenue, or debt to equity from total borrowings and net worth); then add " (computed)" after it. For any financial figure that is neither stated nor computable from stated figures, answer exactly "${NOT_FOUND}".
+Strengths and risks must be specific to this company (figures, segments, customers, litigation), not generic disclaimers or definitions.
+confidenceScore (0-100) is how well the excerpts support your verdict, not the expected return.`,
+        prompt: `Evaluate the primary market offering of "${resolvedName}" (ticker: ${resolvedSymbol}) from these excerpts of its offer document (RHP/DRHP). Each excerpt starts with its page number and section.
 
-Produce a structured research summary strictly conforming to the requested schema.`;
+${wrapUntrusted('untrusted_document', excerpts, MAX_PROMPT_DOCUMENT_CHARS)}
 
-      const response = await withTimeout(
-        ai.models.generateContent({
-          model: drhpEnv().GEMINI_FAST_MODEL,
-          contents: prompt,
-          config: {
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: 'OBJECT',
-              properties: {
-                verdict: { type: 'STRING', enum: ['Subscribe', 'Avoid', 'Neutral'] },
-                verdictReason: { type: 'STRING', description: '2-3 sentence executive rationale grounded in the DRHP' },
-                confidenceScore: { type: 'NUMBER', description: 'Score between 0 and 100' },
-                topStrengths: { type: 'ARRAY', items: { type: 'STRING' } },
-                topRisks: { type: 'ARRAY', items: { type: 'STRING' } },
-                financials: {
-                  type: 'OBJECT',
-                  properties: {
-                    revenueCagr: { type: 'STRING' },
-                    ebitdaMargin: { type: 'STRING' },
-                    patMargin: { type: 'STRING' },
-                    debtToEquity: { type: 'STRING' },
-                    peRatio: { type: 'STRING' },
-                    industryPe: { type: 'STRING' },
-                  },
-                  required: ['revenueCagr', 'ebitdaMargin', 'patMargin', 'debtToEquity', 'peRatio', 'industryPe'],
-                },
-                businessMoat: { type: 'STRING' },
-              },
-              required: ['verdict', 'verdictReason', 'confidenceScore', 'topStrengths', 'topRisks', 'financials', 'businessMoat'],
-            },
-          },
-        }),
-        20_000
-      );
-
-      // Model output is untrusted too: accept it only if it matches the schema exactly.
-      const validated = GeminiVerdictSchema.safeParse(JSON.parse(response.text || '{}'));
-      if (validated.success) {
-        const res = formatAnalysisResult(resolvedSymbol, resolvedName, validated.data, `Google Gemini (${drhpEnv().GEMINI_FAST_MODEL})`, ragKey);
-        res.liveTelemetry = liveTelemetry;
-        res.sections = drhpRagService.getDrhpSections(ragKey);
-        res.forensicRiskMatrix = drhpRagService.getForensicRiskMatrix(ragKey);
-        res.ragIndexReady = true;
-        return res;
-      }
-      console.warn('[GeminiAnalyst] Gemini response did not match the schema; using text extraction.');
+Give: verdict (Subscribe / Avoid / Neutral), a 2-3 sentence rationale grounded in the excerpts, confidenceScore, up to 3 company-specific strengths and up to 3 company-specific risks, the financial figures, and the business moat.`,
+      });
+      const res = formatAnalysisResult(resolvedSymbol, resolvedName, parsed, modelUsed ? `AI analysis (${modelUsed})` : 'AI analysis', ragKey);
+      res.liveTelemetry = liveTelemetry;
+      res.sections = drhpRagService.getDrhpSections(ragKey);
+      res.forensicRiskMatrix = drhpRagService.getForensicRiskMatrix(ragKey);
+      res.ragIndexReady = true;
+      return res;
     } catch (e) {
-      console.warn('[GeminiAnalyst] Gemini unavailable, using text extraction:', (e as Error)?.message || 'offline');
+      console.warn('[GeminiAnalyst] AI analysis failed, using text extraction:', (e as Error)?.message || 'offline');
     }
   }
 
@@ -204,6 +159,56 @@ Produce a structured research summary strictly conforming to the requested schem
   res.forensicRiskMatrix = drhpRagService.getForensicRiskMatrix(ragKey);
   res.ragIndexReady = true;
   return res;
+}
+
+/**
+ * The parts of a long offer document the verdict depends on. Sending only the start of an RHP
+ * gives the model the cover, the glossary and boilerplate warnings; instead the passages most
+ * relevant to each topic are retrieved from the whole document, ordered by page.
+ */
+const ANALYSIS_TOPICS = [
+  'objects of the issue use of proceeds fresh issue offer for sale',
+  'summary of financial information restated consolidated revenue from operations total income profit for the year',
+  'key performance indicators EBITDA margin PAT margin return on net worth RoNW RoCE',
+  'revenue from operations total income growth fiscal financial performance',
+  'earnings per share basic diluted net asset value per share',
+  'total borrowings debt equity ratio indebtedness net worth',
+  'competitive strengths our strengths market position',
+  'business overview products services customers segments',
+  'basis for offer price earnings per share P/E ratio peer comparison industry',
+  'risk factors internal risks dependence concentration',
+  'outstanding litigation material legal proceedings promoters',
+  'promoter shareholding pre-offer post-offer selling shareholders',
+];
+const MAX_EXCERPT_CHARS = 29_000;
+
+export function buildAnalysisExcerpts(ragKey: string, fullText: string): string {
+  const perTopic = ANALYSIS_TOPICS.map((topic) => drhpRagService.retrieveChunks(ragKey, topic, 3));
+  const seen = new Set<string>();
+  const picked: { page: number; section: string; block: string }[] = [];
+  // The opening lines name the company and the issue.
+  const opening = `[Opening of the document]
+${fullText.slice(0, 2_000)}
+
+`;
+  let used = opening.length;
+  // Best passage of every topic first, then the second best, so no topic is crowded out.
+  for (let rank = 0; rank < 3; rank++) {
+    for (const chunks of perTopic) {
+      const c = chunks[rank];
+      if (!c || seen.has(c.id)) continue;
+      const block = `[Page ${c.pageNumber} | ${c.section}]
+${c.snippet}
+
+`;
+      if (used + block.length > MAX_EXCERPT_CHARS) continue;
+      seen.add(c.id);
+      used += block.length;
+      picked.push({ page: c.pageNumber, section: c.section, block });
+    }
+  }
+  picked.sort((a, b) => a.page - b.page);
+  return opening + picked.map((p) => p.block).join('');
 }
 
 function formatAnalysisResult(symbol: string, companyName: string, parsed: GeminiVerdict, source: string, ragKey: string): DrhpAnalysisResult {
