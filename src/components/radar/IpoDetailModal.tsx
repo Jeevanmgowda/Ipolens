@@ -104,6 +104,7 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
   const detail = fetchedDetail ?? instant?.detail ?? null;
   const subData = fetchedSub ?? instant?.sub ?? null;
   const [activeSubTab, setActiveSubTab] = useState<'overview' | 'financials' | 'ml_prediction' | 'gmp' | 'chart'>(initialTab);
+  const [showAllAnchors, setShowAllAnchors] = useState(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -278,14 +279,20 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
         : undefined,
   });
 
-  // Offer details exactly as published in the IPO feed. Nothing is generated when the feed has
-  // none: the RHP is the source for these sections.
-  const objectsOfIssue: string[] = detail?.objectsOfIssue ?? [];
+  // Offer profile exactly as published on the source page (which reproduces the RHP). Nothing
+  // is generated when the source has none. Only the server response carries it; the card does not.
+  const profileLoaded = Array.isArray(detail?.financials);
+  const objectsOfIssue = detail?.objectsOfIssue ?? [];
   const leadManagers: string[] = detail?.leadManagers ?? [];
-  const anchorDetails = detail?.anchorDetails ?? null;
-
-  const financialSummary = detail?.financialSummary;
-
+  const anchorBook = detail?.anchorBook ?? null;
+  const financials = detail?.financials ?? [];
+  const profileSource = detail?.profileSource ?? null;
+  const prospectusUrl = detail?.rhpUrl || detail?.drhpUrl || null;
+  const isPureOfs = (detail?.freshIssueCr ?? 0) === 0 && (detail?.ofsCr ?? 0) > 0;
+  const objectsTotalCr = objectsOfIssue.reduce((s, o) => s + (o.amountCr ?? 0), 0);
+  const fmtCr = (n: number | null | undefined) => (n === null || n === undefined ? '—' : `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })} Cr`);
+  const fmtDate = (iso: string | null | undefined) =>
+    iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : null;
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center p-0 sm:p-6 bg-black/80 backdrop-blur-md overflow-y-auto"
@@ -750,28 +757,66 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
           {/* TAB: CORPORATE PROFILE & FINANCIAL SNAPSHOT */}
           {!loading && activeSubTab === 'financials' && (
             <div className="space-y-6">
-              {/* Objects of the Issue */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-white/5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-semibold text-slate-300 flex items-center gap-2">
-                    <Briefcase className="w-4 h-4 text-cyan-400" />
-                    <span>Objects of the Issue (CapEx & Proceeds Deployment)</span>
-                  </h4>
-                  <span className="text-[11px] px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 font-mono">
-                    RHP Section VII
+              {/* Source of the offer profile */}
+              {profileLoaded && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                  <span>
+                    {profileSource
+                      ? <>From the RHP via {profileSource.name}{profileSource.fetchedAt ? ` · read ${istTime(profileSource.fetchedAt) ?? ''}` : ''}</>
+                      : 'This IPO has no linked source page for offer details.'}
+                  </span>
+                  <span className="flex items-center gap-3">
+                    {profileSource && (
+                      <a href={profileSource.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300">
+                        Source <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                    {prospectusUrl && (
+                      <a href={prospectusUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300">
+                        {detail?.rhpUrl ? 'RHP' : 'DRHP'} <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
                   </span>
                 </div>
-                {objectsOfIssue.length === 0 && (
-                  <p className="text-xs text-slate-400">Not in the IPO feed yet. The RHP lists the objects of the issue.</p>
-                )}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                  {objectsOfIssue.map((obj, idx) => (
-                    <div key={idx} className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-950/40 border border-white/5 text-xs text-slate-300">
-                      <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                      <span>{obj}</span>
-                    </div>
-                  ))}
+              )}
+
+              {/* Objects of the Issue */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-white/5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-semibold text-slate-300 flex items-center gap-2">
+                    <Briefcase className="w-4 h-4 text-cyan-400" />
+                    <span>Objects of the Issue (Use of Proceeds)</span>
+                  </h4>
+                  {objectsTotalCr > 0 && (
+                    <span className="text-xs font-mono font-semibold text-cyan-300">{fmtCr(objectsTotalCr)}</span>
+                  )}
                 </div>
+                {!profileLoaded ? (
+                  <p className="text-xs text-slate-500">Loading offer details…</p>
+                ) : objectsOfIssue.length === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    {isPureOfs
+                      ? `Pure offer for sale: the company raises no money. All ${fmtCr(detail?.ofsCr)} goes to the selling shareholders.`
+                      : 'The source has not published the objects of this issue yet. The prospectus lists them.'}
+                  </p>
+                ) : (
+                  <div className="space-y-2 pt-1">
+                    {objectsOfIssue.map((obj, idx) => (
+                      <div key={idx} className="flex items-start justify-between gap-3 p-3 rounded-xl bg-slate-950/40 border border-white/5 text-xs text-slate-300">
+                        <span className="flex items-start gap-2.5">
+                          <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                          <span>{obj.purpose}</span>
+                        </span>
+                        <span className="font-mono font-semibold text-white shrink-0">{obj.amountCr !== null ? fmtCr(obj.amountCr) : '—'}</span>
+                      </div>
+                    ))}
+                    {(detail?.ofsCr ?? 0) > 0 && (
+                      <p className="text-[11px] text-slate-500">
+                        The offer-for-sale part ({fmtCr(detail?.ofsCr)}) goes to the selling shareholders, not the company.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Lead Managers & Anchor Allocations */}
@@ -782,19 +827,21 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                     <Building className="w-4 h-4 text-blue-400" />
                     <span>Book Running Lead Managers (BRLMs)</span>
                   </h4>
-                  {leadManagers.length === 0 && (
-                    <p className="text-xs text-slate-400">
-                      Not in the IPO feed yet.{detail?.registrarName ? ` Registrar: ${detail.registrarName}.` : ''}
-                    </p>
+                  {!profileLoaded ? (
+                    <p className="text-xs text-slate-500">Loading…</p>
+                  ) : leadManagers.length === 0 ? (
+                    <p className="text-xs text-slate-400">The source has not published the lead managers yet.</p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {leadManagers.map((lm, idx) => (
+                        <li key={idx} className="flex items-center gap-2 text-xs text-slate-300 p-2 rounded-lg bg-slate-950/40 border border-white/5">
+                          <Award className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                          <span className="truncate">{lm}</span>
+                        </li>
+                      ))}
+                    </ul>
                   )}
-                  <ul className="space-y-2">
-                    {leadManagers.map((lm, idx) => (
-                      <li key={idx} className="flex items-center gap-2 text-xs text-slate-300 p-2 rounded-lg bg-slate-950/40 border border-white/5">
-                        <Award className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                        <span className="truncate">{lm}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <p className="text-[11px] text-slate-500">Registrar: {registrar}</p>
                 </div>
 
                 {/* Anchor Investor Details */}
@@ -802,131 +849,146 @@ export const IpoDetailModal: React.FC<IpoDetailModalProps> = ({
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-semibold text-slate-300 flex items-center gap-2">
                       <Lock className="w-4 h-4 text-purple-400" />
-                      <span>Anchor Allocation Snapshot</span>
+                      <span>Anchor Allocation</span>
                     </h4>
-                    {anchorDetails && (
-                      <span className="text-xs font-mono font-semibold text-purple-300">
-                        ₹{anchorDetails.anchorPortionCr} Cr Book
-                      </span>
+                    {anchorBook?.amountCr != null && (
+                      <span className="text-xs font-mono font-semibold text-purple-300">{fmtCr(anchorBook.amountCr)}</span>
                     )}
                   </div>
-                  {!anchorDetails ? (
+                  {!profileLoaded ? (
+                    <p className="text-xs text-slate-500">Loading…</p>
+                  ) : !anchorBook ? (
                     <p className="text-xs text-slate-400">
-                      {isSme ? 'Many SME issues have no anchor portion.' : 'Anchor allocation is not in the IPO feed yet.'}
+                      {isSme
+                        ? 'Many SME issues have no anchor portion.'
+                        : detail?.anchorBidDate
+                        ? `Anchor bidding is on ${fmtDate(detail.anchorBidDate)}. Allocations appear here once published.`
+                        : 'The anchor allocation has not been published yet.'}
                     </p>
                   ) : (
-                  <>
-                  <div className="text-xs text-slate-400 space-y-1">
-                    <p><span className="text-slate-300 font-medium">Anchor Count:</span> {anchorDetails.anchorCount} institutional participants</p>
-                    <p><span className="text-slate-300 font-medium">Anchor Allocation Price:</span> ₹{anchorDetails.bidPrice} per share</p>
-                  </div>
-                  <div className="pt-1">
-                    <span className="text-[11px] text-slate-400 font-medium block mb-1.5">Key Marquee Anchor Allottees:</span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(anchorDetails.keyAnchors || []).map((anch, idx) => (
-                        <span key={idx} className="text-[11px] px-2 py-0.5 rounded-md bg-purple-500/10 text-purple-300 border border-purple-500/20">
-                          {anch}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                  </>
+                    <>
+                      <div className="grid grid-cols-3 gap-2 text-[11px]">
+                        <div className="p-2 rounded-lg bg-slate-950/40 border border-white/5">
+                          <span className="text-slate-500 block">Anchors</span>
+                          <span className="font-mono text-slate-200">{anchorBook.listComplete !== false && anchorBook.anchors.length ? anchorBook.anchors.length : '—'}</span>
+                        </div>
+                        <div className="p-2 rounded-lg bg-slate-950/40 border border-white/5">
+                          <span className="text-slate-500 block">Price</span>
+                          <span className="font-mono text-slate-200">{anchorBook.price !== null ? `₹${anchorBook.price}` : '—'}</span>
+                        </div>
+                        <div className="p-2 rounded-lg bg-slate-950/40 border border-white/5">
+                          <span className="text-slate-500 block">Bid date</span>
+                          <span className="font-mono text-slate-200">{fmtDate(anchorBook.bidDate) ?? '—'}</span>
+                        </div>
+                      </div>
+                      {anchorBook.anchors.length > 0 && (
+                        <div className="space-y-1">
+                          {(showAllAnchors ? anchorBook.anchors : anchorBook.anchors.slice(0, 6)).map((a, idx) => (
+                            <div key={idx} className="flex items-center justify-between gap-2 text-[11px] px-2 py-1 rounded-md bg-purple-500/5 border border-purple-500/10">
+                              <span className="text-purple-200 truncate" title={a.name}>{a.name}</span>
+                              <span className="font-mono text-slate-300 shrink-0">{a.amountCr !== null ? fmtCr(a.amountCr) : '—'}</span>
+                            </div>
+                          ))}
+                          {anchorBook.anchors.length > 6 && (
+                            <button
+                              type="button"
+                              onClick={() => setShowAllAnchors((v) => !v)}
+                              className="text-[11px] text-purple-300 hover:text-purple-200"
+                            >
+                              {showAllAnchors ? 'Show fewer' : `Show all ${anchorBook.anchors.length} anchors`}
+                            </button>
+                          )}
+                          {anchorBook.listComplete === false && (
+                            <p className="text-[11px] text-slate-500">
+                              The source shows only the largest {anchorBook.anchors.length} allottees. The full list is in the exchange&apos;s anchor filing.
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </>
                   )}
                   <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-300 flex items-center gap-2">
                     <Info className="w-3.5 h-3.5 shrink-0 text-amber-400" />
-                    <span>SEBI lock-in: 50% shares released at 30 days, 50% at 90 days post-listing.</span>
+                    <span>SEBI lock-in: 50% of anchor shares are released 30 days after allotment, the rest after 90 days.</span>
                   </div>
                 </div>
               </div>
 
-              {/* Financial Performance & Statutory Capital Profile */}
+              {/* Restated financials */}
               <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/60 border border-white/5 space-y-3">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-semibold text-slate-300 flex items-center gap-2">
                     <BarChart2 className="w-4 h-4 text-emerald-400" />
-                    <span>{financialSummary && financialSummary.length > 0 ? 'Restated Consolidated Financial Snapshot' : 'Statutory Capital Structure & Offer Profile'}</span>
+                    <span>Restated Financials</span>
                   </h4>
-                  <span className="text-[11px] text-slate-500 font-mono">SEBI ICDR Disclosures</span>
+                  <span className="text-[11px] text-slate-500 font-mono">₹ Crore</span>
                 </div>
 
-                {financialSummary && financialSummary.length > 0 ? (
+                {!profileLoaded ? (
+                  <p className="text-xs text-slate-500">Loading financials…</p>
+                ) : financials.length > 0 ? (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead>
                         <tr className="border-b border-white/10 text-slate-400 font-medium">
-                          <th className="pb-2.5">Financial Metric</th>
-                          {financialSummary.map((f, i) => (
-                            <th key={i} className="pb-2.5 text-right font-mono font-semibold text-slate-200">
-                              {f.fy}
-                            </th>
+                          <th className="pb-2.5 pr-3">Period ended</th>
+                          {financials.map((f, i) => (
+                            <th key={i} className="pb-2.5 px-2 text-right font-mono font-semibold text-slate-200 whitespace-nowrap">{f.periodEnded}</th>
                           ))}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/5 font-mono">
-                        <tr>
-                          <td className="py-2.5 text-slate-300 font-sans font-medium">Total Revenue from Operations</td>
-                          {financialSummary.map((f, i) => (
-                            <td key={i} className="py-2.5 text-right text-white font-semibold">₹{f.revenueCr.toLocaleString()} Cr</td>
-                          ))}
-                        </tr>
-                        <tr>
-                          <td className="py-2.5 text-slate-300 font-sans font-medium">EBITDA (Operating Profit)</td>
-                          {financialSummary.map((f, i) => (
-                            <td key={i} className="py-2.5 text-right text-emerald-400 font-medium">₹{f.ebitdaCr.toLocaleString()} Cr</td>
-                          ))}
-                        </tr>
-                        <tr>
-                          <td className="py-2.5 text-slate-300 font-sans font-medium">Profit After Tax (PAT)</td>
-                          {financialSummary.map((f, i) => (
-                            <td key={i} className="py-2.5 text-right text-cyan-400 font-semibold">₹{f.patCr.toLocaleString()} Cr</td>
-                          ))}
-                        </tr>
-                        <tr>
-                          <td className="py-2.5 text-slate-300 font-sans font-medium">Basic EPS (Earnings Per Share)</td>
-                          {financialSummary.map((f, i) => (
-                            <td key={i} className="py-2.5 text-right text-slate-200">₹{f.eps.toFixed(2)}</td>
-                          ))}
-                        </tr>
-                        <tr>
-                          <td className="py-2.5 text-slate-300 font-sans font-medium">Net Asset Value (NAV per share)</td>
-                          {financialSummary.map((f, i) => (
-                            <td key={i} className="py-2.5 text-right text-slate-400">₹{f.nav.toFixed(2)}</td>
-                          ))}
-                        </tr>
+                        {([
+                          ['Total income', 'totalIncomeCr', 'text-white font-semibold'],
+                          ['EBITDA', 'ebitdaCr', 'text-emerald-400'],
+                          ['Profit after tax', 'patCr', 'text-cyan-400 font-semibold'],
+                          ['Net worth', 'netWorthCr', 'text-slate-200'],
+                          ['Reserves & surplus', 'reservesCr', 'text-slate-300'],
+                          ['Total borrowing', 'totalBorrowingCr', 'text-amber-300'],
+                          ['Total assets', 'assetsCr', 'text-slate-300'],
+                        ] as const).map(([label, key, cls]) =>
+                          financials.some((f) => f[key] !== null) ? (
+                            <tr key={key}>
+                              <td className="py-2.5 pr-3 text-slate-300 font-sans font-medium whitespace-nowrap">{label}</td>
+                              {financials.map((f, i) => (
+                                <td key={i} className={`py-2.5 px-2 text-right whitespace-nowrap ${cls}`}>
+                                  {f[key] !== null ? f[key]!.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : '—'}
+                                </td>
+                              ))}
+                            </tr>
+                          ) : null
+                        )}
                       </tbody>
                     </table>
                   </div>
                 ) : (
-                  <div className="space-y-3 pt-1">
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                      <div className="p-3 rounded-xl bg-slate-950/40 border border-white/5">
-                        <span className="text-slate-400 block text-[11px]">Issue Size</span>
-                        <span className="font-mono font-semibold text-white text-sm">{issueSizeInCr ? `₹${issueSizeInCr.toLocaleString('en-IN')} Cr` : '—'}</span>
-                      </div>
-                      <div className="p-3 rounded-xl bg-slate-950/40 border border-white/5">
-                        <span className="text-slate-400 block text-[11px]">Cutoff Price</span>
-                        <span className="font-mono font-semibold text-cyan-300 text-sm">₹{cutoffPrice}</span>
-                      </div>
-                      <div className="p-3 rounded-xl bg-slate-950/40 border border-white/5">
-                        <span className="text-slate-400 block text-[11px]">Minimum Lot</span>
-                        <span className="font-mono font-semibold text-purple-300 text-sm">{detail?.lotSize || 1} shares</span>
-                      </div>
-                      <div className="p-3 rounded-xl bg-slate-950/40 border border-white/5">
-                        <span className="text-slate-400 block text-[11px]">Min Retail Commitment</span>
-                        <span className="font-mono font-semibold text-emerald-400 text-sm">₹{(cutoffPrice * (detail?.lotSize || 1)).toLocaleString('en-IN')}</span>
-                      </div>
-                    </div>
-                    <div className="p-3 rounded-xl bg-slate-950/40 border border-white/5 text-xs text-slate-400 flex items-start gap-2.5">
-                      <Info className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
-                      <div>
-                        <p className="text-slate-300 font-medium">SEBI Statutory Disclosure</p>
-                        <p className="mt-0.5 text-[11px] leading-relaxed">
-                          Complete restated financial statements including audited Balance Sheet, Statement of Profit &amp; Loss, Cash Flow Statements, and Independent Auditor Notes are available in the Draft Red Herring Prospectus (DRHP) filed with the Securities and Exchange Board of India (SEBI) and Stock Exchanges ({detail?.series === 'SME' ? 'NSE SME Emerge / BSE SME' : 'NSE / BSE Mainboard'}).
-                        </p>
-                      </div>
-                    </div>
-                  </div>
+                  <p className="text-xs text-slate-400">
+                    The source has not published restated financials for this issue yet.{prospectusUrl ? ' The prospectus has the full statements.' : ''}
+                  </p>
                 )}
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs pt-1">
+                  <div className="p-3 rounded-xl bg-slate-950/40 border border-white/5">
+                    <span className="text-slate-400 block text-[11px]">Issue Size</span>
+                    <span className="font-mono font-semibold text-white text-sm">{issueSizeInCr ? fmtCr(issueSizeInCr) : '—'}</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-950/40 border border-white/5">
+                    <span className="text-slate-400 block text-[11px]">Fresh Issue / OFS</span>
+                    <span className="font-mono font-semibold text-cyan-300 text-sm">
+                      {detail?.freshIssueCr !== undefined || detail?.ofsCr !== undefined
+                        ? `${fmtCr(detail?.freshIssueCr ?? 0)} / ${fmtCr(detail?.ofsCr ?? 0)}`
+                        : '—'}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-950/40 border border-white/5">
+                    <span className="text-slate-400 block text-[11px]">Minimum Lot</span>
+                    <span className="font-mono font-semibold text-purple-300 text-sm">{detail?.lotSize || 1} shares</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-950/40 border border-white/5">
+                    <span className="text-slate-400 block text-[11px]">Min Retail Commitment</span>
+                    <span className="font-mono font-semibold text-emerald-400 text-sm">₹{(cutoffPrice * (detail?.lotSize || 1)).toLocaleString('en-IN')}</span>
+                  </div>
+                </div>
               </div>
             </div>
           )}

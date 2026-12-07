@@ -1,4 +1,6 @@
 import { fetchJson, fetchText, stripHtml, toNumber, UpstreamError } from './http';
+import { extractRscTextChunks, parseAnchorBook, parseFinancials, parseIssueObjects, resolveRscField } from './investorgain-profile';
+import type { IpoProfile } from '@/types/ipoProfile';
 
 /**
  * InvestorGain client: the live IPO report (list + market GMP) and the per-IPO detail payload
@@ -237,6 +239,8 @@ export interface IgIpoDetail {
   anchorLockin90: string | null;
   anchorShares: number | null;
   leadManagers: string[];
+  /** Objects of the issue, restated financials and anchor book, as published on the page. */
+  profile: IpoProfile;
   bids: IgCategoryBids | null;
   gmpHistory: IgGmpPoint[];
 }
@@ -269,9 +273,22 @@ const ratio = (bid: unknown, offered: unknown): number | null => {
   return b !== null && o ? Math.round((b / o) * 100) / 100 : null;
 };
 
-export function parseDetailPayload(payload: IgDetailPayload): IgIpoDetail | null {
+/**
+ * @param chunks RSC text chunks of the page (see extractRscTextChunks); the long HTML sections
+ * (objects, financials, anchor book) live there. Without them the profile is left empty.
+ */
+export function parseDetailPayload(payload: IgDetailPayload, chunks: Map<string, string> = new Map()): IgIpoDetail | null {
   const d = payload?.ipoData?.[0];
   if (!d) return null;
+  const objectsHtml = resolveRscField(d.issue_objects, chunks);
+  const objects = parseIssueObjects(objectsHtml);
+  const profile: IpoProfile = {
+    objects: objects.length ? objects : null,
+    financials: parseFinancials(resolveRscField(d.financial, chunks)),
+    anchorBook: parseAnchorBook(resolveRscField(d.anchor_investor_detail, chunks)),
+    anchorBidDate: isoDate(d.timetable_anchor_bid_dt),
+    sourceUrl: `https://www.investorgain.com/ipo/${str(d.urlrewrite_folder_name) ?? 'ipo'}/${Number(d.id)}/`,
+  };
   const registrar = payload.registrarInfo?.[0];
   const websiteMatch = /href="([^"]+)"/.exec(str(registrar?.registrar_basic_info) ?? '');
   const bidsRaw = payload.biddingData?.ipoBiddingData;
@@ -339,6 +356,7 @@ export function parseDetailPayload(payload: IgDetailPayload): IgIpoDetail | null
     anchorLockin90: isoDate(d.timetable_anchor_lockin_end_dt_2),
     anchorShares: toNumber(d.shares_offered_anchor_investor),
     leadManagers: (payload.ipoLeadManagersList || []).map((l) => stripHtml(str(l.comp_name))).filter(Boolean),
+    profile,
     bids: lastBid
       ? {
           recordedAt: String(lastBid.bid_date || ''),
@@ -366,7 +384,7 @@ export async function fetchIpoDetail(igId: number): Promise<IgIpoDetail> {
     timeoutMs: 20000,
   });
   const payload = extractDetailPayload(html);
-  const detail = payload ? parseDetailPayload(payload) : null;
+  const detail = payload ? parseDetailPayload(payload, extractRscTextChunks(html)) : null;
   if (!detail) throw new UpstreamError(SOURCE, `Could not parse IPO detail payload for id ${igId}`);
   return detail;
 }

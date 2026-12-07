@@ -417,9 +417,14 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
     setIsAskingQuestion(true);
     setQaError(null);
 
+    // Never leave the copilot stuck on "Retrieving...": give up after 90 s.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 90_000);
+
     try {
       const res = await fetch('/api/analysis', {
         method: 'POST',
+        signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           symbol: symbol.trim().toUpperCase(),
@@ -447,8 +452,13 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
         setQaError(json.error || 'Failed to retrieve answer from prospectus copilot');
       }
     } catch (err) {
-      setQaError((err as Error).message || 'Error querying prospectus copilot');
+      setQaError(
+        (err as Error).name === 'AbortError'
+          ? 'The copilot took too long to answer. The AI provider may be busy; please try again.'
+          : (err as Error).message || 'Error querying prospectus copilot'
+      );
     } finally {
+      clearTimeout(timer);
       setIsAskingQuestion(false);
     }
   };

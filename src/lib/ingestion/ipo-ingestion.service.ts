@@ -68,6 +68,8 @@ export function detailToUpsert(detail: IgIpoDetail, row?: Partial<IgReportRow>):
       refundDate: detail.refundDate,
       creditDate: detail.creditDate,
       leadManagers: detail.leadManagers,
+      profile: detail.profile,
+      profileFetchedAt: new Date().toISOString(),
       registrarWebsite: detail.registrarWebsite,
       bseScripCode: detail.bseCode && /^\d{6}$/.test(detail.bseCode) ? Number(detail.bseCode) : null,
     },

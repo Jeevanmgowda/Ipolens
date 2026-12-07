@@ -289,10 +289,15 @@ export async function askDocument(documentId: string, question: string) {
   const doc = await getDocument(documentId);
   if (!doc) throw new NotFoundError('Document not found.');
   if (doc.status !== 'READY') throw new BadRequestError('Document is still being indexed.');
-  const chunks = await retrieveMany(documentId, [question], { kPerQuery: 8, maxChunks: 8 });
+  const chunks = await retrieveMany(documentId, [question], { kPerQuery: 8, maxChunks: 8, embedTimeoutMs: 8_000 });
+  // Interactive: bounded so a busy provider cannot hold the request open for minutes
+  // (the defaults allow several 45-90 s attempts per model across both providers).
   const answer = await generateJson({
     schema: AnswerSchema,
     tier: 'fast',
+    timeoutMs: 15_000,
+    attemptsPerModel: 1,
+    maxModels: 2,
     system:
       'Answer questions about an Indian IPO offer document using ONLY the excerpts. Cite the page numbers from the excerpt headers. ' +
       `If the excerpts do not contain the answer, set found=false and say so. Be concise (2-5 sentences). No investment advice. ${UNTRUSTED_DATA_RULE}`,

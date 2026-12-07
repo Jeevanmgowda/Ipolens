@@ -29,7 +29,11 @@ function ai(): GoogleGenAI {
 
 export const EMBEDDING_DIMENSIONS = 768;
 
-export async function embedTexts(texts: string[], taskType: 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY'): Promise<number[][]> {
+export async function embedTexts(
+  texts: string[],
+  taskType: 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY',
+  timeoutMs = 60_000
+): Promise<number[][]> {
   const out: number[][] = [];
   const BATCH = 50;
   for (let i = 0; i < texts.length; i += BATCH) {
@@ -37,7 +41,7 @@ export async function embedTexts(texts: string[], taskType: 'RETRIEVAL_DOCUMENT'
     const res = await guard(() => ai().models.embedContent({
       model: env().GEMINI_EMBED_MODEL,
       contents: batch,
-      config: { taskType, outputDimensionality: EMBEDDING_DIMENSIONS, abortSignal: AbortSignal.timeout(60_000) },
+      config: { taskType, outputDimensionality: EMBEDDING_DIMENSIONS, abortSignal: AbortSignal.timeout(timeoutMs) },
     }));
     const vectors = (res.embeddings || []).map((e) => normalize(e.values || []));
     if (vectors.length !== batch.length) throw new Error('Gemini returned an unexpected number of embeddings.');

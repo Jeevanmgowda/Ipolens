@@ -90,5 +90,7 @@ export function toLiveIpoDetail(i: LiveMarketIpoItem): LiveIpoDetail {
     volume: i.volume,
     gmpEstimate: i.hasGmpData ? i.gmp : undefined,
     expectedListingGainPct: i.hasGmpData ? i.gmpPercent : undefined,
+    freshIssueCr: i.freshIssueCr,
+    ofsCr: i.ofsCr,
   };
 }

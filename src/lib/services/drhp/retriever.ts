@@ -107,11 +107,15 @@ async function hasEmbeddings(documentId: string): Promise<boolean> {
 }
 
 /** Query embeddings when Gemini allows; null (full-text only) on quota errors. */
-async function queryEmbeddings(queries: string[]): Promise<Array<number[] | null>> {
+async function queryEmbeddings(queries: string[], timeoutMs?: number): Promise<Array<number[] | null>> {
   try {
-    return await embedTexts(queries, 'RETRIEVAL_QUERY');
+    return await embedTexts(queries, 'RETRIEVAL_QUERY', timeoutMs);
   } catch (err) {
     if (err instanceof AiQuotaError) return queries.map(() => null);
+    // A slow embedding call on an interactive query: fall back to full-text search.
+    const e = err as { name?: string; message?: string };
+    const timedOut = e?.name === 'TimeoutError' || e?.name === 'AbortError' || /abort|timed? ?out/i.test(e?.message || '');
+    if (timeoutMs && timedOut) return queries.map(() => null);
     throw err;
   }
 }
@@ -120,10 +124,12 @@ async function queryEmbeddings(queries: string[]): Promise<Array<number[] | null
 export async function retrieveMany(
   documentId: string,
   queries: string[],
-  opts: { kPerQuery?: number; sections?: DrhpSection[]; maxChunks?: number; preferTables?: boolean } = {}
+  opts: { kPerQuery?: number; sections?: DrhpSection[]; maxChunks?: number; preferTables?: boolean; embedTimeoutMs?: number } = {}
 ): Promise<RetrievedChunk[]> {
   // Query embeddings only help when the document has embedded chunks; otherwise skip the calls.
-  const embeddings = (await hasEmbeddings(documentId)) ? await queryEmbeddings(queries) : queries.map(() => null);
+  const embeddings = (await hasEmbeddings(documentId))
+    ? await queryEmbeddings(queries, opts.embedTimeoutMs)
+    : queries.map(() => null);
   // Queries are independent: run them concurrently rather than one round-trip at a time.
   const perQuery: RetrievedChunk[][] = await Promise.all(
     queries.map(async (q, i) => {
