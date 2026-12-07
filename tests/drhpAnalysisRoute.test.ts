@@ -72,6 +72,17 @@ describe('DRHP Analyst: clicking an IPO', () => {
     expect(started).toEqual([]);
   });
 
+  it('does not spend the hourly AI quota on reading a finished or missing analysis', async () => {
+    await seedIpo({ symbol: 'NODOCCO', extra: {} });
+    const { checkRateLimitDistributed } = await import('@/lib/security/rateLimiter');
+    for (let i = 0; i < 40; i++) {
+      expect((await POST(req({ symbol: 'NODOCCO' }, cookie))).status).toBe(404);
+    }
+    const quota = await checkRateLimitDistributed('user:usr_ret_02', 'ai');
+    expect(quota.allowed).toBe(true);
+    expect(quota.remaining).toBeGreaterThan(25);
+  });
+
   it('explains when no RHP/DRHP exists, and asks signed-out users to sign in', async () => {
     await seedIpo({ symbol: 'NODOCCO', extra: {} });
     const none = await POST(req({ symbol: 'NODOCCO' }, cookie));

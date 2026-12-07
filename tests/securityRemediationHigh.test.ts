@@ -263,16 +263,16 @@ describe('R10 / H6: AI routes require login, have a per-user quota and delimit u
     expect(huge.status).toBe(400);
   });
 
-  it('enforces the hourly per-user AI quota (30 calls)', async () => {
+  it('enforces the hourly per-user AI quota (100 calls)', async () => {
     const { POST: ragPost } = await import('@/app/api/market/drhp-rag/route');
     const user = await sessionFor('quota.r10');
     const statuses: number[] = [];
-    for (let i = 0; i < 31; i++) {
+    for (let i = 0; i < 101; i++) {
       const res = await ragPost(jsonRequest('http://localhost/api/market/drhp-rag', 'POST', { symbol: 'SWIGGY', question: 'debt' }, user) as never);
       statuses.push(res.status);
     }
-    expect(statuses.slice(0, 30).every((s) => s === 200)).toBe(true);
-    expect(statuses[30]).toBe(429);
+    expect(statuses.slice(0, 100).every((s) => s === 200)).toBe(true);
+    expect(statuses[100]).toBe(429);
   });
 
   it('wrapUntrusted cannot be closed early by the untrusted text', async () => {

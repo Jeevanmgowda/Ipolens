@@ -101,7 +101,7 @@ describe('Security Hardening Suite', () => {
         }
         expect(isolatedCheck('gc-login-key', 'login').allowed).toBe(false);
 
-        for (let i = 0; i < 30; i++) {
+        for (let i = 0; i < 100; i++) {
           expect(isolatedCheck('gc-ai-key', 'ai').allowed).toBe(true);
         }
         expect(isolatedCheck('gc-ai-key', 'ai').allowed).toBe(false);

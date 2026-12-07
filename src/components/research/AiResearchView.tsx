@@ -68,7 +68,7 @@ const QUICK_QUESTIONS = [
 ];
 
 export const AiResearchView: React.FC<AiResearchViewProps> = ({
-  initialSymbol = 'JIOPLAT',
+  initialSymbol = 'JPL',
   initialCompanyName = 'Jio Platforms Limited',
   onBackToRadar,
 }) => {

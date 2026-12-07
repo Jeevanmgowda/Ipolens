@@ -65,6 +65,22 @@ describe('DRHP pipeline', () => {
     expect(offerDocumentFor({ extra: {} })).toBeNull();
   });
 
+  it('finds the offer document through a known symbol alias (JIOPLAT is stored as JPL)', async () => {
+    const { getIpoDrhpStatus, resolveIpo } = await import('@/lib/services/drhp/pipeline');
+    await seedIpo({ id: 'ig_jpl', symbol: 'JPL', companyName: 'Jio Platforms Ltd.', extra: { rhpUrl: 'https://www.sebi.gov.in/jpl-rhp.html' } });
+
+    const resolved = await resolveIpo('jioplat');
+    expect(resolved.symbol).toBe('JPL');
+    expect(resolved.ipo?.companyName).toBe('Jio Platforms Ltd.');
+
+    const status = await getIpoDrhpStatus('JIOPLAT');
+    expect(status.state).not.toBe('NO_DOCUMENT');
+    expect(status.symbol).toBe('JPL');
+
+    // A symbol with no row and no alias is still reported as having no document.
+    expect((await getIpoDrhpStatus('NOSUCHIPO')).state).toBe('NO_DOCUMENT');
+  });
+
   it('queues open IPOs first, skips undated/old ones, and respects the daily cap', async () => {
     const { pendingCandidates, runAutoAnalyses } = await import('@/lib/services/drhp/pipeline');
     const today = new Date().toISOString().slice(0, 10);

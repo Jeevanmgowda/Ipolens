@@ -4,10 +4,11 @@ import { z } from 'zod';
 import { analyzeDrhpFiling, answerDrhpQuestion, DrhpDocumentRequiredError } from '@/services/geminiAnalyst';
 import { apiErrorResponse } from '@/lib/security/apiError';
 import { extractPdfText } from '@/lib/services/pdfText';
-import { requireAiAccess } from '@/lib/security/aiGuard';
+import { consumeAiQuota, requireAiUser } from '@/lib/security/aiGuard';
 import { CompanyNameSchema, DrhpTextSchema, QuestionSchema, SymbolSchema, firstIssue } from '@/lib/security/schemas';
 import { isDatabaseConfigured } from '@/db';
 import { analyseIpo, analysesStartedToday, getIpoDrhpStatus, type IpoDrhpStatus } from '@/lib/services/drhp/pipeline';
+import type { User } from '@/types/auth';
 import { getSectionOutline, type SectionOutlineEntry } from '@/lib/services/drhp/document.service';
 import { askDocument } from '@/lib/services/drhp/analyst.service';
 import { AiQuotaError, env as drhpEnv } from '@/lib/services/drhp/config';
@@ -30,7 +31,11 @@ async function outlineFor(status: IpoDrhpStatus): Promise<SectionOutlineEntry[]>
   });
 }
 
-async function documentAnalysis(symbol: string, companyName?: string): Promise<Response> {
+/**
+ * Reading a stored analysis or the progress of a running one is free; only starting a new
+ * analysis (or answering a question) spends the user's hourly AI quota.
+ */
+async function documentAnalysis(user: User, symbol: string, companyName?: string): Promise<Response> {
   const sym = symbol.toUpperCase();
   const status = await getIpoDrhpStatus(sym);
   if (status.result && status.state === 'READY') {
@@ -52,6 +57,8 @@ async function documentAnalysis(symbol: string, companyName?: string): Promise<R
         { status: 429 }
       );
     }
+    const limited = await consumeAiQuota(user);
+    if (limited) return limited;
     afterResponse(async () => {
       await analyseIpo(sym).catch((err) => console.warn('[drhp] analysis failed', sym, (err as Error).message));
     });
@@ -73,7 +80,7 @@ async function documentAnalysis(symbol: string, companyName?: string): Promise<R
   );
 }
 
-async function documentAnswer(symbol: string, question: string): Promise<Response> {
+async function documentAnswer(user: User, symbol: string, question: string): Promise<Response> {
   const status = await getIpoDrhpStatus(symbol.toUpperCase());
   if (!status.documentId || status.state === 'NO_DOCUMENT' || status.state === 'NOT_STARTED') {
     return NextResponse.json(
@@ -81,6 +88,8 @@ async function documentAnswer(symbol: string, question: string): Promise<Respons
       { status: 409 }
     );
   }
+  const limited = await consumeAiQuota(user);
+  if (limited) return limited;
   try {
     const a = await askDocument(status.documentId, question);
     return NextResponse.json({ success: true, data: toUiAnswer(question, a) });
@@ -112,7 +121,7 @@ const AnalysisBodySchema = AnalysisQuerySchema.extend({
  */
 export async function GET(request: Request) {
   try {
-    const access = await requireAiAccess(request);
+    const access = await requireAiUser(request);
     if ('response' in access) return access.response;
 
     const { searchParams } = new URL(request.url);
@@ -127,8 +136,11 @@ export async function GET(request: Request) {
     const { symbol, companyName, question } = parsed.data;
 
     if (isDatabaseConfigured()) {
-      return question ? documentAnswer(symbol, question) : documentAnalysis(symbol, companyName);
+      return question ? documentAnswer(access.user, symbol, question) : documentAnalysis(access.user, symbol, companyName);
     }
+
+    const limited = await consumeAiQuota(access.user);
+    if (limited) return limited;
 
     if (question) {
       const qaResult = await answerDrhpQuestion(symbol, question, undefined, access.user.id);
@@ -147,7 +159,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const access = await requireAiAccess(request);
+    const access = await requireAiUser(request);
     if ('response' in access) return access.response;
     const userId = access.user.id;
 
@@ -197,6 +209,9 @@ export async function POST(request: Request) {
       }
       documentText = documentText.slice(0, 2_000_000);
 
+      const uploadLimited = await consumeAiQuota(access.user);
+      if (uploadLimited) return uploadLimited;
+
       const estimatedPageCount = Math.max(1, Math.ceil(documentText.length / 1500));
 
       if (question) {
@@ -229,8 +244,11 @@ export async function POST(request: Request) {
 
     // No document supplied: use the IPO's real RHP/DRHP from Supabase.
     if (!drhpText && isDatabaseConfigured()) {
-      return question ? documentAnswer(symbol, question) : documentAnalysis(symbol, companyName);
+      return question ? documentAnswer(access.user, symbol, question) : documentAnalysis(access.user, symbol, companyName);
     }
+
+    const limited = await consumeAiQuota(access.user);
+    if (limited) return limited;
 
     if (question) {
       const qaResult = await answerDrhpQuestion(symbol, question, drhpText, userId);

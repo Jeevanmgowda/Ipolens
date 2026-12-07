@@ -4,6 +4,7 @@ import { IpoRepository, todayIst, type IpoRecord } from '@/lib/repositories/ipo.
 import { downloadOfferDocument, embedPendingChunks, getDocument, indexDocument, registerPdf } from './document.service';
 import { runAndStoreAnalysis, type DrhpAnalysisResult } from './analyst.service';
 import { AiQuotaError, BadRequestError, env } from './config';
+import { KNOWN_SYMBOL_ALIASES } from '@/lib/utils/ipoDeduplication';
 import crypto from 'crypto';
 
 /**
@@ -25,6 +26,22 @@ const inflight = new Map<string, Promise<IpoDrhpStatus>>();
 
 export function isAnalysing(symbol: string): boolean {
   return inflight.has(symbol.toUpperCase());
+}
+
+/**
+ * The IPO row for a symbol, following known aliases when the symbol itself is not stored
+ * (the app calls Jio Platforms JIOPLAT; the feed stores it as JPL). The returned symbol is the
+ * stored one, so documents and analyses stay keyed to a single symbol.
+ */
+export async function resolveIpo(symbol: string): Promise<{ symbol: string; ipo: IpoRecord | null }> {
+  const sym = symbol.toUpperCase().trim();
+  const direct = await IpoRepository.getBySymbol(sym);
+  if (direct) return { symbol: sym, ipo: direct };
+  for (const alias of KNOWN_SYMBOL_ALIASES[sym] ?? []) {
+    const ipo = await IpoRepository.getBySymbol(alias);
+    if (ipo) return { symbol: ipo.symbol.toUpperCase(), ipo };
+  }
+  return { symbol: sym, ipo: null };
 }
 
 export type DocKind = 'RHP' | 'DRHP';
@@ -108,8 +125,7 @@ async function analysesFor(documentIds: string[]) {
 }
 
 export async function getIpoDrhpStatus(symbol: string): Promise<IpoDrhpStatus> {
-  const sym = symbol.toUpperCase();
-  const ipo = await IpoRepository.getBySymbol(sym);
+  const { symbol: sym, ipo } = await resolveIpo(symbol);
   const docs = await docsFor(sym);
   const wanted = ipo ? effectiveOfferDocument(ipo, docs) : null;
   const analyses = await analysesFor(docs.map((d) => d.id));
@@ -197,7 +213,7 @@ export async function latestRatings(symbols: string[]): Promise<
  * document with the same URL or the same file hash; only re-runs the analysis when needed.
  */
 export async function analyseIpo(symbol: string, opts: { force?: boolean } = {}): Promise<IpoDrhpStatus> {
-  const sym = symbol.toUpperCase();
+  const { symbol: sym, ipo } = await resolveIpo(symbol);
   const running = inflight.get(sym);
   if (running) return running;
   const job = (async () => {
@@ -206,7 +222,6 @@ export async function analyseIpo(symbol: string, opts: { force?: boolean } = {})
     const mark = (stage: string, since: number) => {
       timings[stage] = Date.now() - since;
     };
-    const ipo = await IpoRepository.getBySymbol(sym);
     if (!ipo) throw new Error(`IPO ${sym} not found.`);
     if (!offerDocumentsFor(ipo).length) return getIpoDrhpStatus(sym);
 

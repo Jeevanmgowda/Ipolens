@@ -58,10 +58,10 @@ export default function LiveMarketPage() {
     price: number;
     lotSize: number;
   }>({
-    symbol: 'JIOPLAT',
-    companyName: 'Jio Platforms Limited',
-    price: 450,
-    lotSize: 33,
+    symbol: 'JPL',
+    companyName: 'Jio Platforms Ltd.',
+    price: 1119,
+    lotSize: 12,
   });
 
   // Fetch initial live market data
