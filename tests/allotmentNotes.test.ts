@@ -94,6 +94,10 @@ describe('allotment follows and noted results', () => {
   it("lists the user's saved PANs with their automatic look-up, masked and scoped to the user", async () => {
     await seedPan(userId, { id: 'p1', pan: 'AAAAA1111A', name: 'Asha' });
     await seedPan(userId, { id: 'p2', pan: 'BBBBB2222B', name: 'Ravi' });
+    await getDb()
+      .update(schema.familyPansTable)
+      .set({ createdAt: new Date('2026-01-01T00:00:00.000Z') })
+      .where(eq(schema.familyPansTable.userId, userId));
     const other = (await seedUser('usr_other', 'other@example.com')).id;
     await seedPan(other, { id: 'q1', pan: 'CCCCC3333C' });
     await getDb().insert(schema.panAllotmentScansTable).values({

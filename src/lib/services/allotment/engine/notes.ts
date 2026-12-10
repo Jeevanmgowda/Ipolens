@@ -137,7 +137,7 @@ export async function savedPansForResults(userId: string, symbol: string) {
       .from(pans)
       .leftJoin(scans, and(eq(scans.panId, pans.id), eq(scans.ipoSymbol, sym)))
       .where(and(eq(pans.userId, userId), isNotNull(pans.panEncrypted)))
-      .orderBy(asc(pans.createdAt)),
+      .orderBy(asc(pans.createdAt), asc(pans.id)),
     IpoRepository.getBySymbol(sym),
     getAutoAllotmentCheck(userId),
   ]);
