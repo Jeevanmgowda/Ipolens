@@ -28,7 +28,7 @@ Scope: the whole repository at `fd5b586`, checked against a list of performance,
 | Feature flags | **missing** | `FEATURE_FLAGS` |
 | Health and readiness | yes | unchanged |
 | Structured logs | yes; 28 API routes bypassed them | all API routes |
-| Staging | **missing** | documented; needs your Supabase and Vercel accounts |
+| Staging | **missing**; previews used the production database and secrets | own Neon database and keys for Vercel previews |
 | Backups | a manual command | scripts, tested by restoring; schedule is yours to set |
 | Tests | 660 unit, 13 browser | more of both (section 5) |
 | CI | yes | also migrations, signed-in browser tests, restore check, post-deployment check |
@@ -96,7 +96,8 @@ Load, 20 concurrent clients on 4 shared cores: `/` 208 requests/s (p95 100 ms), 
 - [ ] `npm run db:backup`, then `npm run db:migrate` on production, before the code
 - [ ] `npm run env:check` with the production variables
 - [ ] `SENTRY_DSN` set and one test error seen in the tracker
-- [ ] Preview deployments do not have the production `DATABASE_URL`
+- [x] New preview deployments use staging's own database and keys
+- [ ] Previews from before 2026-12-25 are deleted (they keep production values)
 - [ ] The CI check `verify` is required, in GitHub and in Vercel Deployment Checks
 - [ ] A scheduled backup, stored encrypted outside this repository
 - [ ] An uptime monitor on `/api/readyz`

@@ -11,11 +11,13 @@ This is how the site itself is deployed. The sections after it cover the optiona
 | | Development | Staging | Production |
 | :--- | :--- | :--- | :--- |
 | Where | `npm run dev` | Vercel Preview (every pull request) | Vercel Production (`main`) |
-| Database | local or a personal Supabase project | **its own** Supabase project | production project |
+| Database | local or a personal Supabase project | Neon project `ipolens-staging` | Supabase project `IPOLENS` |
 | `PAN_ENCRYPTION_KEY`, `CRON_SECRET` | development fallback | own values | own values |
 | Scheduled jobs | none | none (Vercel runs crons in production only) | `vercel.json` and GitHub Actions |
 
-To set staging up: create a second Supabase project, add its `DATABASE_URL` and separate secrets in Vercel under Settings → Environment Variables with only **Preview** ticked, and check that production values have **Preview** unticked. Until that is done, previews either have no database or, if a variable is shared, write to production.
+Every preview shares the one staging database, the Neon project `ipolens-staging` (Singapore, Postgres 17). It holds no production data. In Vercel, `DATABASE_URL`, `PAN_ENCRYPTION_KEY` and `CRON_SECRET` exist twice, once for Production and once for Preview with staging values; `APP_ENV=staging` is Preview only. All other secrets are Production only, so previews run without AI, shared Redis, Upstox and push notifications. When adding a secret, tick **Production** alone unless staging has its own value.
+
+Staging does not migrate itself. For a pull request with a new file in `drizzle/`, run `npm run db:migrate` with the staging `DATABASE_URL` (Neon console → Connect; without the `channel_binding` parameter) before testing its preview.
 
 ### Releasing
 
