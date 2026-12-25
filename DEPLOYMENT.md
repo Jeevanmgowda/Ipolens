@@ -25,7 +25,7 @@ Staging does not migrate itself. For a pull request with a new file in `drizzle/
 2. Vercel deploys `main` on its own, without waiting for CI. Require the check there too: Vercel → Settings → Deployment Checks → add the GitHub check `verify`.
 3. Check the variables: `node --env-file=<file from "vercel env pull"> scripts/check-env.mjs`.
 4. If there is a new file in `drizzle/`: `npm run db:backup`, then `npm run db:migrate` against production, **before** the code goes live. Migrations here only add, so the running version keeps working.
-5. Merge. `verify-deployment.yml` then checks readiness, the sign-in page and access control on the live site.
+5. Merge. `verify-deployment.yml` waits for Vercel to finish, then checks readiness, the sign-in page, IPO data and access control on the live site. A failure is emailed to whoever merged. Run it by hand from the Actions tab after a rollback.
 6. Watch errors for 15 minutes (`level:error` in the logs, or the error tracker).
 
 ### Rolling back

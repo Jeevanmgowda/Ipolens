@@ -1,30 +1,68 @@
 # Checks the live site after each production deployment and fails visibly (GitHub emails the
-# committer) when it is not healthy. Rolling back is a decision for a person: docs/operations.md.
+# committer) when it is not healthy. Rolling back is a decision for a person: DEPLOYMENT.md.
+#
+# Vercel does not create GitHub deployments for this project, so there is no deployment event to
+# start from. It does report a "Vercel" status on the commit, which this waits for.
 name: Verify deployment
 
 on:
-  deployment_status:
+  push:
+    branches: [main]
+  workflow_dispatch: # check the live site at any time, e.g. after a rollback
+
+concurrency:
+  group: verify-deployment
+  cancel-in-progress: true # a newer push replaces the deployment being waited for
 
 permissions:
   contents: read
+  statuses: read
 
 jobs:
   verify:
-    if: github.event.deployment_status.state == 'success' && startsWith(github.event.deployment_status.environment, 'Production')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    env:
-      # The public address when set: Vercel's per-deployment URL can be behind deployment protection.
-      SITE: ${{ secrets.APP_URL || github.event.deployment_status.environment_url }}
+    timeout-minutes: 20
     steps:
-      - name: Readiness, sign-in page and access control
+      - name: Wait for Vercel to deploy this commit
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
         run: |
+          for attempt in $(seq 1 60); do
+            state=$(gh api "repos/$REPO/commits/$SHA/status" --jq '[.statuses[] | select(.context == "Vercel")][0].state // "none"' || echo unknown)
+            echo "Vercel: $state"
+            case "$state" in
+              success) exit 0 ;;
+              failure|error) echo "::error::Vercel could not deploy this commit. The previous version is still live."; exit 1 ;;
+            esac
+            sleep 15
+          done
+          echo "::error::No finished Vercel deployment after 15 minutes."
+          exit 1
+
+      - name: Readiness, sign-in page and access control
+        env:
+          SITE: ${{ secrets.APP_URL || 'https://ipolens-nu.vercel.app' }}
+        run: |
+          failed=0
           check() {
-            code=$(curl -sS -o /dev/null -w '%{http_code}' --retry 4 --retry-delay 5 --retry-all-errors --max-time 20 "${SITE%/}$1")
+            # Three tries: the first request after a deployment can be slow.
+            for try in 1 2 3; do
+              code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "${SITE%/}$1" || true)
+              [ "$code" = "$2" ] && break
+              sleep 5
+            done
             echo "$1 -> $code (expected $2)"
-            [ "$code" = "$2" ]
+            if [ "$code" != "$2" ]; then
+              echo "::error::$1 answered $code instead of $2. To roll back: Vercel, Deployments, Instant Rollback."
+              failed=1
+            fi
           }
           check /api/readyz 200
           check /signin 200
+          check /api/ipos/listed 200
           check /api/pans 401
           check /api/cron/allotment 401
+          exit $failed
