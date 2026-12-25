@@ -46,7 +46,9 @@ export default function SignUpPage() {
     setGoogleError(null);
     try {
       const res = await signUpWithGoogle(payload);
-      if (res.success) {
+      if (res.twoFactorRequired) {
+        router.push('/signin?step=code');
+      } else if (res.success) {
         setIsGoogleModalOpen(false);
         router.push('/');
       } else {
@@ -155,7 +157,7 @@ export default function SignUpPage() {
           <GoogleGIcon className="w-4 h-4" />
           <span>{googleLoading ? 'Connecting to Google...' : 'Sign up with Google'}</span>
         </span>
-        <span className="text-[11px] font-mono text-slate-500">
+        <span className="text-[11px] font-mono text-slate-600">
           OAuth 2.0
         </span>
       </button>

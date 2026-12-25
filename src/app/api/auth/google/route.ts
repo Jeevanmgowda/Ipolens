@@ -1,6 +1,8 @@
+import { logger } from '@/lib/logger.util';
 import { NextResponse } from 'next/server';
 import { authenticateOrRegisterGoogleUser } from '@/services/authStore';
-import { createSession, destroyAllSessionsForUser } from '@/lib/security/session';
+import { destroyAllSessionsForUser } from '@/lib/security/session';
+import { completeSignIn } from '@/lib/security/twoFactorApi';
 import { verifyGoogleIdToken } from '@/lib/security/googleIdToken';
 import { getGoogleNonceCookieName, readCookie } from '@/lib/security/googleNonce';
 import { sanitizeString } from '@/lib/security/sanitize';
@@ -67,22 +69,8 @@ export async function POST(request: Request) {
       await destroyAllSessionsForUser(result.user.id);
     }
 
-    const { token, expiresAt } = await createSession(result.user.id, false); // 1-day default; 30 days only via sign-in "remember me" (audit L4)
-    const maxAgeSeconds = Math.floor((expiresAt.getTime() - Date.now()) / 1000);
-
-    const response = NextResponse.json({
-      success: true,
-      user: result.user,
-      message: 'Signed in with Google successfully',
-    });
-
-    response.cookies.set('ipolens_session', token, {
-      path: '/',
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: maxAgeSeconds,
-    });
+    // 1-day session; 30 days only via sign-in "remember me" (audit L4)
+    const response = await completeSignIn(result.user, false, 'Signed in with Google successfully');
 
     // One-time use: clear the sign-in nonce.
     response.cookies.set(nonceCookieName, '', { path: '/api/auth/google', maxAge: 0 });
@@ -95,7 +83,7 @@ export async function POST(request: Request) {
         { status: 503 }
       );
     }
-    console.error('[Auth] Google sign-in error:', err);
+    logger.error('[Auth] Google sign-in error:', { err });
     return NextResponse.json(
       { success: false, error: 'Internal server error' },
       { status: 500 }

@@ -50,9 +50,12 @@ const MATRIX: Record<string, Access> = {
   'POST /api/allotment/scan': 'public', // pure text classifier over pasted text, nothing stored
   'GET /api/scraper/sync': 'public', // feed freshness status only
 
+  'POST /api/monitoring/client-error': 'public', // browser error reports: validated, size-capped, own rate limit, only logged
+
   // Authentication endpoints (must be reachable before sign-in)
   'POST /api/auth/signin': 'public',
   'POST /api/auth/signup': 'public',
+  'POST /api/auth/two-factor': 'public', // needs the HttpOnly challenge cookie from the first step
   'POST /api/auth/google': 'public',
   'GET /api/auth/google/nonce': 'public',
   'POST /api/auth/signout': 'public',
@@ -86,6 +89,10 @@ const MATRIX: Record<string, Access> = {
   'PATCH /api/user/app-lock': 'user',
   'DELETE /api/user/app-lock': 'user',
   'POST /api/user/app-lock/verify': 'user',
+  'GET /api/user/two-factor': 'user',
+  'POST /api/user/two-factor': 'user',
+  'PUT /api/user/two-factor': 'user',
+  'DELETE /api/user/two-factor': 'user',
   'POST /api/market/ai-prediction': 'user',
   'POST /api/market/analyze-drhp': 'user',
   'POST /api/market/drhp-rag': 'user',

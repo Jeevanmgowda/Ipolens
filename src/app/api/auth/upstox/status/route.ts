@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger.util';
 import { NextResponse } from 'next/server';
 import { requireAdminInProduction } from '@/lib/security/adminGuard';
 import { getUpstoxMarketToken, getUpstoxUserToken } from '@/lib/upstox/token';
@@ -104,7 +105,7 @@ export async function GET(request: Request) {
       message: 'Active Live Upstox Session connected.',
     });
   } catch (error) {
-    console.error('[API] /api/auth/upstox/status:', error);
+    logger.error('[API] /api/auth/upstox/status:', { err: error });
     return NextResponse.json({
       ...base,
       valid: false,

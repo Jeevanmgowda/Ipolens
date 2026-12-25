@@ -5,6 +5,7 @@ import { Navbar } from '@/components/Navbar';
 import { AppearanceSettings } from '@/components/settings/AppearanceSettings';
 import { AccountSettings } from '@/components/settings/AccountSettings';
 import { AppLockSettings } from '@/components/settings/AppLockSettings';
+import { TwoFactorSettings } from '@/components/settings/TwoFactorSettings';
 import { NotificationSettings } from '@/components/settings/NotificationSettings';
 import { PreferenceSettings } from '@/components/settings/PreferenceSettings';
 import { DataSettings } from '@/components/settings/DataSettings';
@@ -22,6 +23,7 @@ export const metadata: Metadata = {
 
 const SECTIONS = [
   ['account', 'Account'],
+  ['two-factor', 'Two-factor'],
   ['security', 'App lock'],
   ['appearance', 'Appearance'],
   ['notifications', 'Notifications'],
@@ -57,6 +59,7 @@ export default async function SettingsPage() {
 
           <div className="min-w-0 space-y-6">
             <AccountSettings />
+            <TwoFactorSettings />
             <AppLockSettings />
             <AppearanceSettings initialMode={mode} initialAccent={accent} />
             <NotificationSettings />

@@ -1,3 +1,5 @@
+import { isFeatureEnabled } from '@/lib/featureFlags';
+import { logger } from '@/lib/logger.util';
 import { NextResponse } from 'next/server';
 import { afterResponse } from '@/lib/server/afterResponse';
 import { createHash, timingSafeEqual } from 'crypto';
@@ -136,6 +138,9 @@ export async function POST(req: Request) {
     }
 
     if (mode === 'drhp') {
+      if (!isFeatureEnabled('ai_analysis')) {
+        return NextResponse.json({ success: true, mode, report: { skipped: 'The ai_analysis feature flag is off.' } });
+      }
       // DRHP analyst for every IPO. A large RHP takes several minutes, so the analysis runs after
       // the response (within maxDuration); results appear via GET /api/ipos/[symbol]/drhp.
       if (Array.isArray(body.reanalyse)) {
@@ -201,7 +206,7 @@ export async function POST(req: Request) {
     );
   } catch (error) {
     const unavailable = error instanceof DatabaseUnavailableError;
-    console.error('[scraper/sync]', mode, (error as Error)?.message);
+    logger.error('Sync failed', { route: '/api/scraper/sync', mode, err: error });
     await recordSyncRun({ mode, startedAt, ok: false, summary: { error: (error as Error)?.message } }).catch(() => {});
     return NextResponse.json(
       { success: false, error: unavailable ? 'Database is not reachable.' : 'Sync failed. See server logs.' },

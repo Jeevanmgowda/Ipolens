@@ -179,12 +179,11 @@ export const WatchlistView: React.FC = () => {
     return () => clearInterval(timer);
   }, [isAuthenticated, load]);
 
-  /** The API toggles membership, so it is only called to add a symbol that is not saved yet. */
-  const toggle = async (symbol: string) => {
+  const save = async (symbol: string, action: 'add' | 'remove') => {
     const res = await fetch('/api/market/watchlist', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ symbol }),
+      body: JSON.stringify({ symbol, action }),
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok || !json.success) throw new Error(json.error || 'Request failed');
@@ -195,7 +194,16 @@ export const WatchlistView: React.FC = () => {
     const before = items;
     setItems((prev) => prev.filter((i) => i.symbol !== symbol));
     try {
-      await toggle(symbol);
+      await save(symbol, 'remove');
+      const undo = async () => {
+        try {
+          await save(symbol, 'add');
+          await load();
+        } catch {
+          toast.error(`Could not add ${symbol} back.`);
+        }
+      };
+      toast.success(`${symbol} removed from your watchlist.`, { action: { label: 'Undo', onClick: undo }, durationMs: 6000 });
     } catch {
       setItems(before);
       toast.error(`Could not remove ${symbol}.`);
@@ -217,7 +225,7 @@ export const WatchlistView: React.FC = () => {
     }
     setAdding(true);
     try {
-      await toggle(sym);
+      await save(sym, 'add');
       setNewSymbol('');
       await load();
     } catch (err) {

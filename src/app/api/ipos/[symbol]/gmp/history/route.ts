@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger.util';
 import { NextResponse } from 'next/server';
 import { IpoService } from '@/services/ipoService';
 import { errorDetail } from '@/lib/security/apiError';
@@ -33,7 +34,7 @@ export async function GET(
       data: history,
     });
   } catch (error) {
-    console.error('API Error in /api/ipos/[symbol]/gmp/history:', error);
+    logger.error('API Error in /api/ipos/[symbol]/gmp/history:', { err: error });
     return NextResponse.json(
       { success: false, error: 'Failed to fetch GMP history', ...errorDetail(error) },
       { status: 500 }

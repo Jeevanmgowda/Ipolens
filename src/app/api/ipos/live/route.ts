@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger.util';
 import { NextResponse } from 'next/server';
 import { fetchLiveNseIpos } from '@/services/nseIpoService';
 import { isDatabaseConfigured } from '@/db';
@@ -62,7 +63,7 @@ export async function GET(request: Request) {
       source: fromSupabase ? 'Supabase (InvestorGain + BSE sync)' : 'National Stock Exchange of India (NSE)',
     });
   } catch (error) {
-    console.error('API Error in /api/ipos/live:', error);
+    logger.error('API Error in /api/ipos/live:', { err: error });
     return NextResponse.json(
       { success: false, error: 'Failed to fetch live IPOs from NSE India', ...errorDetail(error) },
       { status: 500 }

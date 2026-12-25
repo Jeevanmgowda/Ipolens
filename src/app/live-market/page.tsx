@@ -6,14 +6,11 @@ import { autoRefreshEnabled } from '@/lib/client/preferences';
 import { getNseMarketStatus } from '@/lib/marketHours';
 import { useLiveIpoQuotes } from '@/hooks/useLiveIpoQuotes';
 import { Navbar } from '@/components/Navbar';
+import { IpoDetailModal, LiveGmpTrendChart, LiveStockPriceChart, PreListingChart } from '@/components/charts/lazyCharts';
+import { useWatchlistToggle } from '@/hooks/useWatchlistToggle';
 import { LiveMarketHeader } from '@/components/live-market/LiveMarketHeader';
 import { IpoMarketOverview } from '@/components/live-market/IpoMarketOverview';
 import { IpoCategoriesTabs, computeLiveMarketOverview, getEffectiveIpoStatus } from '@/components/live-market/IpoCategoriesTabs';
-import { IpoDetailModal } from '@/components/radar/IpoDetailModal';
-import { LiveGmpTrendChart } from '@/components/live-market/LiveGmpTrendChart';
-import { LiveStockPriceChart } from '@/components/live-market/LiveStockPriceChart';
-import { PreListingChart } from '@/components/live-market/PreListingChart';
-import { MultiPanBiddingModal } from '@/components/pans/MultiPanBiddingModal';
 import {
   LiveMarketIpoItem,
   LiveMarketOverviewResponse,
@@ -26,10 +23,15 @@ import {
   AlertTriangle,
   RefreshCw,
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { getCanonicalSymbol, isSameIpo, isFalseOrDemoSymbol } from '@/lib/utils/ipoDeduplication';
 import { predictGmpForIpo } from '@/services/mlListingGainModel';
 import { ipoDataNotice, type IpoCategoryResponseMeta } from '@/lib/utils/ipoDataNotice';
+
+const MultiPanBiddingModal = dynamic(() =>
+  import('@/components/pans/MultiPanBiddingModal').then((m) => m.MultiPanBiddingModal)
+);
 
 export default function LiveMarketPage() {
   const router = useRouter();
@@ -251,21 +253,7 @@ export default function LiveMarketPage() {
   useLiveIpoQuotes(ipos, setIpos, watchlist);
 
   // Watchlist Toggle
-  const handleToggleWatchlist = async (symbol: string) => {
-    const isWatched = watchlist.includes(symbol);
-    const updated = isWatched ? watchlist.filter((s) => s !== symbol) : [...watchlist, symbol];
-    setWatchlist(updated);
-
-    try {
-      await fetch('/api/market/watchlist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ symbol, action: isWatched ? 'remove' : 'add' }),
-      });
-    } catch (e) {
-      console.error('Failed to update watchlist on server:', e);
-    }
-  };
+  const handleToggleWatchlist = useWatchlistToggle(watchlist, setWatchlist);
 
   // Open Details Modal with specific sub-tab
   const handleOpenDetails = (ipo: LiveMarketIpoItem, tab: 'overview' | 'gmp' | 'chart' = 'overview') => {
@@ -365,13 +353,14 @@ export default function LiveMarketPage() {
           topGainer={liveOverview.topGainer}
           topSubscribed={liveOverview.topSubscribed}
           topGmp={liveOverview.topGmp}
-          loading={loading && !overviewData}
+          loading={loading && ipos.length === 0}
           onSelectIpo={(ipo) => handleOpenDetails(ipo, 'overview')}
         />
 
         {/* 3. IPO CATEGORIES, SEARCH, FILTERS, AND DATA GRID */}
         <IpoCategoriesTabs
           ipos={ipos}
+          loading={loading}
           watchlist={watchlist}
           onToggleWatchlist={stableToggleWatchlist}
           onOpenDetails={stableOpenDetails}
@@ -481,17 +470,19 @@ export default function LiveMarketPage() {
       )}
 
       {/* MULTI-PAN BIDDING MODAL */}
-      <MultiPanBiddingModal
-        isOpen={isMultiApplyOpen}
-        onClose={() => setIsMultiApplyOpen(false)}
-        defaultSymbol={applyIpoData.symbol}
-        defaultCompanyName={applyIpoData.companyName}
-        defaultPrice={applyIpoData.price}
-        defaultLotSize={applyIpoData.lotSize}
-        onSuccess={() => {
-          fetchMarketData(true);
-        }}
-      />
+      {isMultiApplyOpen && (
+        <MultiPanBiddingModal
+          isOpen={isMultiApplyOpen}
+          onClose={() => setIsMultiApplyOpen(false)}
+          defaultSymbol={applyIpoData.symbol}
+          defaultCompanyName={applyIpoData.companyName}
+          defaultPrice={applyIpoData.price}
+          defaultLotSize={applyIpoData.lotSize}
+          onSuccess={() => {
+            fetchMarketData(true);
+          }}
+        />
+      )}
     </div>
   );
 }

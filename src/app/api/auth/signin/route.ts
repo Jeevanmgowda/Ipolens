@@ -1,8 +1,9 @@
+import { logger } from '@/lib/logger.util';
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { INVALID_CREDENTIALS_MESSAGE, authenticateUserWithPassword } from '@/services/authStore';
 import { applyRateLimitHeaders, checkRateLimitDistributed } from '@/lib/security/rateLimiter';
-import { createSession } from '@/lib/security/session';
+import { completeSignIn } from '@/lib/security/twoFactorApi';
 import { sanitizeString } from '@/lib/security/sanitize';
 import { publicErrorMessage } from '@/lib/security/apiError';
 import { DatabaseUnavailableError } from '@/db';
@@ -38,26 +39,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { token, expiresAt } = await createSession(result.user.id, !!body.rememberMe);
-
-    const response = NextResponse.json({
-      success: true,
-      user: result.user,
-      message: 'Signed in successfully',
-    });
-
-    const maxAgeSeconds = Math.floor((expiresAt.getTime() - Date.now()) / 1000);
-
-    // Set secure HttpOnly cookies
-    response.cookies.set('ipolens_session', token, {
-      path: '/',
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: maxAgeSeconds,
-    });
-
-    return response;
+    return await completeSignIn(result.user, !!body.rememberMe, 'Signed in successfully');
   } catch (err: unknown) {
     if (err instanceof DatabaseUnavailableError) {
       return NextResponse.json(
@@ -65,7 +47,7 @@ export async function POST(request: Request) {
         { status: 503 }
       );
     }
-    console.error('[API] /api/auth/signin:', err);
+    logger.error('[API] /api/auth/signin:', { err });
     return NextResponse.json(
       { success: false, error: publicErrorMessage(err, 'Internal server error') },
       { status: 500 }

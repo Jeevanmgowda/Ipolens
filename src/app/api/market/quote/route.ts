@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger.util';
 import { NextRequest, NextResponse } from 'next/server';
 import { MarketDataService } from '@/lib/services/market-data.service';
 import { errorDetail } from '@/lib/security/apiError';
@@ -29,7 +30,7 @@ export async function GET(req: NextRequest) {
       quotes,
     });
   } catch (error: unknown) {
-    console.error('API Error in GET /api/market/quote:', error);
+    logger.error('API Error in GET /api/market/quote:', { err: error });
     return NextResponse.json(
       { success: false, error: 'Failed to fetch live market quotes', ...errorDetail(error) },
       { status: 500 }

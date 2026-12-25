@@ -8,6 +8,7 @@ import { useAuth } from '@/context/AuthContext';
 import { GoogleAuthPayload } from '@/types/auth';
 import { AuthShell } from '@/components/auth/AuthShell';
 import { GoogleAuthModal } from '@/components/auth/GoogleAuthModal';
+import { TwoFactorStep } from '@/components/auth/TwoFactorStep';
 import { GoogleGIcon } from '@/components/auth/GoogleGIcon';
 import {
   Lock,
@@ -35,11 +36,15 @@ export default function SignInPage() {
   const [error, setError] = useState<string | null>(null);
   const [googleError, setGoogleError] = useState<string | null>(null);
 
+  const [needsCode, setNeedsCode] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   // After "Forgot PIN?", go straight to Settings > App lock to set a new PIN.
   const [afterSignIn, setAfterSignIn] = useState('/');
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    // From Google on the sign-up page, for an existing account that also needs a code.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the browser-only URL once after mount
+    if (params.get('step') === 'code') setNeedsCode(true);
     // Sent here by the app lock after too many wrong PINs, or from "Forgot PIN?".
     if (params.get('locked') === '1') {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the browser-only URL once after mount
@@ -124,7 +129,10 @@ export default function SignInPage() {
     setGoogleError(null);
     try {
       const res = await signInWithGoogle(payload);
-      if (res.success) {
+      if (res.twoFactorRequired) {
+        setIsGoogleModalOpen(false);
+        setNeedsCode(true);
+      } else if (res.success) {
         setIsGoogleModalOpen(false);
         router.push(afterSignIn);
       } else {
@@ -149,7 +157,10 @@ export default function SignInPage() {
     setLoading(true);
     try {
       const res = await signIn({ email, password, rememberMe });
-      if (res.success) {
+      if (res.twoFactorRequired) {
+        setPassword('');
+        setNeedsCode(true);
+      } else if (res.success) {
         router.push(afterSignIn);
       } else {
         setError(res.error || 'Invalid email or password.');
@@ -160,6 +171,20 @@ export default function SignInPage() {
       setLoading(false);
     }
   };
+
+  if (needsCode) {
+    return (
+      <AuthShell mode="signin">
+        <TwoFactorStep
+          onSignedIn={() => router.push(afterSignIn)}
+          onRestart={(message) => {
+            setNeedsCode(false);
+            setError(message ?? null);
+          }}
+        />
+      </AuthShell>
+    );
+  }
 
   return (
     <AuthShell mode="signin">
@@ -208,7 +233,7 @@ export default function SignInPage() {
           <GoogleGIcon className="w-4 h-4" />
           <span>{googleLoading ? 'Connecting to Google...' : 'Continue with Google'}</span>
         </span>
-        <span className="text-[11px] font-mono text-slate-500">
+        <span className="text-[11px] font-mono text-slate-600">
           OAuth 2.0
         </span>
       </button>

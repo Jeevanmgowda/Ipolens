@@ -71,6 +71,15 @@ function threshold(): number {
   return process.env.NODE_ENV === 'production' ? LEVELS.info : LEVELS.debug;
 }
 
+type ErrorSink = (entry: LogEntry) => void;
+/** On globalThis because Next.js bundles instrumentation and routes separately, each with its own copy of this module. */
+const sinkHolder = globalThis as unknown as { __ipolensErrorSink?: ErrorSink };
+
+/** Also hands every (redacted) error entry to an error tracker. Set in src/instrumentation.ts. */
+export function setErrorSink(sink: ErrorSink | undefined): void {
+  sinkHolder.__ipolensErrorSink = sink;
+}
+
 const BUFFER_LIMIT = 200;
 
 export class Logger {
@@ -99,6 +108,7 @@ export class Logger {
       const extra = Object.keys(fields).length ? ` ${JSON.stringify(fields)}` : '';
       sink(`[${level.toUpperCase()}] ${entry.msg}${extra}`);
     }
+    if (level === 'error') sinkHolder.__ipolensErrorSink?.(entry);
   }
 
   debug = (msg: string, context?: LogContext) => this.write('debug', msg, context);

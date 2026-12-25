@@ -2,6 +2,39 @@
 
 This document provides deployment strategies for the IPOLENS backend services, addressing the **Worker Isolation** requirement from the implementation checklist.
 
+## Web app on Vercel
+
+This is how the site itself is deployed. The sections after it cover the optional Angel One background workers only.
+
+### Environments
+
+| | Development | Staging | Production |
+| :--- | :--- | :--- | :--- |
+| Where | `npm run dev` | Vercel Preview (every pull request) | Vercel Production (`main`) |
+| Database | local or a personal Supabase project | Neon project `ipolens-staging` | Supabase project `IPOLENS` |
+| `PAN_ENCRYPTION_KEY`, `CRON_SECRET` | development fallback | own values | own values |
+| Scheduled jobs | none | none (Vercel runs crons in production only) | `vercel.json` and GitHub Actions |
+
+Every preview shares the one staging database, the Neon project `ipolens-staging` (Singapore, Postgres 17). It holds no production data. In Vercel, `DATABASE_URL`, `PAN_ENCRYPTION_KEY` and `CRON_SECRET` exist twice, once for Production and once for Preview with staging values; `APP_ENV=staging` is Preview only. All other secrets are Production only, so previews run without AI, shared Redis, Upstox and push notifications. When adding a secret, tick **Production** alone unless staging has its own value.
+
+Staging does not migrate itself. For a pull request with a new file in `drizzle/`, run `npm run db:migrate` with the staging `DATABASE_URL` (Neon console → Connect; without the `channel_binding` parameter) before testing its preview.
+
+### Releasing
+
+1. Pull request: CI runs the dependency audit, types, lint, unit tests, build, migrations on an empty database, browser tests and a backup/restore check. Protect `main` in GitHub (Settings → Rules) so the `verify` check is required.
+2. Vercel deploys `main` on its own, without waiting for CI. Require the check there too: Vercel → Settings → Deployment Checks → add the GitHub check `verify`.
+3. Check the variables: `node --env-file=<file from "vercel env pull"> scripts/check-env.mjs`.
+4. If there is a new file in `drizzle/`: `npm run db:backup`, then `npm run db:migrate` against production, **before** the code goes live. Migrations here only add, so the running version keeps working.
+5. Merge. `verify-deployment.yml` then checks readiness, the sign-in page and access control on the live site.
+6. Watch errors for 15 minutes (`level:error` in the logs, or the error tracker).
+
+### Rolling back
+
+- **Code:** Vercel → Deployments → the last good one → Instant Rollback (or `vercel rollback`). Traffic switches at once, without a build. Automatic deployment of `main` stays paused until you promote a newer deployment.
+- **One feature:** `FEATURE_FLAGS` (docs/operations.md) and redeploy.
+- **Database:** leave added tables and columns in place; older code ignores them. Restore a backup only for lost or damaged data (docs/operations.md).
+- **Exception, migration 0012:** from this release sessions are stored hashed. Going back to an earlier version signs everyone out, and that version does not ask for two-factor codes.
+
 ## Overview
 
 IPOLENS separates concerns into:
@@ -565,9 +598,8 @@ Required environment variables for all deployment options:
 
 ### Health Check Endpoints
 All deployment options should include:
-- **Liveness Probe**: `GET /api/health` (returns 200 if service is alive)
-- **Readiness Probe**: `GET /api/ready` (returns 200 if service can handle requests)
-- **Metrics Endpoint**: `GET /api/metrics` (Prometheus-compatible metrics)
+- **Liveness**: `GET /api/healthz` (200 while the process answers)
+- **Readiness**: `GET /api/readyz` (200 when the database answers)
 
 ### Log Aggregation
 - **Development**: Console output with color-coded levels

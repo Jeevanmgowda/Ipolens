@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger.util';
 import { NextResponse } from 'next/server';
 import { DatabaseUnavailableError, isDatabaseConfigured } from '@/db';
 import { getAnchorLockInSchedule } from '@/lib/services/anchor-lockin.service';
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
     );
   } catch (error) {
     const unavailable = error instanceof DatabaseUnavailableError;
-    console.error('GET /api/ipos/anchor-lockin failed:', (error as Error)?.message);
+    logger.error('GET /api/ipos/anchor-lockin failed:', { err: error });
     return NextResponse.json(
       { success: false, error: unavailable ? 'IPO data is not available right now.' : 'Failed to load the anchor lock-in schedule.' },
       { status: unavailable ? 503 : 500 }

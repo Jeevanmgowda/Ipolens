@@ -123,6 +123,26 @@ export function hashPanForLookup(pan: string): string {
   return crypto.createHmac('sha256', lookupKey).update(clean).digest('hex');
 }
 
+/** Encrypts a server-only secret (e.g. a two-factor key) with a key derived for that purpose alone. */
+export function sealSecret(purpose: string, plain: string): string {
+  const iv = crypto.randomBytes(IV_LENGTH);
+  const cipher = crypto.createCipheriv(ALGORITHM, purposeKey(purpose), iv);
+  const body = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  return [iv, cipher.getAuthTag(), body].map((b) => b.toString('base64url')).join('.');
+}
+
+/** Reverses sealSecret. Throws when the value was tampered with or sealed under another key. */
+export function openSecret(purpose: string, sealed: string): string {
+  const [iv, tag, body] = sealed.split('.').map((p) => Buffer.from(p, 'base64url'));
+  const decipher = crypto.createDecipheriv(ALGORITHM, purposeKey(purpose), iv, { authTagLength: 16 });
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(body), decipher.final()]).toString('utf8');
+}
+
+function purposeKey(purpose: string): Buffer {
+  return crypto.createHmac('sha256', getEncryptionKey()).update(`ipolens-secret:${purpose}`).digest();
+}
+
 /** True when the value is a full, unmasked PAN. */
 export function isRawPan(value?: string | null): boolean {
   return Boolean(value && /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(value.trim().toUpperCase()));

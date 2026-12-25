@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger.util';
 import { NextResponse } from 'next/server';
 import { IpoService } from '@/services/ipoService';
 import { errorDetail } from '@/lib/security/apiError';
@@ -14,7 +15,7 @@ export async function GET() {
       alerts,
     });
   } catch (error) {
-    console.error('API Error in /api/live-market:', error);
+    logger.error('API Error in /api/live-market:', { err: error });
     return NextResponse.json(
       { success: false, error: 'Failed to generate live market overview', ...errorDetail(error) },
       { status: 500 }

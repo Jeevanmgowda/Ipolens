@@ -1,6 +1,7 @@
 import crypto from 'crypto';
+import type { NextResponse } from 'next/server';
 import { getDatabaseEpoch, getDb, isDatabaseConfigured, reportDatabaseFailure, schema, type Database } from '@/db';
-import { count, eq, and, gt } from 'drizzle-orm';
+import { count, eq, and, gt, inArray, lt, ne } from 'drizzle-orm';
 import { registeredUsersStore, secureLegacyPrimaryPan, toPublicUser } from '@/services/authStore';
 import { User } from '@/types/auth';
 
@@ -63,6 +64,25 @@ function syncSessionCache(activeDb: Database | null): void {
   }
 }
 
+const TOKEN_PREFIX = 'sess_';
+
+/**
+ * Database id for a session token. Only the hash is stored, so a leaked table or backup does not
+ * hand out live sessions.
+ */
+export function sessionRowId(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+/**
+ * Ids a token may be stored under: its hash, or the token itself for rows written before hashing
+ * (those expire within 30 days). Callers must check TOKEN_PREFIX first: a stored hash never has
+ * it, so presenting a leaked hash as a cookie can not match its own row.
+ */
+function sessionRowIds(token: string): string[] {
+  return [sessionRowId(token), token];
+}
+
 const SESSION_DURATION_STANDARD_MS = 24 * 60 * 60 * 1000; // 1 day
 const SESSION_DURATION_REMEMBER_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
@@ -73,7 +93,7 @@ export async function createSession(
   userId: string,
   rememberMe: boolean = false
 ): Promise<{ token: string; expiresAt: Date }> {
-  const token = `sess_${crypto.randomBytes(32).toString('hex')}`;
+  const token = `${TOKEN_PREFIX}${crypto.randomBytes(32).toString('hex')}`;
   const duration = rememberMe ? SESSION_DURATION_REMEMBER_MS : SESSION_DURATION_STANDARD_MS;
   const expiresAt = new Date(Date.now() + duration);
   const createdAt = new Date();
@@ -84,7 +104,7 @@ export async function createSession(
   if (activeDb) {
     try {
       await activeDb.insert(schema.sessionsTable).values({
-        id: token,
+        id: sessionRowId(token),
         userId,
         expiresAt,
         createdAt,
@@ -124,7 +144,7 @@ function touchSession(session: ActiveSession, now: number): void {
   activeDb
     .update(schema.sessionsTable)
     .set({ lastSeenAt: session.lastSeenAt })
-    .where(eq(schema.sessionsTable.id, session.token))
+    .where(inArray(schema.sessionsTable.id, sessionRowIds(session.token)))
     .catch((err: unknown) => reportDatabaseFailure('updating session last_seen_at', err));
 }
 
@@ -133,7 +153,7 @@ function touchSession(session: ActiveSession, now: number): void {
  * Rejects expired sessions and sessions idle for longer than SESSION_IDLE_TIMEOUT_MS.
  */
 export async function validateSession(token: string): Promise<string | null> {
-  if (!token) return null;
+  if (!token.startsWith(TOKEN_PREFIX)) return null;
   const now = Date.now();
   const activeDb = getSessionDb();
   syncSessionCache(activeDb);
@@ -160,7 +180,7 @@ export async function validateSession(token: string): Promise<string | null> {
         .from(schema.sessionsTable)
         .where(
           and(
-            eq(schema.sessionsTable.id, token),
+            inArray(schema.sessionsTable.id, sessionRowIds(token)),
             gt(schema.sessionsTable.expiresAt, new Date(now))
           )
         )
@@ -176,7 +196,7 @@ export async function validateSession(token: string): Promise<string | null> {
           return null;
         }
         const session: ActiveSession = {
-          token: row.id,
+          token,
           userId: row.userId,
           expiresAt: row.expiresAt,
           createdAt: row.createdAt,
@@ -208,13 +228,14 @@ export async function validateSession(token: string): Promise<string | null> {
  * Invalidate / destroy a session
  */
 export async function destroySession(token: string): Promise<boolean> {
+  if (!token.startsWith(TOKEN_PREFIX)) return true;
   const activeDb = getSessionDb();
   syncSessionCache(activeDb);
   inMemorySessions.delete(token);
 
   if (activeDb) {
     try {
-      await activeDb.delete(schema.sessionsTable).where(eq(schema.sessionsTable.id, token));
+      await activeDb.delete(schema.sessionsTable).where(inArray(schema.sessionsTable.id, sessionRowIds(token)));
       return true;
     } catch (err) {
       reportDatabaseFailure('deleting session from DB', err);
@@ -243,6 +264,44 @@ export async function destroyAllSessionsForUser(userId: string): Promise<void> {
   }
 }
 
+/** Signs the user out everywhere except the session making this request. */
+export async function destroyOtherSessionsForUser(userId: string, keepToken: string): Promise<void> {
+  const activeDb = getSessionDb();
+  syncSessionCache(activeDb);
+  for (const [token, session] of inMemorySessions) {
+    if (session.userId === userId && token !== keepToken) inMemorySessions.delete(token);
+  }
+  if (!activeDb) return;
+  await activeDb.delete(schema.sessionsTable).where(
+    and(
+      eq(schema.sessionsTable.userId, userId),
+      ne(schema.sessionsTable.id, sessionRowId(keepToken)),
+      ne(schema.sessionsTable.id, keepToken)
+    )
+  );
+}
+
+/** Housekeeping (daily cron): expired and idle sessions are already refused, this removes their rows. */
+export async function deleteExpiredSessions(now = Date.now()): Promise<number> {
+  const db = getDb();
+  const expired = await db
+    .delete(schema.sessionsTable)
+    .where(lt(schema.sessionsTable.expiresAt, new Date(now)))
+    .returning({ id: schema.sessionsTable.id });
+  return expired.length;
+}
+
+/** Sets the session cookie on a sign-in response. */
+export function setSessionCookie(response: NextResponse, token: string, expiresAt: Date): void {
+  response.cookies.set('ipolens_session', token, {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: Math.floor((expiresAt.getTime() - Date.now()) / 1000),
+  });
+}
+
 /** A sign-in this recent (password or Google) counts as proof of identity for app-lock resets. */
 export const FRESH_SIGN_IN_MS = 10 * 60 * 1000;
 
@@ -261,7 +320,7 @@ export async function isFreshSession(request: Request, now = Date.now()): Promis
         const [row] = await activeDb
           .select({ createdAt: schema.sessionsTable.createdAt })
           .from(schema.sessionsTable)
-          .where(eq(schema.sessionsTable.id, token))
+          .where(inArray(schema.sessionsTable.id, sessionRowIds(token)))
           .limit(1);
         createdAt = row?.createdAt;
       } catch (err) {

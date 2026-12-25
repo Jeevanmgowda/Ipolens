@@ -66,6 +66,8 @@ function freshnessFor(ipo: LiveMarketIpoItem): { label: string; title: string; l
 }
 
 interface IpoCategoriesTabsProps {
+  /** First load, before any IPO has arrived: placeholders are shown instead of an empty list. */
+  loading?: boolean;
   ipos: LiveMarketIpoItem[];
   watchlist: string[];
   onToggleWatchlist: (symbol: string) => void;
@@ -350,6 +352,7 @@ export function computeLiveMarketOverview(ipos: LiveMarketIpoItem[]) {
 }
 
 const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
+  loading = false,
   ipos,
   watchlist,
   onToggleWatchlist,
@@ -579,6 +582,7 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
               Sort By:
             </span>
             <select
+              aria-label="Sort IPOs by"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
               className="bg-slate-950/90 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-500/50 cursor-pointer"
@@ -595,7 +599,19 @@ const IpoCategoriesTabsView: React.FC<IpoCategoriesTabsProps> = ({
       </div>
 
       {/* Grid or Table Listing */}
-      {filteredIpos.length === 0 ? (
+      {loading && ipos.length === 0 ? (
+        <div role="status" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <span className="sr-only">Loading IPOs…</span>
+          {Array.from({ length: 6 }, (_, i) => (
+            <div key={i} className="h-72 animate-pulse rounded-xl border border-white/10 bg-slate-900/40" />
+          ))}
+        </div>
+      ) : ipos.length === 0 ? (
+        <div className="glass-card p-12 rounded-2xl border border-white/10 text-center space-y-2">
+          <h3 className="text-base font-semibold text-white">No IPOs to show</h3>
+          <p className="text-xs text-slate-400 max-w-sm mx-auto">IPO data has not arrived. Use Refresh above to try again.</p>
+        </div>
+      ) : filteredIpos.length === 0 ? (
         <div className="glass-card p-12 rounded-2xl border border-white/10 text-center space-y-2">
           <h3 className="text-base font-semibold text-white">No IPOs match</h3>
           <p className="text-xs text-slate-400 max-w-sm mx-auto">

@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger.util';
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
@@ -122,7 +123,7 @@ export async function GET(req: NextRequest) {
         envSaved = true;
       }
     } catch (e) {
-      console.error('Could not auto-write to .env.local:', e);
+      logger.error('Could not auto-write to .env.local:', { err: e });
     }
 
     const successHtml = `
@@ -208,7 +209,7 @@ export async function GET(req: NextRequest) {
     response.cookies.set(UPSTOX_STATE_COOKIE, '', { path: '/api/auth', maxAge: 0 });
     return response;
   } catch (err) {
-    console.error('[Upstox OAuth] Token exchange failed:', err);
+    logger.error('[Upstox OAuth] Token exchange failed:', { err });
     const errorHtml = `
       <!DOCTYPE html>
       <html lang="en">

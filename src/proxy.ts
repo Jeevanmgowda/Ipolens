@@ -64,6 +64,8 @@ async function handle(request: NextRequest, requestId: string): Promise<NextResp
       tier = 'auth';
     } else if (pathname.startsWith('/api/scraper/')) {
       tier = 'scraper';
+    } else if (pathname.startsWith('/api/monitoring/')) {
+      tier = 'telemetry';
     } else if (pathname === '/api/ipo-logo') {
       tier = 'assets';
     } else if (request.method === 'GET' && isPublicMarketRead(pathname)) {

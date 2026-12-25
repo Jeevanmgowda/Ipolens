@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger.util';
 import { NextResponse } from 'next/server';
 import { parseBrokerCsv } from '@/services/brokerParser';
 import { DbRepositoryService } from '@/lib/services/db-repository.service';
@@ -85,7 +86,7 @@ export async function POST(request: Request) {
       message: `Parsed ${importResult.totalRowsProcessed} rows from ${importResult.brokerDetected.toUpperCase()} export. Imported ${importResult.validHoldingsImported} holdings, skipped ${importResult.duplicateRowsSkipped} duplicates${merged}.`,
     });
   } catch (err) {
-    console.error('Error in /api/portfolio/upload:', err);
+    logger.error('Error in /api/portfolio/upload:', { err });
     return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
   }
 }

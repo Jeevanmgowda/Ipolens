@@ -66,6 +66,9 @@ Only the **Required** rows are needed to run the app; everything else turns a fe
 | `CORS_ALLOWED_ORIGINS` | Extra comma-separated origins allowed to call the API. | same origin and localhost |
 | `CLIENT_URL` | One more allowed origin (legacy). | none |
 | `TRUSTED_PROXY_HOPS` | Proxies in front of the app, used to read the client IP for rate limits. | `1` (Vercel) |
+| `APP_ENV` | `staging` or `production`, when the host does not say (Vercel sets `VERCEL_ENV`). Staging and preview sites tell search engines to stay away. | from `VERCEL_ENV` / `NODE_ENV` |
+| `SENTRY_DSN` | Sends server and browser errors to Sentry or a compatible self-hosted server such as GlitchTip. Redacted: no PANs, emails, tokens or user ids. | errors only in the logs |
+| `FEATURE_FLAGS` | Comma-separated `name=on`, `off` or `25%`. Flags: `two_factor_setup`, `ai_analysis`. | everything on |
 | `LOG_LEVEL` | `debug`, `info`, `warn` or `error`. | `info` in production, `debug` otherwise |
 | `NODE_ENV` | Set by Next.js. | `development` |
 

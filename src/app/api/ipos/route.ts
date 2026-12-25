@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger.util';
 import { NextRequest, NextResponse } from 'next/server';
 import { IpoLiveService } from '@/lib/services/ipo-live.service';
 import { errorDetail } from '@/lib/security/apiError';
@@ -27,7 +28,7 @@ export async function GET(req: NextRequest) {
       data: result.items,
     });
   } catch (error: unknown) {
-    console.error('API Error in GET /api/ipos:', error);
+    logger.error('API Error in GET /api/ipos:', { err: error });
     return NextResponse.json(
       {
         success: false,

@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger.util';
 import { NextResponse } from 'next/server';
 import { isDatabaseConfigured } from '@/db';
 import { IpoService } from '@/services/ipoService';
@@ -73,7 +74,7 @@ export async function GET(request: Request) {
       fetchedAt: new Date().toISOString(),
     });
   } catch (error) {
-    console.error('[ipos/live-updates]', (error as Error)?.message);
+    logger.error('[ipos/live-updates]', { err: error });
     return NextResponse.json({ success: false, error: 'Failed to load live IPO data.' }, { status: 500 });
   }
 }

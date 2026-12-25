@@ -77,7 +77,7 @@ export const exchangeSnapshotsTable = pgTable('exchange_snapshots', {
   snapshotType: varchar('snapshot_type', { length: 32 }).notNull(), // 'SUBSCRIPTION' | 'CANDLES' | 'REGISTRAR'
   data: jsonb('data').notNull(),
   createdAt: timestamp('created_at').notNull().defaultNow(),
-});
+}, (t) => [index('exchange_snapshots_symbol_type_idx').on(t.symbol, t.snapshotType, t.createdAt)]);
 
 // Type inference exports
 export type FamilyPanSelect = typeof familyPansTable.$inferSelect;
@@ -187,7 +187,7 @@ export const marketWatchlistTable = pgTable('market_watchlist', {
   symbol: varchar('symbol', { length: 32 }).notNull(),
   companyName: varchar('company_name', { length: 256 }).notNull(),
   addedAt: timestamp('added_at').notNull().defaultNow(),
-});
+}, (t) => [index('market_watchlist_user_symbol_idx').on(t.userId, t.symbol)]);
 
 // 11. Registered Users Table (Enterprise Authentication & DPDP Compliance)
 export const usersTable = pgTable('users', {
@@ -213,12 +213,15 @@ export const usersTable = pgTable('users', {
 
 // 12. User Sessions Table (HttpOnly Session Security)
 export const sessionsTable = pgTable('user_sessions', {
-  id: varchar('id', { length: 128 }).primaryKey(), // Session token
+  id: varchar('id', { length: 128 }).primaryKey(), // SHA-256 of the session token (rows from before 0012 hold the token itself)
   userId: varchar('user_id', { length: 64 }).notNull(),
   expiresAt: timestamp('expires_at').notNull(),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   lastSeenAt: timestamp('last_seen_at').notNull().defaultNow(),    // Idle timeout: sessions unused for 24 h are revoked
-});
+}, (t) => [
+  index('user_sessions_user_idx').on(t.userId),
+  index('user_sessions_expires_idx').on(t.expiresAt),
+]);
 
 // 12b. App lock: one PIN per account, so the same lock applies on every device the user signs in on.
 // Only a PBKDF2 hash is stored; PINs are checked on the server with a per-account attempt cap.
@@ -233,6 +236,27 @@ export const userAppLocksTable = pgTable('user_app_locks', {
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
 });
 
+// 12c. Two-factor sign-in (TOTP authenticator app). The secret is encrypted; recovery codes are hashed.
+export const userTwoFactorTable = pgTable('user_two_factor', {
+  userId: varchar('user_id', { length: 64 }).primaryKey(),
+  secretEncrypted: text('secret_encrypted').notNull(),
+  enabledAt: timestamp('enabled_at'), // Null until the first code is confirmed; sign-in ignores the row until then
+  lastUsedStep: integer('last_used_step').notNull().default(0), // Newest accepted 30 s step, so a code works once
+  recoveryCodeHashes: jsonb('recovery_code_hashes').$type<string[]>().notNull().default([]),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  updatedAt: timestamp('updated_at').notNull().defaultNow(),
+});
+
+// 12d. Sign-ins that passed the password or Google step and are waiting for a two-factor code.
+export const twoFactorChallengesTable = pgTable('two_factor_challenges', {
+  id: varchar('id', { length: 64 }).primaryKey(), // SHA-256 of the token in the HttpOnly challenge cookie
+  userId: varchar('user_id', { length: 64 }).notNull(),
+  rememberMe: boolean('remember_me').notNull().default(false),
+  attempts: integer('attempts').notNull().default(0),
+  expiresAt: timestamp('expires_at').notNull(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+}, (t) => [index('two_factor_challenges_expires_idx').on(t.expiresAt)]);
+
 // 13. In-App & Multi-Channel Notifications Table
 export const notificationsTable = pgTable('notifications', {
   id: varchar('id', { length: 64 }).primaryKey(),
@@ -244,7 +268,7 @@ export const notificationsTable = pgTable('notifications', {
   read: boolean('read').notNull().default(false),
   metadata: jsonb('metadata'),
   createdAt: timestamp('created_at').notNull().defaultNow(),
-});
+}, (t) => [index('notifications_user_created_idx').on(t.userId, t.createdAt)]);
 
 // New Type inference exports
 export type IpoMasterSelect = typeof iposTable.$inferSelect;

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { isHidden } from '@/lib/client/pendingDeletes';
 import { FamilyPanProfile } from '@/types/pan';
 import { maskPan } from '@/services/duplicateEnforcer';
 import {
@@ -64,9 +65,10 @@ export const MultiPanBiddingModal: React.FC<MultiPanBiddingModalProps> = ({
       .then((r) => r.json())
       .then((json) => {
         if (json.success && Array.isArray(json.data)) {
-          setProfiles(json.data);
+          const available = json.data.filter((p: FamilyPanProfile) => !isHidden(p.id));
+          setProfiles(available);
           // Default select all available profiles
-          setSelectedPanIds(json.data.map((p: FamilyPanProfile) => p.id));
+          setSelectedPanIds(available.map((p: FamilyPanProfile) => p.id));
         }
       })
       .catch((e) => console.error(e));

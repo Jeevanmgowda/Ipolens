@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedUser, unauthorizedResponse } from '@/lib/security/session';
 import { DbRepositoryService } from '@/lib/services/db-repository.service';
-import { publicErrorMessage } from '@/lib/security/apiError';
+import { apiErrorResponse } from '@/lib/security/apiError';
 
 /**
  * DPDP: right of access. Returns the signed-in user's stored data as a JSON download.
@@ -39,7 +39,7 @@ export async function GET(request: Request) {
       },
     });
   } catch (err) {
-    return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
+    return apiErrorResponse(err, 'GET /api/user/data', 'Could not export your data.');
   }
 }
 
@@ -60,6 +60,6 @@ export async function DELETE(request: Request) {
       message: 'All personal data, PAN profiles, and application ledgers have been purged in compliance with DPDP guidelines.',
     });
   } catch (err) {
-    return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
+    return apiErrorResponse(err, 'DELETE /api/user/data', 'Your data could not be deleted. Nothing was removed; please try again.');
   }
 }

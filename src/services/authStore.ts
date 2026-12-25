@@ -519,6 +519,14 @@ async function dbRowToPublicUser(
   });
 }
 
+/** The public profile of an account, for sign-in steps that already know who the user is. */
+export async function getPublicUserById(userId: string): Promise<User | null> {
+  const activeDb = getActiveDb();
+  if (!activeDb) return null;
+  const [row] = await activeDb.select().from(schema.usersTable).where(eq(schema.usersTable.id, userId)).limit(1);
+  return row ? dbRowToPublicUser(activeDb, row) : null;
+}
+
 export async function authenticateUserWithPassword(
   creds: SignInCredentials
 ): Promise<{ valid: boolean; error?: string; user?: User }> {

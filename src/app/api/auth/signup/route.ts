@@ -1,7 +1,8 @@
+import { logger } from '@/lib/logger.util';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { registerUserAccount } from '@/services/authStore';
-import { createSession } from '@/lib/security/session';
+import { createSession, setSessionCookie } from '@/lib/security/session';
 import { sanitizeString } from '@/lib/security/sanitize';
 import { publicErrorMessage } from '@/lib/security/apiError';
 import { DatabaseUnavailableError } from '@/db';
@@ -45,7 +46,7 @@ export async function POST(request: Request) {
     try {
       session = await createSession(result.user.id, false); // 1-day default; 30 days only via sign-in "remember me" (audit L4)
     } catch (sessionErr: unknown) {
-      console.error('[API] /api/auth/signup post-commit session error:', sessionErr);
+      logger.error('[API] /api/auth/signup post-commit session error:', { err: sessionErr });
       return NextResponse.json(
         {
           success: false,
@@ -62,15 +63,7 @@ export async function POST(request: Request) {
       message: 'Account created successfully',
     });
 
-    const maxAgeSeconds = Math.floor((expiresAt.getTime() - Date.now()) / 1000);
-
-    response.cookies.set('ipolens_session', token, {
-      path: '/',
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: maxAgeSeconds,
-    });
+    setSessionCookie(response, token, expiresAt);
 
     return response;
   } catch (err: unknown) {
@@ -80,7 +73,7 @@ export async function POST(request: Request) {
         { status: 503 }
       );
     }
-    console.error('[API] /api/auth/signup:', err);
+    logger.error('[API] /api/auth/signup:', { err });
     return NextResponse.json(
       { success: false, error: publicErrorMessage(err, 'Internal server error') },
       { status: 500 }

@@ -63,6 +63,12 @@ const nextConfig: NextConfig = {
         source: '/api/:path*',
         headers: [{ key: 'Content-Security-Policy', value: API_CSP }],
       },
+      {
+        // Files in public/ are served with max-age=0 by default. Their names are not hashed, so let the
+        // CDN and browsers reuse them for a day and refresh in the background after that.
+        source: '/:file(logo.png|icons/.*)',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }],
+      },
     ];
   },
 };

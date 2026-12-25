@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger.util';
 import { NextResponse } from 'next/server';
 import { AiTradingPredictionService, InsufficientPriceDataError } from '@/lib/services/ai-trading-prediction.service';
 import { AiPredictionRequest } from '@/types/ai-prediction';
@@ -52,7 +53,7 @@ export async function POST(request: Request) {
     if (error instanceof InsufficientPriceDataError) {
       return NextResponse.json({ success: false, error: (error as Error).message }, { status: 422 });
     }
-    console.error('[AiPredictionRoute] Error processing prediction request:', error);
+    logger.error('[AiPredictionRoute] Error processing prediction request:', { err: error });
     return NextResponse.json(
       {
         success: false,

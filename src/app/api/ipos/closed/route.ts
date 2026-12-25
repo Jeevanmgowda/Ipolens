@@ -1,5 +1,7 @@
+import { logger } from '@/lib/logger.util';
 import { NextResponse } from 'next/server';
 import { IpoService } from '@/services/ipoService';
+import { sharedCache } from '@/lib/server/sharedCache';
 import { errorDetail } from '@/lib/security/apiError';
 
 export const dynamic = 'force-dynamic';
@@ -34,9 +36,9 @@ export async function GET(request: Request) {
       dataSource: loaded.source,
       ...(loaded.warning ? { dataWarning: loaded.warning } : {}),
       timestamp: new Date().toISOString(),
-    });
+    }, sharedCache(!loaded.warning));
   } catch (error) {
-    console.error('API Error in /api/ipos/closed:', error);
+    logger.error('API Error in /api/ipos/closed:', { err: error });
     return NextResponse.json(
       { success: false, error: 'Failed to fetch closed IPOs', ...errorDetail(error) },
       { status: 500 }
