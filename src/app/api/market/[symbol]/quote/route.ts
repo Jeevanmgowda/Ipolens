@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger.util';
 import { NextResponse } from 'next/server';
 import { MarketService } from '@/services/marketService';
 import { MarketDataUnavailableError } from '@/services/marketDataProvider';
@@ -27,7 +28,7 @@ export async function GET(
     if (error instanceof MarketDataUnavailableError) {
       return NextResponse.json({ success: false, error: 'No live market data for this symbol yet.' }, { status: 404 });
     }
-    console.error('API Error in /api/market/[symbol]/quote:', error);
+    logger.error('API Error in /api/market/[symbol]/quote:', { err: error });
     return NextResponse.json(
       { success: false, error: 'Failed to fetch live market quote', ...errorDetail(error) },
       { status: 500 }

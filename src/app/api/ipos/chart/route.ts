@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger.util';
 import { isMockMarketDataEnabled } from '@/lib/mockMode';
 import { NextResponse } from 'next/server';
 import { fetchIpoLiveChart } from '@/services/listedIpoService';
@@ -35,7 +36,7 @@ export async function GET(request: Request) {
       source: chartData && 'source' in chartData ? `${chartData.source} (${chartData.ticker}, delayed up to 15 min)` : 'Demo data',
     });
   } catch (error) {
-    console.error('API Error in /api/ipos/chart:', error);
+    logger.error('API Error in /api/ipos/chart:', { err: error });
     return NextResponse.json(
       { success: false, error: 'Failed to fetch IPO live chart data', ...errorDetail(error) },
       { status: 500 }

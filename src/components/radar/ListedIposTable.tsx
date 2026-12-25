@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { ListedIpoItem } from '@/types/listedIpo';
-import { LiveIpoChartModal } from './LiveIpoChartModal';
+import { LiveIpoChartModal } from '@/components/charts/lazyCharts';
 import {
   TrendingUp,
   TrendingDown,

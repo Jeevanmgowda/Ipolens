@@ -62,7 +62,11 @@ export const IpoMarketOverview: React.FC<IpoMarketOverviewProps> = ({
       </dl>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        {activeTopGainer && (
+        {loading &&
+          ['gainer', 'subscribed', 'gmp'].map((key) => (
+            <div key={key} aria-hidden="true" className="h-[86px] animate-pulse rounded-xl border border-white/10 bg-slate-900/40" />
+          ))}
+        {!loading && activeTopGainer && (
           <button
             type="button"
             onClick={() => onSelectIpo?.(activeTopGainer)}
@@ -98,7 +102,7 @@ export const IpoMarketOverview: React.FC<IpoMarketOverviewProps> = ({
           </button>
         )}
 
-        {activeTopSubscribed && (
+        {!loading && activeTopSubscribed && (
           <button
             type="button"
             onClick={() => onSelectIpo?.(activeTopSubscribed)}
@@ -130,7 +134,7 @@ export const IpoMarketOverview: React.FC<IpoMarketOverviewProps> = ({
           </button>
         )}
 
-        {activeTopGmp && (
+        {!loading && activeTopGmp && (
           <button
             type="button"
             onClick={() => onSelectIpo?.(activeTopGmp)}

@@ -1,12 +1,14 @@
 'use client';
 
 import { useEffect } from 'react';
+import { reportClientError } from '@/lib/client/reportError';
 import Link from 'next/link';
 
 /** Error boundary for route segments: keeps the root layout (and footer) visible. */
 export default function RouteError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
     console.error('[UI] Unhandled route error:', error);
+    reportClientError(error, error.digest);
   }, [error]);
 
   return (

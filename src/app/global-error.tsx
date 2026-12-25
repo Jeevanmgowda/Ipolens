@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { reportClientError } from '@/lib/client/reportError';
 
 /**
  * Last-resort error boundary (replaces the root layout when it fails), so it must render
@@ -9,6 +10,7 @@ import { useEffect } from 'react';
 export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
     console.error('[UI] Unhandled global error:', error);
+    reportClientError(error, error.digest);
   }, [error]);
 
   return (

@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { FamilyPanProfile, PanRelationship } from '@/types/pan';
 import { maskPan, isValidPan } from '@/services/duplicateEnforcer';
 import { useToast } from '@/components/ui/Toast';
+import { UNDO_WINDOW_MS, flushPendingDeletes, scheduleDelete, useHiddenIds } from '@/lib/client/pendingDeletes';
 
 /** The sample-family loader writes invented PANs, so it is a development aid only. */
 const SHOW_SAMPLE_LOADER = process.env.NODE_ENV !== 'production';
@@ -25,7 +26,9 @@ import {
 
 export const PanManager: React.FC = () => {
   const toast = useToast();
-  const [profiles, setProfiles] = useState<FamilyPanProfile[]>([]);
+  const [allProfiles, setProfiles] = useState<FamilyPanProfile[]>([]);
+  const hiddenIds = useHiddenIds();
+  const profiles = allProfiles.filter((p) => !hiddenIds.has(p.id));
   const [loading, setLoading] = useState<boolean>(true);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [loadingSample, setLoadingSample] = useState<boolean>(false);
@@ -100,6 +103,7 @@ export const PanManager: React.FC = () => {
 
     setSubmitting(true);
     try {
+      await flushPendingDeletes(); // so a PAN that was just removed can be added again
       const res = await fetch('/api/pans', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -132,21 +136,13 @@ export const PanManager: React.FC = () => {
     }
   };
 
-  const handleDeletePan = async (id: string, profileName: string) => {
-    if (!confirm(`Are you sure you want to remove the profile for ${profileName}?`)) return;
-    try {
-      const res = await fetch(`/api/pans?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
-      const json = await res.json();
-      if (json.success) {
-        toast.success(`Removed ${profileName}'s profile.`);
-        fetchProfiles();
-      } else {
-        toast.error(json.error || 'Could not remove the profile.');
-      }
-    } catch (err) {
-      console.error('Failed to delete PAN:', err);
-      toast.error('Could not reach the server. Please try again.');
-    }
+  const handleDeletePan = (id: string, profileName: string) => {
+    const { undo } = scheduleDelete(id, async () => {
+      const res = await fetch(`/api/pans?id=${encodeURIComponent(id)}`, { method: 'DELETE', keepalive: true }).catch(() => null);
+      if (!res?.ok) toast.error(`Could not remove ${profileName}'s profile.`);
+      return Boolean(res?.ok);
+    });
+    toast.success(`${profileName}'s PAN profile removed.`, { action: { label: 'Undo', onClick: undo }, durationMs: UNDO_WINDOW_MS });
   };
 
   const handleLoadSamplePans = async () => {
@@ -260,6 +256,7 @@ export const PanManager: React.FC = () => {
 
                 <button
                   onClick={() => handleDeletePan(profile.id, profile.name)}
+                  aria-label={`Remove ${profile.name}'s PAN profile`}
                   title="Remove Profile"
                   className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
                 >
@@ -309,22 +306,23 @@ export const PanManager: React.FC = () => {
       {/* Add PAN Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl bg-surface border border-white/10 p-6 shadow-2xl">
-            <h3 className="text-base font-semibold text-white mb-1">Add Family PAN Profile</h3>
+          <div role="dialog" aria-modal="true" aria-labelledby="add-pan-title" className="w-full max-w-md rounded-2xl bg-surface border border-white/10 p-6 shadow-2xl">
+            <h3 id="add-pan-title" className="text-base font-semibold text-white mb-1">Add Family PAN Profile</h3>
             <p className="text-xs text-slate-400 mb-4">
               Registered PAN details are validated and masked to ensure compliance and privacy.
             </p>
 
             {error && (
-              <div className="p-3 mb-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs">
+              <div role="alert" className="p-3 mb-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs">
                 {error}
               </div>
             )}
 
             <form onSubmit={handleAddPan} className="space-y-4 text-xs">
               <div>
-                <label className="block font-medium text-slate-300 mb-1">Investor Full Name</label>
+                <label htmlFor="pan-name" className="block font-medium text-slate-300 mb-1">Investor Full Name</label>
                 <input
+                  id="pan-name"
                   type="text"
                   required
                   placeholder="e.g. Ramesh Gowda"
@@ -336,8 +334,9 @@ export const PanManager: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-medium text-slate-300 mb-1">Relationship</label>
+                  <label htmlFor="pan-relationship" className="block font-medium text-slate-300 mb-1">Relationship</label>
                   <select
+                    id="pan-relationship"
                     value={relationship}
                     onChange={(e) => setRelationship(e.target.value as PanRelationship)}
                     className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-white/10 text-white focus:outline-none focus:border-cyan-500"
@@ -352,8 +351,9 @@ export const PanManager: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block font-medium text-slate-300 mb-1">Primary Broker</label>
+                  <label htmlFor="pan-broker" className="block font-medium text-slate-300 mb-1">Primary Broker</label>
                   <select
+                    id="pan-broker"
                     value={broker}
                     onChange={(e) => setBroker(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-white/10 text-white focus:outline-none focus:border-cyan-500"
@@ -370,8 +370,9 @@ export const PanManager: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-medium text-slate-300 mb-1">Permanent Account Number (PAN)</label>
+                <label htmlFor="pan-number" className="block font-medium text-slate-300 mb-1">Permanent Account Number (PAN)</label>
                 <input
+                  id="pan-number"
                   type="text"
                   required
                   maxLength={10}
@@ -384,8 +385,9 @@ export const PanManager: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-medium text-slate-300 mb-1">Demat Client ID (Optional)</label>
+                  <label htmlFor="pan-demat" className="block font-medium text-slate-300 mb-1">Demat Client ID (Optional)</label>
                   <input
+                    id="pan-demat"
                     type="text"
                     placeholder="12081600..."
                     value={dematId}
@@ -395,8 +397,9 @@ export const PanManager: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block font-medium text-slate-300 mb-1">UPI ID for ASBA (Optional)</label>
+                  <label htmlFor="pan-upi" className="block font-medium text-slate-300 mb-1">UPI ID for ASBA (Optional)</label>
                   <input
+                    id="pan-upi"
                     type="text"
                     placeholder="username@okhdfcbank"
                     value={bankUpi}

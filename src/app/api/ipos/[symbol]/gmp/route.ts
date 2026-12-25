@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger.util';
 import { NextResponse } from 'next/server';
 import { IpoService } from '@/services/ipoService';
 import { errorDetail } from '@/lib/security/apiError';
@@ -30,7 +31,7 @@ export async function GET(
       data: gmpData,
     });
   } catch (error) {
-    console.error('API Error in /api/ipos/[symbol]/gmp:', error);
+    logger.error('API Error in /api/ipos/[symbol]/gmp:', { err: error });
     return NextResponse.json(
       { success: false, error: 'Failed to fetch GMP quote', ...errorDetail(error) },
       { status: 500 }

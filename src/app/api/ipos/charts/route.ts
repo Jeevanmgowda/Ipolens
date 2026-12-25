@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger.util';
 import { NextRequest, NextResponse } from 'next/server';
 import { UpstoxChartService } from '@/lib/services/upstox-chart.service';
 import { errorDetail } from '@/lib/security/apiError';
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest) {
       candles,
     });
   } catch (error) {
-    console.error('API Error in GET /api/ipos/charts:', error);
+    logger.error('API Error in GET /api/ipos/charts:', { err: error });
     return NextResponse.json(
       {
         success: false,

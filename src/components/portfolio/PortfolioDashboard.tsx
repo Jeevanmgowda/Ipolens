@@ -5,6 +5,7 @@ import { HoldingItem, PortfolioSummary } from '@/types/portfolio';
 import { CsvUploadModal } from './CsvUploadModal';
 import { TaxImpactWidget } from './TaxImpactWidget';
 import { useToast } from '@/components/ui/Toast';
+import { UNDO_WINDOW_MS, scheduleDelete, useHiddenIds } from '@/lib/client/pendingDeletes';
 import {
   PieChart,
   UploadCloud,
@@ -21,7 +22,9 @@ import {
 
 export const PortfolioDashboard: React.FC = () => {
   const toast = useToast();
-  const [holdings, setHoldings] = useState<HoldingItem[]>([]);
+  const [allHoldings, setHoldings] = useState<HoldingItem[]>([]);
+  const hiddenIds = useHiddenIds();
+  const holdings = allHoldings.filter((h) => !hiddenIds.has(h.id));
   const [summary, setSummary] = useState<PortfolioSummary | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [isUploadOpen, setIsUploadOpen] = useState<boolean>(false);
@@ -48,16 +51,14 @@ export const PortfolioDashboard: React.FC = () => {
     fetchPortfolio();
   }, []);
 
-  const handleDeleteHolding = async (id: string) => {
-    try {
-      const res = await fetch(`/api/portfolio/holdings?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
-      const json = await res.json();
-      if (json.success) {
-        fetchPortfolio();
-      }
-    } catch (err) {
-      console.error(err);
-    }
+  const handleDeleteHolding = (id: string, symbol: string) => {
+    const { undo } = scheduleDelete(id, async () => {
+      const res = await fetch(`/api/portfolio/holdings?id=${encodeURIComponent(id)}`, { method: 'DELETE', keepalive: true }).catch(() => null);
+      if (res?.ok) void fetchPortfolio();
+      else toast.error(`Could not remove ${symbol}.`);
+      return Boolean(res?.ok);
+    });
+    toast.success(`${symbol} removed from your portfolio.`, { action: { label: 'Undo', onClick: undo }, durationMs: UNDO_WINDOW_MS });
   };
 
   const handleClearAll = async () => {
@@ -324,7 +325,7 @@ export const PortfolioDashboard: React.FC = () => {
 
                       <td className="py-3.5 px-4 text-right">
                         <button
-                          onClick={() => handleDeleteHolding(h.id)}
+                          onClick={() => handleDeleteHolding(h.id, h.symbol)}
                           title="Remove holding"
                           className="p-1.5 rounded text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
                         >

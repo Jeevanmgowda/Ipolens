@@ -266,10 +266,10 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Main navigation */}
         <div className="flex items-center justify-between gap-3 py-3 lg:py-0 lg:h-16">
-          <Link href="/" onClick={handleLogoClick} className="flex items-center gap-3 shrink-0" aria-label="IPOLENS home">
+          <Link href="/" onClick={handleLogoClick} className="flex items-center gap-3 shrink-0">
             <Image
               src="/logo.png"
-              alt="IPOLENS"
+              alt="IPOLENS home"
               width={128}
               height={36}
               loading="eager"
@@ -312,7 +312,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             onClick={() => setIsMobileMenuOpen((open) => !open)}
             aria-expanded={isMobileMenuOpen}
             aria-controls="mobile-nav"
-            aria-label={isMobileMenuOpen ? 'Close menu' : 'Open menu'}
+            aria-label={`${isMobileMenuOpen ? 'Close menu' : 'Open menu'}, ${TABS.find((t) => t.id === activeTab)?.label ?? 'Menu'}`}
             className="lg:hidden flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-900/80 border border-white/10 text-slate-200 text-xs font-semibold"
           >
             {isMobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}

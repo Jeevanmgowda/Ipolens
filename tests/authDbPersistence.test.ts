@@ -11,6 +11,7 @@ import { GET as googleNonceGet } from '@/app/api/auth/google/nonce/route';
 import { POST as googlePost } from '@/app/api/auth/google/route';
 import { registeredUsersStore } from '@/services/authStore';
 import { decryptPan, hashPanForLookup } from '@/lib/security/panEncryption';
+import { sessionRowId } from '@/lib/security/session';
 import { schema, setDatabaseForTesting } from '@/db';
 
 function toBase64Url(input: Buffer | string): string {
@@ -265,7 +266,7 @@ describe('Auth DB persistence and Google OIDC verification', () => {
     const sessionsInDb = await dbHandle
       .select()
       .from(schema.sessionsTable)
-      .where(eq(schema.sessionsTable.id, sessionToken));
+      .where(eq(schema.sessionsTable.id, sessionRowId(sessionToken)));
     expect(sessionsInDb).toHaveLength(1);
     expect(sessionsInDb[0].userId).toBe(signinJson.user.id);
 
@@ -353,7 +354,7 @@ describe('Auth DB persistence and Google OIDC verification', () => {
     const sessionsAfterSignout = await dbHandle
       .select()
       .from(schema.sessionsTable)
-      .where(eq(schema.sessionsTable.id, sessionToken));
+      .where(eq(schema.sessionsTable.id, sessionRowId(sessionToken)));
     expect(sessionsAfterSignout).toHaveLength(0);
 
     const meAfterSignout = await meGet(

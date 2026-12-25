@@ -4,14 +4,24 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, SignInCredentials, SignUpCredentials, GoogleAuthPayload } from '@/types/auth';
 import { clearAppLock } from '@/lib/client/appLock';
 
+interface AuthResult {
+  success: boolean;
+  error?: string;
+  /** The password or Google step passed; the account also needs a two-factor code. */
+  twoFactorRequired?: boolean;
+  /** The two-factor step has expired: start the sign-in again. */
+  restart?: boolean;
+}
+
 interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  signIn: (creds: SignInCredentials) => Promise<{ success: boolean; error?: string }>;
-  signUp: (creds: SignUpCredentials) => Promise<{ success: boolean; error?: string }>;
-  signInWithGoogle: (payload: GoogleAuthPayload) => Promise<{ success: boolean; error?: string }>;
-  signUpWithGoogle: (payload: GoogleAuthPayload) => Promise<{ success: boolean; error?: string }>;
+  signIn: (creds: SignInCredentials) => Promise<AuthResult>;
+  verifyTwoFactor: (code: string) => Promise<AuthResult>;
+  signUp: (creds: SignUpCredentials) => Promise<AuthResult>;
+  signInWithGoogle: (payload: GoogleAuthPayload) => Promise<AuthResult>;
+  signUpWithGoogle: (payload: GoogleAuthPayload) => Promise<AuthResult>;
   signOut: () => void;
 }
 
@@ -49,7 +59,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(userProfile);
   };
 
-  const signIn = async (creds: SignInCredentials): Promise<{ success: boolean; error?: string }> => {
+  const signIn = async (creds: SignInCredentials): Promise<AuthResult> => {
     try {
       const res = await fetch('/api/auth/signin', {
         method: 'POST',
@@ -62,6 +72,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!res.ok || !data.success) {
         return { success: false, error: data.error || 'Authentication failed' };
       }
+      if (data.twoFactorRequired) return { success: false, twoFactorRequired: true };
 
       saveUserSession(data.user);
       return { success: true };
@@ -70,7 +81,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const signUp = async (creds: SignUpCredentials): Promise<{ success: boolean; error?: string }> => {
+  const verifyTwoFactor = async (code: string): Promise<AuthResult> => {
+    try {
+      const res = await fetch('/api/auth/two-factor', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ code }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) return { success: false, error: data.error, restart: data.restart };
+      saveUserSession(data.user);
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Could not reach the server. Try again.' };
+    }
+  };
+
+  const signUp = async (creds: SignUpCredentials): Promise<AuthResult> => {
     try {
       const res = await fetch('/api/auth/signup', {
         method: 'POST',
@@ -91,7 +119,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const authenticateWithGoogle = async (payload: GoogleAuthPayload): Promise<{ success: boolean; error?: string }> => {
+  const authenticateWithGoogle = async (payload: GoogleAuthPayload): Promise<AuthResult> => {
     try {
       const res = await fetch('/api/auth/google', {
         method: 'POST',
@@ -104,6 +132,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!res.ok || !data.success) {
         return { success: false, error: data.error || 'Google authentication failed' };
       }
+      if (data.twoFactorRequired) return { success: false, twoFactorRequired: true };
 
       saveUserSession(data.user);
       return { success: true };
@@ -130,6 +159,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthenticated: !!user,
         isLoading,
         signIn,
+        verifyTwoFactor,
         signUp,
         signInWithGoogle: authenticateWithGoogle,
         signUpWithGoogle: authenticateWithGoogle,

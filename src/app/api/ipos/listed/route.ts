@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger.util';
 import { NextResponse } from 'next/server';
 import { IpoService } from '@/services/ipoService';
 import { errorDetail } from '@/lib/security/apiError';
@@ -36,7 +37,7 @@ export async function GET(request: Request) {
       source: 'National Stock Exchange of India (NSE) & Live Secondary Feeds',
     });
   } catch (error) {
-    console.error('API Error in /api/ipos/listed:', error);
+    logger.error('API Error in /api/ipos/listed:', { err: error });
     return NextResponse.json(
       { success: false, error: 'Failed to fetch live listed IPOs', ...errorDetail(error) },
       { status: 500 }

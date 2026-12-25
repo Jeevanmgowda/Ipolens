@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { IpoApplication, ApplicationStatus } from '@/types/pan';
 import { useToast } from '@/components/ui/Toast';
+import { UNDO_WINDOW_MS, scheduleDelete, useHiddenIds } from '@/lib/client/pendingDeletes';
 import {
   CheckCircle,
   Clock,
@@ -19,7 +20,10 @@ interface ApplicationTrackerProps {
 
 export const ApplicationTracker: React.FC<ApplicationTrackerProps> = ({ onRefreshTrigger }) => {
   const toast = useToast();
-  const [applications, setApplications] = useState<IpoApplication[]>([]);
+  const [allApplications, setApplications] = useState<IpoApplication[]>([]);
+  const hiddenIds = useHiddenIds();
+  const applications = allApplications.filter((a) => !hiddenIds.has(a.id));
+  const [loadError, setLoadError] = useState(false);
   const [loading, setLoading] = useState<boolean>(true);
 
   const fetchApplications = async () => {
@@ -29,8 +33,10 @@ export const ApplicationTracker: React.FC<ApplicationTrackerProps> = ({ onRefres
       if (json.success && Array.isArray(json.data)) {
         setApplications(json.data);
       }
+      setLoadError(!json.success);
     } catch (e) {
       console.error(e);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -50,32 +56,39 @@ export const ApplicationTracker: React.FC<ApplicationTrackerProps> = ({ onRefres
       });
       const json = await res.json();
       if (json.success) {
+        toast.success(`Status changed to ${newStatus}.`);
         fetchApplications();
+      } else {
+        toast.error(json.error || 'Could not change the status.');
       }
     } catch (err) {
       console.error('Failed to update status:', err);
-    }
-  };
-
-  const handleDelete = async (id: string) => {
-    if (!confirm('Remove this application record?')) return;
-    try {
-      const res = await fetch(`/api/applications?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
-      const json = await res.json();
-      if (json.success) {
-        toast.success('Application record removed.');
-        fetchApplications();
-      } else {
-        toast.error(json.error || 'Could not remove the application.');
-      }
-    } catch (err) {
-      console.error('Failed to delete application:', err);
       toast.error('Could not reach the server. Please try again.');
     }
   };
 
+  const handleDelete = (app: IpoApplication) => {
+    const { undo } = scheduleDelete(app.id, async () => {
+      const res = await fetch(`/api/applications?id=${encodeURIComponent(app.id)}`, { method: 'DELETE', keepalive: true }).catch(() => null);
+      if (!res?.ok) toast.error(`Could not remove the ${app.ipoSymbol} application.`);
+      return Boolean(res?.ok);
+    });
+    toast.success(`${app.ipoSymbol} application for ${app.holderName} removed.`, { action: { label: 'Undo', onClick: undo }, durationMs: UNDO_WINDOW_MS });
+  };
+
   if (loading) {
     return <div className="h-40 rounded-xl bg-slate-900/40 animate-pulse border border-white/5" />;
+  }
+
+  if (loadError && applications.length === 0) {
+    return (
+      <div role="alert" className="p-8 text-center rounded-2xl bg-slate-900/30 border border-rose-500/20">
+        <p className="text-xs text-slate-300">Your applications could not be loaded.</p>
+        <button type="button" onClick={fetchApplications} className="mt-3 px-3 py-1.5 rounded-lg border border-white/10 text-xs text-slate-200 hover:bg-white/5">
+          Try again
+        </button>
+      </div>
+    );
   }
 
   if (applications.length === 0) {
@@ -146,6 +159,7 @@ export const ApplicationTracker: React.FC<ApplicationTrackerProps> = ({ onRefres
 
                   <td className="py-3.5 px-4">
                     <select
+                      aria-label={`Status of ${app.ipoSymbol} application for ${app.holderName}`}
                       value={app.status}
                       onChange={(e) => handleUpdateStatus(app.id, e.target.value as ApplicationStatus)}
                       className={`px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer focus:outline-none ${
@@ -168,8 +182,9 @@ export const ApplicationTracker: React.FC<ApplicationTrackerProps> = ({ onRefres
 
                   <td className="py-3.5 px-4 text-right">
                     <button
-                      onClick={() => handleDelete(app.id)}
-                      title="Delete application"
+                      onClick={() => handleDelete(app)}
+                      aria-label={`Remove ${app.ipoSymbol} application for ${app.holderName}`}
+                      title="Remove application"
                       className="p-1.5 rounded text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />

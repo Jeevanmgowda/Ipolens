@@ -14,14 +14,11 @@ import {
   LiveMarketOverviewResponse,
   MarketAlertItem,
 } from '@/types/liveMarket';
+import { IpoDetailModal, LiveGmpTrendChart, NseLiveChart, PreListingChart } from '@/components/charts/lazyCharts';
+import { useWatchlistToggle } from '@/hooks/useWatchlistToggle';
 import { LiveMarketHeader } from '@/components/live-market/LiveMarketHeader';
 import { IpoMarketOverview } from '@/components/live-market/IpoMarketOverview';
 import { IpoCategoriesTabs, computeLiveMarketOverview } from '@/components/live-market/IpoCategoriesTabs';
-import { IpoDetailModal } from './IpoDetailModal';
-import { LiveGmpTrendChart } from '@/components/live-market/LiveGmpTrendChart';
-import { LiveStockPriceChart } from '@/components/live-market/LiveStockPriceChart';
-import { NseLiveChart } from '@/components/nse-live-chart';
-import { PreListingChart } from '@/components/live-market/PreListingChart';
 import {
   X,
   TrendingUp,
@@ -248,21 +245,7 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
   }, []);
 
   // Watchlist Toggle
-  const handleToggleWatchlist = async (symbol: string) => {
-    const isWatched = watchlist.includes(symbol);
-    const updated = isWatched ? watchlist.filter((s) => s !== symbol) : [...watchlist, symbol];
-    setWatchlist(updated);
-
-    try {
-      await fetch('/api/market/watchlist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ symbol, action: isWatched ? 'remove' : 'add' }),
-      });
-    } catch (e) {
-      console.error('Failed to update watchlist on server:', e);
-    }
-  };
+  const handleToggleWatchlist = useWatchlistToggle(watchlist, setWatchlist);
 
   // Open Details Modal with specific sub-tab
   const handleOpenDetails = (ipo: LiveMarketIpoItem, tab: 'overview' | 'gmp' | 'chart' = 'overview') => {
@@ -357,13 +340,14 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
         topSubscribed={liveOverview.topSubscribed ?? overviewData?.topSubscribed}
         topGmp={liveOverview.topGmp ?? overviewData?.topGmp}
         data={overviewData}
-        loading={loading && !overviewData}
+        loading={loading && ipos.length === 0}
         onSelectIpo={(ipo) => handleOpenDetails(ipo, 'overview')}
       />
 
       {/* 3. IPO CATEGORIES (Upcoming, Open, Closed, Listed), SEARCH, FILTERS, WATCHLIST */}
       <IpoCategoriesTabs
         ipos={ipos}
+        loading={loading}
         watchlist={watchlist}
         onToggleWatchlist={stableToggleWatchlist}
         onOpenDetails={stableOpenDetails}

@@ -1,3 +1,4 @@
+import { logger } from '@/lib/logger.util';
 import { NextResponse } from 'next/server';
 import { sql } from 'drizzle-orm';
 import { getDb, isDatabaseConfigured, schema } from '@/db';
@@ -84,7 +85,7 @@ export async function GET(request: Request) {
       fetchedAt: new Date().toISOString(),
     });
   } catch (error) {
-    console.error('[ipos/quotes]', (error as Error)?.message);
+    logger.error('[ipos/quotes]', { err: error });
     return NextResponse.json({ success: false, error: 'Failed to fetch live quotes.' }, { status: 500 });
   }
 }

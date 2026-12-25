@@ -162,17 +162,19 @@ export default function Home() {
       </main>
 
       {/* Multi-PAN Bidding Modal */}
-      <MultiPanBiddingModal
-        isOpen={isMultiApplyOpen}
-        onClose={() => setIsMultiApplyOpen(false)}
-        defaultSymbol={selectedIpoForApply.symbol}
-        defaultCompanyName={selectedIpoForApply.companyName}
-        defaultPrice={selectedIpoForApply.price}
-        defaultLotSize={selectedIpoForApply.lotSize}
-        onSuccess={() => {
-          setRefreshKey((prev) => prev + 1);
-        }}
-      />
+      {isMultiApplyOpen && (
+        <MultiPanBiddingModal
+          isOpen={isMultiApplyOpen}
+          onClose={() => setIsMultiApplyOpen(false)}
+          defaultSymbol={selectedIpoForApply.symbol}
+          defaultCompanyName={selectedIpoForApply.companyName}
+          defaultPrice={selectedIpoForApply.price}
+          defaultLotSize={selectedIpoForApply.lotSize}
+          onSuccess={() => {
+            setRefreshKey((prev) => prev + 1);
+          }}
+        />
+      )}
 
     </div>
   );
