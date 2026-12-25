@@ -38,6 +38,15 @@ function repoDb(): Database | null {
   }
 }
 
+/**
+ * Database handle for records the user must be able to trust (applications, watchlist, erasure).
+ * Null only when no database is configured at all (local development). When one is configured but
+ * unreachable this throws, so a request fails visibly instead of being "saved" in memory.
+ */
+function userDataDb(): Database | null {
+  return isDatabaseConfigured() ? getDb() : null;
+}
+
 /** A database or an open transaction. */
 type Executor = Pick<Database, 'select' | 'insert' | 'update' | 'delete' | 'execute'>;
 
@@ -305,9 +314,10 @@ export class DbRepositoryService {
   // ==========================================
 
   static async getApplications(symbol: string | undefined, userId: string): Promise<IpoApplication[]> {
-    if (this.isDatabaseActive() && db) {
+    const database = userDataDb();
+    if (database) {
       try {
-        const query = db
+        const query = database
           .select()
           .from(schema.ipoApplicationsTable)
           .where(
@@ -340,6 +350,7 @@ export class DbRepositoryService {
         }));
       } catch (err) {
         handleDbError('querying ipo_applications', err);
+        throw err;
       }
     }
 
@@ -351,9 +362,10 @@ export class DbRepositoryService {
   }
 
   static async saveApplication(app: IpoApplication, userId: string): Promise<IpoApplication> {
-    if (this.isDatabaseActive() && db) {
+    const database = userDataDb();
+    if (database) {
       try {
-        await db.insert(schema.ipoApplicationsTable).values({
+        await database.insert(schema.ipoApplicationsTable).values({
           id: app.id,
           userId,
           ipoSymbol: app.ipoSymbol.toUpperCase(),
@@ -373,7 +385,9 @@ export class DbRepositoryService {
         });
       } catch (err) {
         handleDbError('inserting ipo_application', err);
+        throw err;
       }
+      return app;
     }
 
     const memoryStore = getApplicationsStore();
@@ -394,10 +408,10 @@ export class DbRepositoryService {
     status: IpoApplication['status'],
     allottedShares?: number
   ): Promise<boolean> {
-    let dbUpdated = false;
-    if (this.isDatabaseActive() && db) {
+    const database = userDataDb();
+    if (database) {
       try {
-        const rows = await db
+        const rows = await database
           .update(schema.ipoApplicationsTable)
           .set({
             status,
@@ -405,15 +419,43 @@ export class DbRepositoryService {
           })
           .where(and(eq(schema.ipoApplicationsTable.id, id), eq(schema.ipoApplicationsTable.userId, userId)))
           .returning({ id: schema.ipoApplicationsTable.id });
-        dbUpdated = rows.length > 0;
+        return rows.length > 0;
       } catch (err) {
         handleDbError('updating ipo_application status', err);
+        throw err;
       }
     }
 
-    // Update memory store (owner-scoped)
-    const memoryUpdated = updateMemoryAppStatus(id, status, allottedShares, userId);
-    return dbUpdated || memoryUpdated;
+    // Memory store (owner-scoped)
+    return updateMemoryAppStatus(id, status, allottedShares, userId);
+  }
+
+  /** Deletes one of the user's application records and its allotment P&L entry. False when it is not theirs. */
+  static async deleteApplication(id: string, userId: string): Promise<boolean> {
+    const database = userDataDb();
+    if (database) {
+      try {
+        return await database.transaction(async (tx) => {
+          const removed = await tx
+            .delete(schema.ipoApplicationsTable)
+            .where(and(eq(schema.ipoApplicationsTable.id, id), eq(schema.ipoApplicationsTable.userId, userId)))
+            .returning({ id: schema.ipoApplicationsTable.id });
+          if (removed.length === 0) return false;
+          await tx
+            .delete(schema.portfolioPnlJournalTable)
+            .where(and(eq(schema.portfolioPnlJournalTable.applicationId, id), eq(schema.portfolioPnlJournalTable.userId, userId)));
+          return true;
+        });
+      } catch (err) {
+        handleDbError('deleting ipo_application', err);
+        throw err;
+      }
+    }
+    const memoryStore = getApplicationsStore();
+    const idx = memoryStore.findIndex((a) => a.id === id && a.userId === userId);
+    if (idx === -1) return false;
+    memoryStore.splice(idx, 1);
+    return true;
   }
 
   // ==========================================
@@ -774,9 +816,10 @@ export class DbRepositoryService {
   // ==========================================
 
   static async getWatchlist(userId: string): Promise<string[]> {
-    if (this.isDatabaseActive() && db) {
+    const database = userDataDb();
+    if (database) {
       try {
-        const rows = await db
+        const rows = await database
           .select()
           .from(schema.marketWatchlistTable)
           .where(eq(schema.marketWatchlistTable.userId, userId))
@@ -785,26 +828,26 @@ export class DbRepositoryService {
         return rows.map((r) => r.symbol);
       } catch (err) {
         handleDbError('querying watchlist', err);
+        throw err;
       }
     }
 
-    const memoryList = inMemoryWatchlist.get(userId) || [
-      { id: '1', symbol: 'SWIGGY', companyName: 'Swiggy Limited', addedAt: new Date().toISOString() },
-      { id: '2', symbol: 'BAJAJHFL', companyName: 'Bajaj Housing Finance', addedAt: new Date().toISOString() },
-    ];
+    const memoryList = inMemoryWatchlist.get(userId) || [];
     return memoryList.map((m) => m.symbol);
   }
 
   static async toggleWatchlist(
     userId: string,
     symbol: string,
-    companyName?: string
+    companyName?: string,
+    action?: 'add' | 'remove'
   ): Promise<{ watchlisted: boolean; symbol: string }> {
     const sym = symbol.toUpperCase().trim();
 
-    if (this.isDatabaseActive() && db) {
+    const database = userDataDb();
+    if (database) {
       try {
-        const existing = await db
+        const existing = await database
           .select()
           .from(schema.marketWatchlistTable)
           .where(
@@ -815,8 +858,11 @@ export class DbRepositoryService {
           )
           .limit(1);
 
-        if (existing.length > 0) {
-          await db
+        // An explicit action is idempotent: adding a saved symbol or removing an absent one changes nothing.
+        const saved = existing.length > 0;
+        if (action && saved === (action === 'add')) return { watchlisted: saved, symbol: sym };
+        if (saved) {
+          await database
             .delete(schema.marketWatchlistTable)
             .where(
               and(
@@ -826,7 +872,7 @@ export class DbRepositoryService {
             );
           return { watchlisted: false, symbol: sym };
         } else {
-          await db.insert(schema.marketWatchlistTable).values({
+          await database.insert(schema.marketWatchlistTable).values({
             id: `watch_${crypto.randomUUID()}`,
             userId,
             symbol: sym,
@@ -837,12 +883,14 @@ export class DbRepositoryService {
         }
       } catch (err) {
         handleDbError('toggling watchlist in DB', err);
+        throw err;
       }
     }
 
     // Memory store fallback
     const list = inMemoryWatchlist.get(userId) || [];
     const idx = list.findIndex((m) => m.symbol === sym);
+    if (action && (idx !== -1) === (action === 'add')) return { watchlisted: idx !== -1, symbol: sym };
     if (idx !== -1) {
       list.splice(idx, 1);
       inMemoryWatchlist.set(userId, list);
@@ -985,17 +1033,40 @@ export class DbRepositoryService {
   static async purgeUserData(userId: string): Promise<boolean> {
     if (!userId) return false;
 
-    if (this.isDatabaseActive() && db) {
+    const database = userDataDb();
+    if (database) {
       try {
-        await db.delete(schema.familyPansTable).where(eq(schema.familyPansTable.userId, userId));
-        await db.delete(schema.panAllotmentScansTable).where(eq(schema.panAllotmentScansTable.userId, userId));
-        await db.delete(schema.ipoApplicationsTable).where(eq(schema.ipoApplicationsTable.userId, userId));
-        await db.delete(schema.portfolioHoldingsTable).where(eq(schema.portfolioHoldingsTable.userId, userId));
-        await db.delete(schema.marketWatchlistTable).where(eq(schema.marketWatchlistTable.userId, userId));
-        await db.delete(schema.notificationsTable).where(eq(schema.notificationsTable.userId, userId));
-        await db.delete(schema.sessionsTable).where(eq(schema.sessionsTable.userId, userId));
+        // All or nothing: a partial erasure must not be reported as complete.
+        await database.transaction(async (tx) => {
+          // notification_log has no user id; it is keyed by the user's application ids.
+          const applications = await tx
+            .select({ id: schema.ipoApplicationsTable.id })
+            .from(schema.ipoApplicationsTable)
+            .where(eq(schema.ipoApplicationsTable.userId, userId));
+          if (applications.length > 0) {
+            await tx.delete(schema.notificationLogTable).where(inArray(schema.notificationLogTable.applicationId, applications.map((a) => a.id)));
+          }
+          for (const table of [
+            schema.familyPansTable,
+            schema.panAllotmentScansTable,
+            schema.ipoApplicationsTable,
+            schema.portfolioPnlJournalTable,
+            schema.portfolioHoldingsTable,
+            schema.marketWatchlistTable,
+            schema.allotmentNotesTable,
+            schema.allotmentFollowsTable,
+            schema.pushSubscriptionsTable,
+            schema.notificationsTable,
+            schema.sessionsTable,
+          ]) {
+            await tx.delete(table).where(eq(table.userId, userId));
+          }
+          // The account itself stays, without the PAN given at sign-up.
+          await tx.update(schema.usersTable).set({ primaryPan: null, primaryPanHash: null }).where(eq(schema.usersTable.id, userId));
+        });
       } catch (err) {
         handleDbError('purging user data from DB', err);
+        throw err;
       }
     }
 

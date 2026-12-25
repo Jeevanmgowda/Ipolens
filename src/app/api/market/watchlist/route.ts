@@ -3,7 +3,7 @@ import { DbRepositoryService } from '@/lib/services/db-repository.service';
 import { getWatchlistDetails } from '@/lib/services/watchlist-details.service';
 import { WatchlistBodySchema, firstIssue } from '@/lib/security/schemas';
 import { getAuthenticatedUser, unauthorizedResponse } from '@/lib/security/session';
-import { publicErrorMessage } from '@/lib/security/apiError';
+import { apiErrorResponse } from '@/lib/security/apiError';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +12,12 @@ export async function GET(request: Request) {
   if (!user) return unauthorizedResponse();
   const userId = user.id;
 
-  const symbols = await DbRepositoryService.getWatchlist(userId);
+  let symbols: string[];
+  try {
+    symbols = await DbRepositoryService.getWatchlist(userId);
+  } catch (error) {
+    return apiErrorResponse(error, 'GET /api/market/watchlist', 'Could not load your watchlist.');
+  }
 
   // ?details=1 adds each symbol's IPO record and live quote (used by the Watchlist tab).
   const details = new URL(request.url).searchParams.get('details') === '1';
@@ -37,9 +42,9 @@ export async function POST(request: Request) {
     if (!parsed.success) {
       return NextResponse.json({ success: false, error: firstIssue(parsed.error) }, { status: 400 });
     }
-    const { symbol, companyName } = parsed.data;
+    const { symbol, companyName, action } = parsed.data;
 
-    const result = await DbRepositoryService.toggleWatchlist(userId, symbol, companyName);
+    const result = await DbRepositoryService.toggleWatchlist(userId, symbol, companyName, action);
 
     return NextResponse.json({
       success: true,
@@ -48,6 +53,6 @@ export async function POST(request: Request) {
       watchlisted: result.watchlisted,
     });
   } catch (error) {
-    return NextResponse.json({ success: false, error: publicErrorMessage(error) }, { status: 500 });
+    return apiErrorResponse(error, 'POST /api/market/watchlist');
   }
 }

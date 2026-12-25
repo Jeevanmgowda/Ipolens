@@ -6,10 +6,10 @@ import { DbRepositoryService } from '@/lib/services/db-repository.service';
 import { getAuthenticatedUser, unauthorizedResponse } from '@/lib/security/session';
 import { sanitizeString } from '@/lib/security/sanitize';
 import { ApplicationCreateSchema, ApplicationPatchSchema, firstIssue } from '@/lib/security/schemas';
-import { publicErrorMessage } from '@/lib/security/apiError';
+import { apiErrorResponse } from '@/lib/security/apiError';
 
 // Server-side store for applications (clean slate)
-let applicationsStore: IpoApplication[] = [];
+const applicationsStore: IpoApplication[] = [];
 
 export function getApplicationsStore(): IpoApplication[] {
   return applicationsStore;
@@ -38,7 +38,12 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const symbol = searchParams.get('symbol');
 
-  const list = await DbRepositoryService.getApplications(symbol || undefined, userId);
+  let list: IpoApplication[];
+  try {
+    list = await DbRepositoryService.getApplications(symbol || undefined, userId);
+  } catch (err) {
+    return apiErrorResponse(err, 'GET /api/applications', 'Could not load your applications.');
+  }
 
   return NextResponse.json({
     success: true,
@@ -127,7 +132,7 @@ export async function POST(request: Request) {
       message: `Application recorded successfully for ${newApp.holderName} (${newApp.panNumber}). Total blocked amount: ₹${newApp.blockedAmount.toLocaleString('en-IN')}.`,
     });
   } catch (err) {
-    return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
+    return apiErrorResponse(err, 'POST /api/applications');
   }
 }
 
@@ -166,7 +171,7 @@ export async function PATCH(request: Request) {
       message: 'Application status updated successfully.',
     });
   } catch (err) {
-    return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
+    return apiErrorResponse(err, 'PATCH /api/applications');
   }
 }
 
@@ -182,13 +187,15 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ success: false, error: 'ID is required' }, { status: 400 });
     }
 
-    applicationsStore = applicationsStore.filter((a) => !(a.id === id && a.userId === user.id));
+    if (!(await DbRepositoryService.deleteApplication(id, user.id))) {
+      return NextResponse.json({ success: false, error: 'Application not found' }, { status: 404 });
+    }
 
     return NextResponse.json({
       success: true,
       message: 'Application record removed.',
     });
   } catch (err) {
-    return NextResponse.json({ success: false, error: publicErrorMessage(err) }, { status: 500 });
+    return apiErrorResponse(err, 'DELETE /api/applications');
   }
 }

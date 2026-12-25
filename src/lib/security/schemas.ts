@@ -67,6 +67,8 @@ export const PanProfileCreateSchema = z.object({
 
 export const WatchlistBodySchema = z.object({
   symbol: SymbolSchema,
+  /** Omitted: toggle. Given: idempotent, so a double click or retry cannot undo itself. */
+  action: z.enum(['add', 'remove']).optional(),
   companyName: CompanyNameSchema.optional(),
 });
 
