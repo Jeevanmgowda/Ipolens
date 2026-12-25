@@ -27,7 +27,11 @@
     "ingest": "node scripts/ingest.mjs live",
     "ingest:all": "node scripts/ingest.mjs all",
     "ingest:watch": "node scripts/ingest.mjs watch",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "env:check": "node scripts/check-env.mjs",
+    "db:migrate": "drizzle-kit migrate",
+    "db:backup": "bash scripts/db-backup.sh",
+    "db:restore": "bash scripts/db-restore.sh"
   },
   "dependencies": {
     "@google/genai": "^2.23.0",

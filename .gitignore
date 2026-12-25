@@ -67,3 +67,7 @@ __pycache__/
 
 # Raw registrar captures (scripts/capture-registrar-fixtures.ts): review before adding as fixtures
 tests/fixtures/registrars/captured/
+
+# database dumps (personal data)
+/backups/
+*.dump

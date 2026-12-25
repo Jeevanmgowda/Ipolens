@@ -9,10 +9,22 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    # Throwaway database for migrations, the signed-in browser tests and the restore check.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       # Puppeteer is only used locally; skip its Chromium download in CI.
       PUPPETEER_SKIP_DOWNLOAD: 'true'
@@ -60,14 +72,41 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://localhost:3000/api/health > /dev/null && break; sleep 2; done
           npm run check:links -- http://localhost:3000 || (cat next-start.log; exit 1)
 
-      # Signed-out smoke tests against the same built server (no database or API keys needed).
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: End-to-end smoke tests
+      # Signed-out tests against the server without a database: every page must degrade gracefully.
+      - name: End-to-end tests (no database)
         env:
           E2E_BASE_URL: http://localhost:3000
         run: npm run test:e2e
+
+      - name: Apply migrations to an empty database
+        env:
+          DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
+        run: npm run db:migrate
+
+      # The same tests plus the signed-in flows (two-factor, undo) against a server with a database.
+      - name: End-to-end tests (with database)
+        env:
+          DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
+          PAN_ENCRYPTION_KEY: ci-only-key-for-a-throwaway-database
+          E2E_BASE_URL: http://localhost:3001
+          E2E_WITH_DATABASE: '1'
+        run: |
+          npx next start -p 3001 > next-start-db.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:3001/api/readyz > /dev/null && break; sleep 2; done
+          npm run test:e2e || (cat next-start-db.log; exit 1)
+
+      # Proves the documented backup can actually be restored. Runs inside the Postgres image so the
+      # client tools match the server; the dump only ever holds the test accounts made above.
+      - name: Backup and restore check
+        run: |
+          docker run --rm --network host -v "$PWD/scripts:/scripts:ro" -e PGPASSWORD=ci pgvector/pgvector:pg17 bash -c '
+            set -e
+            createdb -h localhost -U postgres restore_check
+            DATABASE_URL=postgres://postgres:ci@localhost:5432/postgres bash /scripts/db-backup.sh /tmp/backup
+            TARGET_DATABASE_URL=postgres://postgres:ci@localhost:5432/restore_check bash /scripts/db-restore.sh /tmp/backup/*.dump'
 
       - name: Upload Playwright report
         if: failure()
@@ -78,5 +117,3 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
-
-

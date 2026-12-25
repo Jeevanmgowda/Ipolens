@@ -56,6 +56,8 @@ export function setCorsHeaders(
   origin: string | null,
   requestHost?: string | null
 ): NextResponse {
+  // Shared caches must keep the answers for different origins apart.
+  response.headers.append('Vary', 'Origin');
   if (origin && isAllowedOrigin(origin, requestHost)) {
     response.headers.set('Access-Control-Allow-Origin', origin);
     response.headers.set('Access-Control-Allow-Credentials', 'true');
