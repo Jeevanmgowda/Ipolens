@@ -99,6 +99,14 @@ DATABASE_URL='postgres://…pooler.supabase.com:5432/postgres' npm run db:backup
 
 Use the session pooler (port 5432). The client tools (`pg_dump`) must be at least the server's major version; on Windows run it from Git Bash or WSL. The dump holds personal data (encrypted PANs, names, emails): store it encrypted, away from the database. This repository is public, so never commit one or upload it as a CI artifact. Keep `PAN_ENCRYPTION_KEY` in a separate safe place: without it the PANs in a backup cannot be read.
 
+**On Windows**, one script does the backup, the migration and the daily schedule. It asks for the URL once, stores it encrypted for your Windows user, and keeps the last 30 backups in `%LOCALAPPDATA%\IPOLENS\backups`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\backup-production.ps1 -Migrate -Schedule
+```
+
+Results and failures are in `%LOCALAPPDATA%\IPOLENS\backup.log`; look at it once a week. The backups are on one PC only, so copy one to another encrypted place regularly. Changing the Supabase password means updating `DATABASE_URL` in Vercel (Production) and running the script once with `-NewUrl`.
+
 Restore into a new, empty database (the script refuses any other) and read the counts it prints:
 
 ```bash
