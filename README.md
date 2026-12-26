@@ -1,8 +1,21 @@
-# IPOLENS — Institutional IPO Discovery & Live Market Platform
+# IPOLENS
 
-IPOLENS is a fintech web platform for primary market IPO discovery, multi-PAN family bidding, allotment tracking, Demat portfolio management, and real-time live market telemetry.
+Follow an Indian IPO from the first subscription figures through allotment and listing. Compare demand across investor categories, track bids for family members and review holdings in one place.
 
----
+[Open IPOLENS · sign-in required](https://ipolens-nu.vercel.app/) · [Market architecture](#1-architecture) · [Configuration](#3-environment-variables) · [Send feedback](https://github.com/Jeevanmgowda/Ipolens/issues)
+
+## Run the market dashboard locally
+
+From the project root, use Node.js 22 and npm. Set `USE_MOCK_MARKET_DATA=true` in `.env.local` to explore simulated quotes without a broker account.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [Live Market](http://localhost:3000/live-market) and check the **DEMO DATA** indicator. Simulated quotes are examples. Account and database features need a configured PostgreSQL database. See the [deployment notes](DEPLOYMENT.md) for setup.
+
+**Data flow.** The Next.js server reads quotes from a market provider, caches updates and sends them to the dashboard. Live Upstox quotes require a server-side analytics or OAuth token. Keep tokens out of the browser and use synthetic examples when reporting issues.
 
 ## Live Market Feature
 
