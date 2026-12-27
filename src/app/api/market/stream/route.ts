@@ -2,8 +2,10 @@ import { NextRequest } from 'next/server';
 import { getRedisSubscriber } from '@/lib/redis';
 import { MarketService } from '@/services/marketService';
 import { getClientIp } from '@/lib/security/rateLimiter';
+import { getNseMarketStatus } from '@/lib/marketHours';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
 
 // Stream limits (docs/security/AUDIT_2026-11-27.md, M4). Counters are per server
 // instance; the per-IP limit relies on getClientIp's trusted-proxy handling.
@@ -13,7 +15,10 @@ const SYMBOL_PATTERN = /^[A-Z0-9&._|:-]{1,30}$/;
 // behind one IP, so allow a few tabs per client.
 const MAX_STREAMS_PER_IP = 8;
 const MAX_STREAMS_TOTAL = 500;
-const MAX_STREAM_LIFETIME_MS = 30 * 60 * 1000;
+// Must stay below maxDuration, or the platform kills the function and logs a timeout error.
+const MAX_STREAM_LIFETIME_MS = 280 * 1000;
+// Quotes are cached for 15 seconds, so polling faster only repeats the same price.
+const TICK_MS = 15_000;
 
 const openStreamsByIp = new Map<string, number>();
 let openStreamsTotal = 0;
@@ -64,6 +69,9 @@ export async function GET(req: NextRequest) {
     else openStreamsByIp.set(ip, left);
   };
 
+  // Assigned in start(); cancel() needs it too, so a closed tab stops the timers.
+  let shutdown: () => void = releaseSlot;
+
   const stream = new ReadableStream({
     start(controller) {
       let isAborted = false;
@@ -100,9 +108,12 @@ export async function GET(req: NextRequest) {
         // Fallback gracefully without Redis
       }
 
-      // 3. Real Market Tick Emitter (Polls authentic quotes for requested or listed IPOs every 8 seconds)
+      // 3. Real Market Tick Emitter (Polls authentic quotes for requested or listed IPOs every TICK_MS)
+      let ticking = false;
       const tickInterval = setInterval(async () => {
-        if (isAborted) return;
+        // Prices are frozen while the exchange is closed; a slow round must not overlap the next.
+        if (isAborted || ticking || getNseMarketStatus() !== 'OPEN') return;
+        ticking = true;
 
         let targetSymbols = requestedSymbols;
         if (targetSymbols.length === 0) {
@@ -145,7 +156,8 @@ export async function GET(req: NextRequest) {
             // ignore network glitch
           }
         }
-      }, 8000);
+        ticking = false;
+      }, TICK_MS);
 
       // Keep-alive heartbeat ping every 12 seconds
       const pingInterval = setInterval(() => {
@@ -158,7 +170,7 @@ export async function GET(req: NextRequest) {
         }
       }, 12000);
 
-      const shutdown = () => {
+      shutdown = () => {
         if (isAborted && released) return;
         isAborted = true;
         clearInterval(tickInterval);
@@ -186,10 +198,10 @@ export async function GET(req: NextRequest) {
         }
       }, MAX_STREAM_LIFETIME_MS);
 
-      req.signal.addEventListener('abort', shutdown);
+      req.signal.addEventListener('abort', () => shutdown());
     },
     cancel() {
-      releaseSlot();
+      shutdown();
     },
   });
 

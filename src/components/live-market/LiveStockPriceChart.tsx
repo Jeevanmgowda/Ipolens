@@ -1,5 +1,6 @@
 'use client';
 
+import { openMarketStream } from '@/lib/marketStream';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   ResponsiveContainer,
@@ -535,11 +536,9 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
 
   // 2. Real-Time WebSocket / SSE Streaming
   useEffect(() => {
-    let eventSource: EventSource | null = null;
-    try {
-      eventSource = new EventSource(`/api/market/stream?symbols=${encodeURIComponent(cleanSymbol)}`);
-      eventSource.onopen = () => setSseActive(true);
-      eventSource.onmessage = (event) => {
+    return openMarketStream(`/api/market/stream?symbols=${encodeURIComponent(cleanSymbol)}`, {
+      onActive: setSseActive,
+      onMessage: (event) => {
         try {
           const parsed = JSON.parse(event.data);
           if (parsed.symbol && parsed.symbol.toUpperCase() === cleanSymbol && parsed.ltp) {
@@ -597,16 +596,8 @@ export const LiveStockPriceChart: React.FC<LiveStockPriceChartProps> = ({
         } catch {
           // ignore keepalive pings
         }
-      };
-      eventSource.onerror = () => setSseActive(false);
-    } catch {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- loads server data / subscribes to the live stream when mounted; state is set by that external work
-      setSseActive(false);
-    }
-
-    return () => {
-      if (eventSource) eventSource.close();
-    };
+      },
+    });
   }, [cleanSymbol]);
 
   // Null when there is no quote yet: the header shows a dash, never a made-up price.
