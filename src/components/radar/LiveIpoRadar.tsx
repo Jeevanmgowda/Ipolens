@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useStableCallback } from '@/hooks/useStableCallback';
 import { autoRefreshEnabled } from '@/lib/client/preferences';
 import { getNseMarketStatus } from '@/lib/marketHours';
+import { openMarketStream } from '@/lib/marketStream';
 import { useLiveIpoQuotes } from '@/hooks/useLiveIpoQuotes';
 import { LiveIpoSummary } from '@/types/ipo';
 import { isSameIpo } from '@/lib/utils/ipoDeduplication';
@@ -176,10 +177,8 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
 
   // Real-time live SSE stream listener for listed ticks and subscription updates
   useEffect(() => {
-    let eventSource: EventSource | null = null;
-    try {
-      eventSource = new EventSource('/api/market/stream');
-      eventSource.onmessage = (event) => {
+    return openMarketStream('/api/market/stream', {
+      onMessage: (event) => {
         try {
           const parsed = JSON.parse(event.data);
           if (parsed.type === 'TICK' && parsed.symbol && parsed.ltp) {
@@ -234,14 +233,8 @@ export const LiveIpoRadar: React.FC<LiveIpoRadarProps> = ({
         } catch {
           // ignore keepalive pings
         }
-      };
-    } catch (err) {
-      console.warn('Live SSE stream connection warning:', err);
-    }
-
-    return () => {
-      if (eventSource) eventSource.close();
-    };
+      },
+    });
   }, []);
 
   // Watchlist Toggle
