@@ -2,7 +2,7 @@
 
 Follow an Indian IPO from the first subscription figures through allotment and listing. Compare demand across investor categories, track bids for family members and review holdings in one place.
 
-[Open IPOLENS · sign-in required](https://ipolens-nu.vercel.app/) · [Market architecture](#1-architecture) · [Configuration](#3-environment-variables) · [Send feedback](https://github.com/Jeevanmgowda/Ipolens/issues)
+[Open IPOLENS · sign-in required](https://ipolens.onrender.com/) · [Market architecture](#1-architecture) · [Configuration](#3-environment-variables) · [Send feedback](https://github.com/Jeevanmgowda/Ipolens/issues)
 
 ## Run the market dashboard locally
 
@@ -78,7 +78,7 @@ Only the **Required** rows are needed to run the app; everything else turns a fe
 | `UPSTASH_REDIS_URL` / `REDIS_URL` | Shared rate limits, caches and allotment locks across instances (*secret*). | in-memory fallback (single instance only) |
 | `CORS_ALLOWED_ORIGINS` | Extra comma-separated origins allowed to call the API. | same origin and localhost |
 | `CLIENT_URL` | One more allowed origin (legacy). | none |
-| `TRUSTED_PROXY_HOPS` | Proxies in front of the app, used to read the client IP for rate limits. | `1` (Vercel) |
+| `TRUSTED_PROXY_HOPS` | Proxies in front of the app, used to read the client IP for rate limits. | `1`; not used on Render |
 | `APP_ENV` | `staging` or `production`, when the host does not say (Vercel sets `VERCEL_ENV`). Staging and preview sites tell search engines to stay away. | from `VERCEL_ENV` / `NODE_ENV` |
 | `SENTRY_DSN` | Sends server and browser errors to Sentry or a compatible self-hosted server such as GlitchTip. Redacted: no PANs, emails, tokens or user ids. | errors only in the logs |
 | `FEATURE_FLAGS` | Comma-separated `name=on`, `off` or `25%`. Flags: `two_factor_setup`, `ai_analysis`. | everything on |
@@ -278,7 +278,7 @@ Set `IPOLENS_URL` if the dev server is not on `http://localhost:3000`.
 
 #### Endpoints
 - `GET /api/scraper/sync` — counts per lifecycle stage from Supabase and the last sync run.
-  With `Authorization: Bearer $CRON_SECRET` (Vercel Cron or the GitHub Actions schedule, see docs/operations.md) it runs a live sync.
+  With `Authorization: Bearer $CRON_SECRET` (the GitHub Actions schedule, see docs/operations.md) it runs a live sync.
 - `POST /api/scraper/sync` `{ "mode": "live" | "backfill" | "import-json" }` — CRON_SECRET bearer or an admin session.
 
 > Do not run `npm run db:push`: the schema is managed by the migrations in `drizzle/`.

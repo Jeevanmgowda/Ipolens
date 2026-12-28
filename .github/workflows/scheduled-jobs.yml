@@ -1,6 +1,6 @@
-# Frequent scheduled jobs. Vercel's Hobby plan runs crons at most once a day, so vercel.json keeps
-# only the daily ones and this workflow calls the same endpoints on the faster schedules.
-# Repository secrets: APP_URL (e.g. https://ipolens.example.com) and CRON_SECRET (same as the app).
+# All scheduled jobs: this workflow calls the site's job endpoints. The site runs on Render, whose
+# free web services have no scheduler of their own.
+# Repository secret: CRON_SECRET (same value as the app's). The address is APP_URL below.
 # GitHub runs schedules on the default branch, may start them a few minutes late, and pauses them
 # after 60 days without repository activity.
 name: Scheduled jobs
@@ -11,6 +11,7 @@ on:
     - cron: '0 0-2,12-23 * * *' # live IPO sync, hourly outside market hours
     - cron: '*/30 2-18 * * *' # allotment alerts and pending application checks
     - cron: '30 */2 * * *' # DRHP analyst queue
+    - cron: '45 1 * * *' # daily: registrar ids, listing-day P&L, expired sign-in clean-up
   workflow_dispatch:
     inputs:
       job:
@@ -25,6 +26,9 @@ concurrency:
 
 permissions:
   contents: read
+
+env:
+  APP_URL: https://ipolens.onrender.com
 
 jobs:
   call:
@@ -41,23 +45,34 @@ jobs:
             sync|'*/15 3-11 * * 1-5'|'0 0-2,12-23 * * *') path='/api/scraper/sync' ;;
             allotment|'*/30 2-18 * * *') path='/api/cron/allotment' ;;
             drhp|'30 */2 * * *') path='/api/scraper/sync?mode=drhp' ;;
-            allotment-prep) path='/api/cron/allotment-prep' ;;
+            allotment-prep|'45 1 * * *') path='/api/cron/allotment-prep' ;;
             *) echo "Unknown schedule: ${JOB:-$SCHEDULE}"; exit 1 ;;
           esac
           echo "path=$path" >> "$GITHUB_OUTPUT"
 
+      - name: Wake the site
+        run: |
+          # A free Render service sleeps after 15 idle minutes and needs about a minute to start.
+          for attempt in $(seq 1 20); do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 "$APP_URL/api/healthz" || true)
+            echo "/api/healthz -> $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 10
+          done
+          echo "::error::$APP_URL did not start."
+          exit 1
+
       - name: Call ${{ steps.pick.outputs.path }}
         env:
-          APP_URL: ${{ secrets.APP_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           ENDPOINT: ${{ steps.pick.outputs.path }}
         run: |
-          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
-            echo "::notice::APP_URL or CRON_SECRET is not set; skipping."
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::notice::CRON_SECRET is not set; skipping."
             exit 0
           fi
           status=$(curl -sS -o response.txt -w '%{http_code}' --max-time 300 \
-            -H "Authorization: Bearer $CRON_SECRET" "${APP_URL%/}$ENDPOINT")
+            -H "Authorization: Bearer $CRON_SECRET" "$APP_URL$ENDPOINT")
           echo "HTTP $status"
           head -c 2000 response.txt; echo
           case "$status" in 2*) ;; *) exit 1 ;; esac

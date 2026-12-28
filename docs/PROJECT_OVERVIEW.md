@@ -41,7 +41,7 @@ GMP is unofficial and is always labelled as such. Values the app cannot source s
 | Market data | Upstox API v2/v3 (REST + WebSocket feed V3), Yahoo Finance (`yahoo-finance2`), NSE public endpoints | Angel One SmartAPI worker exists but is optional. |
 | Validation | `zod` 4 | Request bodies, Gemini JSON output. |
 | Alerts | `web-push` (VAPID) | |
-| Hosting | **Vercel** (app + daily Vercel Cron), **GitHub Actions** for sub-daily schedules | Long-running worker in `workers/` is optional and self-hosted. |
+| Hosting | **Render** (app), **GitHub Actions** for scheduled jobs | Long-running worker in `workers/` is optional and self-hosted. |
 | Tests | Vitest 5 + PGlite (in-memory Postgres with pgvector), Playwright | No test touches Supabase. |
 
 ---
@@ -63,7 +63,7 @@ flowchart TB
         sebi["SEBI / exchange offer documents (RHP/DRHP PDFs)"]
     end
 
-    subgraph app["IPOLENS (Next.js on Vercel)"]
+    subgraph app["IPOLENS (Next.js on Render)"]
         proxy["src/proxy.ts: request id, CORS, body limits, rate limits, CSP"]
 
         subgraph disc["IPO Discovery"]
@@ -103,7 +103,7 @@ flowchart TB
 
     pg[("Supabase Postgres + pgvector")]
     redis[("Redis (Upstash)")]
-    cron["Vercel Cron (daily) + GitHub Actions (frequent)"]
+    cron["GitHub Actions schedules"]
 
     investor --> proxy
     proxy --> radarUI & panUI & allotUI & resUI & liveUI
@@ -183,11 +183,11 @@ docs/                     operations, runbook, security audit, alerts setup, and
 
 ### 5.1 IPO data ingestion
 
-**Where:** `src/lib/ingestion/*`, `src/app/api/scraper/sync/route.ts`, `scripts/ingest.mjs`, `vercel.json`, `.github/workflows/scheduled-jobs.yml`.
+**Where:** `src/lib/ingestion/*`, `src/app/api/scraper/sync/route.ts`, `scripts/ingest.mjs`, `.github/workflows/scheduled-jobs.yml`.
 
 **How it works**
 
-1. A scheduler (Vercel Cron daily, GitHub Actions every 15 min in market hours) calls `GET /api/scraper/sync` with `Authorization: Bearer $CRON_SECRET` (constant-time compare). Admins can `POST` with `{ mode: "live" | "backfill" | "import-json" }`.
+1. A scheduler (GitHub Actions, every 15 min in market hours) calls `GET /api/scraper/sync` with `Authorization: Bearer $CRON_SECRET` (constant-time compare). Admins can `POST` with `{ mode: "live" | "backfill" | "import-json" }`.
 2. `runIpoIngestion()` (`ipo-ingestion.service.ts`) fetches InvestorGain's live report, then each IPO's detail page with concurrency 3 (`investorgain.ts`). `detailToUpsert()` maps it to an IPO row (dates, price band, lot, issue size, fresh issue / OFS split, registrar, RHP/DRHP links kept in `ipos.raw`).
 3. GMP points go to `ipo_gmp_history`; subscription snapshots to `ipo_subscription`.
 4. BSE's official public-issue list (`bse.ts`) is cross-checked; any issue InvestorGain has not covered is added with dates and price band only (id `bse_<scripCode>`).
@@ -463,12 +463,12 @@ Apply with `npx drizzle-kit migrate`. Create new ones with `npm run db:generate`
 
 | Path | Schedule (UTC) | Runner | Job |
 | --- | --- | --- | --- |
-| `/api/scraper/sync` | every 15 min 03:00–11:59 Mon–Fri, hourly otherwise | GitHub Actions (daily 02:00 also on Vercel Cron) | IPO data sync |
+| `/api/scraper/sync` | every 15 min 03:00–11:59 Mon–Fri, hourly otherwise | GitHub Actions | IPO data sync |
 | `/api/scraper/sync?mode=drhp` | every 2 h at :30 | GitHub Actions | DRHP analyst queue |
 | `/api/cron/allotment` | every 30 min 02:00–18:59 | GitHub Actions | allotment-out alerts and pending checks |
-| `/api/cron/allotment-prep` | 01:30 daily | Vercel Cron | registrar id pre-resolution, listing-day P&L |
+| `/api/cron/allotment-prep` | 01:45 daily | GitHub Actions | registrar id pre-resolution, listing-day P&L |
 
-Vercel's Hobby plan runs crons at most once a day, so `vercel.json` keeps only the daily jobs and `.github/workflows/scheduled-jobs.yml` calls the same endpoints on the faster schedules (any job can also be run by hand from the Actions tab). It needs the repository secrets `APP_URL` and `CRON_SECRET`; without them every run is skipped with a notice. GitHub may start schedules a few minutes late and pauses them after 60 days without repository activity.
+`.github/workflows/scheduled-jobs.yml` calls these endpoints; any job can also be run by hand from the Actions tab. It needs the repository secret `CRON_SECRET`; without it every run is skipped with a notice. GitHub can start schedules late and pauses them after 60 days without repository activity.
 
 ---
 
@@ -505,7 +505,7 @@ Without `DATABASE_URL` the site still renders, with "unavailable" notes. Quotes 
 
 ## 11. Deployment and operations
 
-- **Topology:** Vercel (Next.js + daily Cron) and GitHub Actions (frequent schedules) → Supabase Postgres (pooler) and Upstash Redis; Groq, Gemini, Upstox, registrars and InvestorGain/BSE as external services. The `workers/` Angel One feed and the Trigger.dev / Inngest / Celery / PM2 options in [DEPLOYMENT.md](../DEPLOYMENT.md) are optional and not part of the current Vercel setup.
+- **Topology:** Render (Next.js) and GitHub Actions (schedules) → Supabase Postgres (pooler) and Upstash Redis; Groq, Gemini, Upstox, registrars and InvestorGain/BSE as external services. The `workers/` Angel One feed and the Trigger.dev / Inngest / Celery / PM2 options in [DEPLOYMENT.md](../DEPLOYMENT.md) are optional and not part of the current setup.
 - **Health:** `/api/healthz` (liveness), `/api/readyz` (Postgres required, Redis optional; `degraded` when Redis is down), `/api/health` (legacy). Probes return states and latencies only.
 - **Logs:** JSON lines with `requestId` and `route`; secrets and personal data redacted. Ask users for the `x-request-id` when debugging.
 - **Required in production:** `DATABASE_URL`, `PAN_ENCRYPTION_KEY` (sign-up with a PAN fails closed without it), `CRON_SECRET`, correct `TRUSTED_PROXY_HOPS`, Redis for multi-instance rate limits and locks.
@@ -538,7 +538,6 @@ IPO sync from InvestorGain/BSE into Supabase; Radar with GMP history, subscripti
 
 | Item | Detail |
 | --- | --- |
-| **Scheduler secrets** | `APP_URL` and `CRON_SECRET` are not yet set as GitHub repository secrets, so the frequent scheduled jobs skip. Until they are, data refreshes only on the daily Vercel Cron and when a user opens an IPO's Details. |
 | Registrar direct queries | `REGISTRAR_DIRECT_QUERY` stays `false` until adapters are verified against real registrar responses; users get deep links meanwhile. |
 | NSE live endpoints | NSE's bid-data endpoints block some networks; subscription then falls back to the stored InvestorGain figures. |
 | Free AI tiers | Gemini embeddings are slow to fill and Groq has a small per-minute token budget; daily analysis caps are low (5 automatic, 20 on demand). |

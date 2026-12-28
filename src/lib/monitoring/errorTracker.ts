@@ -61,7 +61,7 @@ export function buildEnvelope(entry: LogEntry): string {
     level: level === 'warn' ? 'warning' : level,
     platform: 'javascript',
     environment: appEnvironment(),
-    release: process.env.VERCEL_GIT_COMMIT_SHA,
+    release: process.env.RENDER_GIT_COMMIT || process.env.VERCEL_GIT_COMMIT_SHA,
     transaction: typeof route === 'string' ? route : undefined,
     message: { formatted: msg },
     exception: error.message
