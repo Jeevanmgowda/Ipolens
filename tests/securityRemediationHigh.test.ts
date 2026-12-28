@@ -160,6 +160,21 @@ describe('R9 / H7 + M2: rate limits cannot be dodged; sign-in does not leak acco
     expect(getClientIp(req('203.0.113.9'))).toBe('203.0.113.9');
   });
 
+  it('uses the address Cloudflare sets on Render, and ignores that header elsewhere', async () => {
+    const { getClientIp } = await import('@/lib/security/rateLimiter');
+    const req = () =>
+      new Request('http://localhost/api/x', {
+        headers: { 'x-forwarded-for': '6.6.6.6, 203.0.113.9, 172.70.1.1', 'cf-connecting-ip': '203.0.113.9' },
+      });
+    vi.stubEnv('RENDER', 'true');
+    try {
+      expect(getClientIp(req())).toBe('203.0.113.9');
+    } finally {
+      vi.stubEnv('RENDER', undefined);
+    }
+    expect(getClientIp(req())).toBe('172.70.1.1');
+  });
+
   it('throttles one account even when the attacker rotates IPs', async () => {
     const { POST: signin } = await import('@/app/api/auth/signin/route');
     const statuses: number[] = [];

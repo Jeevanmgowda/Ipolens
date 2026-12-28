@@ -62,8 +62,17 @@ function runGarbageCollection() {
  * nginx or Cloudflare in front of the app), the client is the N-th entry from the
  * right; anything further left was supplied by the client and is ignored.
  * Production must run behind a proxy that appends the real client address.
+ *
+ * Render (which sets RENDER=true) puts Cloudflare in front of every service, and Cloudflare sets
+ * CF-Connecting-IP itself, so there it is used instead of counting hops. Elsewhere a client could
+ * send that header, so it is ignored.
  */
 export function getClientIp(request: Request): string {
+  if (process.env.RENDER === 'true') {
+    const cloudflareIp = request.headers.get('cf-connecting-ip')?.trim();
+    if (cloudflareIp) return cloudflareIp.slice(0, 64);
+  }
+
   const hopsRaw = Number.parseInt(process.env.TRUSTED_PROXY_HOPS ?? '1', 10);
   const hops = Number.isFinite(hopsRaw) && hopsRaw >= 1 ? Math.min(hopsRaw, 10) : 1;
 

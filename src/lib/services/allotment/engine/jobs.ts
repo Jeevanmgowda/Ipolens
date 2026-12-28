@@ -9,7 +9,7 @@ import { AllotmentGatewayService } from './gateway';
 import { MAX_ATTEMPTS } from './config';
 
 /**
- * Scheduled allotment work, run from Vercel Cron routes (see vercel.json):
+ * Scheduled allotment work, run from the /api/cron routes (see scheduled-jobs.yml):
  *  - runAllotmentCycle (every 30 min): registrar link watch, allotment-day alerts, saved-PAN look-ups once the
  *    allotment link is open, then verification of due applications.
  *  - runDailyAllotmentPrep (daily): registrar company-id pre-resolution and listing-day P&L refresh.

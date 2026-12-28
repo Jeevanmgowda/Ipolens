@@ -172,6 +172,9 @@ describe('readiness', () => {
   it('the routes answer without leaking configuration', async () => {
     const { GET: healthz } = await import('@/app/api/healthz/route');
     expect((await healthz()).status).toBe(200);
+    vi.stubEnv('RENDER_GIT_COMMIT', 'abc123'); // verify-deployment.yml waits for this value
+    expect((await (await healthz()).json()).commit).toBe('abc123');
+    vi.stubEnv('RENDER_GIT_COMMIT', undefined);
     const { GET: readyz } = await import('@/app/api/readyz/route');
     const res = await readyz(new Request('http://localhost/api/readyz'));
     const body = await res.json();

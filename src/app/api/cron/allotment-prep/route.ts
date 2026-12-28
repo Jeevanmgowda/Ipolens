@@ -8,7 +8,7 @@ import { runDailyAllotmentPrep } from '@/lib/services/allotment/engine/jobs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
-/** Vercel Cron (daily): registrar company-id pre-resolution and listing-day P&L refresh, expired sign-in clean-up. */
+/** Scheduled daily (scheduled-jobs.yml): registrar company-id pre-resolution and listing-day P&L refresh, expired sign-in clean-up. */
 export async function GET(request: Request) {
   if (!isCronRequest(request)) {
     return NextResponse.json({ success: false, error: 'A valid CRON_SECRET is required.' }, { status: 401 });

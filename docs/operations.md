@@ -18,7 +18,7 @@ Probes return states and latencies only, never hostnames, versions or error text
 ## Logs and request ids
 
 - Every request gets an `x-request-id` (kept from a well-formed incoming header, otherwise a new UUID). It is returned on the response and attached to server log lines from the routes that use `requestLogger`.
-- In production, logs are JSON lines: `{ time, level, msg, requestId, route, ... }`. Filter in Vercel → Logs by `requestId` or `level:error`.
+- In production, logs are JSON lines: `{ time, level, msg, requestId, route, ... }`. Filter in Render → ipolens → Logs by `requestId` or `level:error`.
 - Logs are redacted: passwords, tokens, cookies, secrets, phone numbers and PAN fields become `[redacted]`; PANs, emails, bearer tokens and connection-string passwords in text are masked.
 - When a user reports a problem, ask for the time and, if possible, the `x-request-id` from the browser's network tab.
 - `LOG_LEVEL=debug` temporarily for more detail; set it back to `info`.
@@ -29,7 +29,7 @@ Set `SENTRY_DSN` to a DSN from Sentry or a self-hosted compatible server (Glitch
 
 ## Feature flags
 
-`FEATURE_FLAGS="two_factor_setup=25%,ai_analysis=off"` (then redeploy; Vercel applies variables on deployment):
+`FEATURE_FLAGS="two_factor_setup=25%,ai_analysis=off"` (then redeploy; Render applies variables on deployment):
 
 | Flag | Off means |
 | :--- | :--- |
@@ -38,24 +38,21 @@ Set `SENTRY_DSN` to a DSN from Sentry or a self-hosted compatible server (Glitch
 
 ## Scheduled jobs
 
-Vercel's Hobby plan runs crons at most once a day, so the frequent schedules run from GitHub Actions
-(`.github/workflows/scheduled-jobs.yml`), which calls the same URLs. `vercel.json` keeps two daily jobs,
-which also act as a fallback.
+GitHub Actions (`.github/workflows/scheduled-jobs.yml`) calls the site's job URLs on the schedules below. The site's
+address is `APP_URL` at the top of that file. Each run first wakes the site, because a free Render service sleeps
+after 15 idle minutes.
 
 | Path | Schedule (UTC) | Runs from | What it does |
 | :--- | :--- | :--- | :--- |
 | `/api/scraper/sync` | every 15 min 03:00–11:59 Mon–Fri, hourly otherwise | GitHub Actions | IPO data from InvestorGain/BSE into Supabase |
-| `/api/scraper/sync` | 02:00 daily | Vercel | daily fallback sync |
 | `/api/scraper/sync?mode=drhp` | every 2 h at :30 | GitHub Actions | DRHP analyst queue (daily cap `DRHP_AUTO_DAILY_LIMIT`) |
 | `/api/cron/allotment` | every 30 min 02:00–18:59 | GitHub Actions | "allotment out" alerts (from 10:00 IST on the allotment date) and pending application checks |
-| `/api/cron/allotment-prep` | 01:30 daily | Vercel | registrar company-id pre-resolution, listing-day P&L refresh, removal of expired sessions |
+| `/api/cron/allotment-prep` | 01:45 daily | GitHub Actions | registrar company-id pre-resolution, listing-day P&L refresh, removal of expired sessions |
 
-All require `Authorization: Bearer $CRON_SECRET`. For the GitHub schedule, add two repository secrets
-(Settings → Secrets and variables → Actions): `APP_URL` (the deployed site, e.g. `https://ipolens.example.com`)
-and `CRON_SECRET` (the same value as the app's). Without them the workflow skips quietly. GitHub runs
-schedules on the default branch only, may start them a few minutes late, and pauses them after 60 days
-without repository activity. On Vercel Pro you can move the frequent schedules back into `vercel.json`
-instead. Run a job on demand from the Actions tab (Scheduled jobs → Run workflow).
+All require `Authorization: Bearer $CRON_SECRET`. GitHub needs the repository secret `CRON_SECRET` (Settings → Secrets
+and variables → Actions) with the same value as the app's; without it the workflow skips quietly. GitHub runs schedules
+on the default branch only, can start them late or skip some, and pauses them after 60 days without repository activity.
+Run a job on demand from the Actions tab (Scheduled jobs → Run workflow).
 
 Run one by hand:
 
@@ -77,7 +74,7 @@ curl.exe -H "Authorization: Bearer $env:CRON_SECRET" https://<site>/api/cron/all
 
 **A user lost their phone and recovery codes.** Confirm who they are first (a reply from the registered address is the minimum; an attacker will try exactly this). Then turn two-factor off for that account: `delete from user_two_factor where user_id = (select id from users where email = '<address>');`
 
-**Leaked secret.** Rotate it at the provider, update Vercel environment variables, redeploy. For `PAN_ENCRYPTION_KEY`, stored PANs must be re-encrypted with the new key before the old one is removed; do not rotate it without a migration plan. It also encrypts two-factor secrets: after a change those users can only get in with a recovery code.
+**Leaked secret.** Rotate it at the provider, update the Render environment variables, redeploy. For `PAN_ENCRYPTION_KEY`, stored PANs must be re-encrypted with the new key before the old one is removed; do not rotate it without a migration plan. It also encrypts two-factor secrets: after a change those users can only get in with a recovery code.
 
 ## Database migrations
 
@@ -105,7 +102,7 @@ Use the session pooler (port 5432). The client tools (`pg_dump`) must be at leas
 powershell -ExecutionPolicy Bypass -File scripts\backup-production.ps1 -Migrate -Schedule
 ```
 
-Results and failures are in `%LOCALAPPDATA%\IPOLENS\backup.log`; look at it once a week. The backups are on one PC only, so copy one to another encrypted place regularly. Changing the Supabase password means updating `DATABASE_URL` in Vercel (Production) and running the script once with `-NewUrl`.
+Results and failures are in `%LOCALAPPDATA%\IPOLENS\backup.log`; look at it once a week. The backups are on one PC only, so copy one to another encrypted place regularly. Changing the Supabase password means updating `DATABASE_URL` in Render and running the script once with `-NewUrl`.
 
 Restore into a new, empty database (the script refuses any other) and read the counts it prints:
 
