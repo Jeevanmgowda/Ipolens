@@ -54,7 +54,29 @@ and variables → Actions) with the same value as the app's; without it the work
 on the default branch only, can start them late or skip some, and pauses them after 60 days without repository activity.
 Run a job on demand from the Actions tab (Scheduled jobs → Run workflow).
 
-Run one by hand:
+### Keeping the free site awake
+
+A free Render service sleeps after 15 idle minutes, and visitors get a 502 until it has started. The production
+database (Supabase, extensions `pg_cron` and `pg_net`) therefore requests `/api/healthz` every 10 minutes from 02:00 to
+17:50 UTC (07:30 to 23:20 IST). At night the site may sleep, because all free services in the Render workspace share
+750 running hours a month: this schedule uses about 500. On a paid plan, remove it.
+
+```sql
+-- see it and its last results
+select jobname, schedule, active from cron.job;
+select status, start_time from cron.job_run_details order by start_time desc limit 5;
+-- recreate it (e.g. in a restored database, or with another address)
+select cron.schedule('keep-site-awake', '*/10 2-17 * * *',
+  $$select net.http_get(url := 'https://ipolens.onrender.com/api/healthz', timeout_milliseconds := 60000)$$);
+-- stop it
+select cron.unschedule('keep-site-awake');
+```
+
+`scripts/slim-build.mjs` runs after each build on Render and removes files the running app does not need, so that a
+sleeping service has less to load when it wakes.
+
+### Running a job by hand
+
 
 ```powershell
 curl.exe -H "Authorization: Bearer $env:CRON_SECRET" https://<site>/api/cron/allotment
