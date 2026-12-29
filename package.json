@@ -6,6 +6,7 @@
     "dev": "node scripts/devWithUpstox.mjs",
     "dev:direct": "next dev",
     "build": "next build",
+    "postbuild": "node scripts/slim-build.mjs",
     "start": "next start",
     "lint": "eslint",
     "check:links": "node scripts/check-links.mjs",

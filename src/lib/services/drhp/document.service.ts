@@ -71,6 +71,9 @@ export async function downloadOfferDocument(rawUrl: string, depth = 0): Promise<
     if (err instanceof UnsafeUrlError) throw new BadRequestError(err.message);
     throw new BadRequestError(`Could not download the document (${(err as Error).message}).`);
   }
+  if (res.status === 403) {
+    throw new BadRequestError(`${url.hostname} refused the automated download (HTTP 403).`);
+  }
   if (res.status < 200 || res.status >= 300) {
     throw new BadRequestError(`Could not download the document (HTTP ${res.status}).`);
   }
