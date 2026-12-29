@@ -21,7 +21,7 @@ Staging does not migrate itself. For a pull request with a new file in `drizzle/
 
 ### Render notes
 
-- The free plan sleeps after 15 idle minutes, and visitors can get a 502 for a few minutes while it starts. A database schedule keeps it awake from 07:30 to 23:20 IST (docs/operations.md). All free services in the workspace share 750 running hours a month. Render advises a paid plan for production.
+- The free plan sleeps after 15 idle minutes, and visitors can get a 502 for up to 20 minutes while it starts. A database schedule keeps it awake from 06:30 to 23:20 IST (docs/operations.md). All free services in the workspace share 750 running hours a month. Render advises a paid plan for production.
 - Google sign-in: add the site's address to the OAuth client's **Authorized JavaScript origins** in Google Cloud Console.
 - `NEXT_PUBLIC_*` values are built into the pages, so a change needs a new build.
 - Rate limits read the visitor's address from `CF-Connecting-IP`, which Cloudflare sets for every Render service.

@@ -57,16 +57,17 @@ Run a job on demand from the Actions tab (Scheduled jobs → Run workflow).
 ### Keeping the free site awake
 
 A free Render service sleeps after 15 idle minutes, and visitors get a 502 until it has started. The production
-database (Supabase, extensions `pg_cron` and `pg_net`) therefore requests `/api/healthz` every 10 minutes from 02:00 to
-17:50 UTC (07:30 to 23:20 IST). At night the site may sleep, because all free services in the Render workspace share
-750 running hours a month: this schedule uses about 500. On a paid plan, remove it.
+database (Supabase, extensions `pg_cron` and `pg_net`) therefore requests `/api/healthz` every 10 minutes from 01:00 to
+17:50 UTC (06:30 to 23:20 IST). Waking usually takes about 20 seconds, but Render sometimes answers 502 for up to
+20 minutes first, so the schedule starts well before the day does. At night the site may sleep, because all free services in the Render workspace share
+750 running hours a month: this schedule uses about 530. On a paid plan, remove it.
 
 ```sql
 -- see it and its last results
 select jobname, schedule, active from cron.job;
 select status, start_time from cron.job_run_details order by start_time desc limit 5;
 -- recreate it (e.g. in a restored database, or with another address)
-select cron.schedule('keep-site-awake', '*/10 2-17 * * *',
+select cron.schedule('keep-site-awake', '*/10 1-17 * * *',
   $$select net.http_get(url := 'https://ipolens.onrender.com/api/healthz', timeout_milliseconds := 60000)$$);
 -- stop it
 select cron.unschedule('keep-site-awake');
