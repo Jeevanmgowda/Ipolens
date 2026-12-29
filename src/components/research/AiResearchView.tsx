@@ -200,7 +200,9 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
         }
         if (st.state === 'FAILED') {
           setPending(null);
-          setError(st.error ? `The analysis did not finish: ${st.error}` : 'The analysis did not finish. Click the IPO again to retry.');
+          setError(
+            `The analysis did not finish${st.error ? `: ${st.error}` : '.'} You can try again later, or download the RHP/DRHP yourself and use Upload DRHP.`
+          );
           return;
         }
         setPending((p) => (p && p.symbol === sym ? { ...p, stage: st.stage ?? p.stage, documentKind: st.documentKind ?? p.documentKind, pageCount: st.pageCount ?? p.pageCount } : p));
@@ -895,7 +897,7 @@ export const AiResearchView: React.FC<AiResearchViewProps> = ({
                 Analysing {pending.symbol}&apos;s {pending.documentKind ?? 'offer document'}
                 {pending.pageCount ? ` (${pending.pageCount} pages)` : ''}
               </p>
-              <p className="text-xs text-slate-400">Usually ready in about a minute; updates automatically.</p>
+              <p className="text-xs text-slate-400">A new prospectus takes about 1 to 4 minutes. This page updates by itself.</p>
             </div>
           </div>
           <ol className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">

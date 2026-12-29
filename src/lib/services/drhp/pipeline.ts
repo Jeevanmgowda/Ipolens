@@ -5,6 +5,7 @@ import { downloadOfferDocument, embedPendingChunks, getDocument, indexDocument, 
 import { runAndStoreAnalysis, type DrhpAnalysisResult } from './analyst.service';
 import { AiQuotaError, BadRequestError, env } from './config';
 import { KNOWN_SYMBOL_ALIASES } from '@/lib/utils/ipoDeduplication';
+import { normalizeCompanyName } from '@/lib/ingestion/bse';
 import crypto from 'crypto';
 
 /**
@@ -90,6 +91,53 @@ export function effectiveOfferDocument(
   return offerDocumentsFor(ipo).find((c) => !failed.has(c.url)) ?? null;
 }
 
+type DocRow = typeof schema.drhpDocumentsTable.$inferSelect;
+
+/**
+ * An already analysed document that makes analysing `wanted` unnecessary: an RHP analysis covers any
+ * link to the RHP or the older DRHP, a DRHP analysis covers any link to the DRHP. Feeds move the same
+ * prospectus between the company's site, SEBI and the exchanges, so a new link is not a new document.
+ */
+export function coveringDocument<T extends Pick<DocRow, 'id' | 'fileName'>>(
+  wanted: { kind: DocKind } | null,
+  docs: T[],
+  isAnalysed: (documentId: string) => boolean
+): T | null {
+  if (!wanted) return null;
+  const analysed = docs.filter((d) => isAnalysed(d.id));
+  return analysed.find((d) => d.fileName === 'RHP') ?? (wanted.kind === 'DRHP' ? analysed.find((d) => d.fileName === 'DRHP') : undefined) ?? null;
+}
+
+/**
+ * Moves documents to an IPO's present symbol. Before an exchange assigns the ticker the feed invents
+ * a symbol from the name (CONCEPTIATECHNOLOGIE, later CONCEPTIA), and documents are stored by symbol,
+ * so without this a finished analysis is lost on the day the ticker appears. Only documents whose
+ * symbol no longer exists move, and only when exactly one IPO has the same company name.
+ */
+export async function adoptRenamedDocuments(): Promise<Array<{ from: string; to: string }>> {
+  const ipos = await IpoRepository.listAll();
+  const symbols = new Set(ipos.map((r) => r.symbol.toUpperCase()));
+  const byName = new Map<string, Set<string>>();
+  for (const r of ipos) {
+    const name = normalizeCompanyName(r.companyName);
+    if (name) byName.set(name, (byName.get(name) ?? new Set()).add(r.symbol.toUpperCase()));
+  }
+  const t = schema.drhpDocumentsTable;
+  const docs = await getDb()
+    .select({ id: t.id, symbol: t.symbol, companyName: t.companyName })
+    .from(t)
+    .where(and(eq(t.userId, SYSTEM_OWNER), isNotNull(t.symbol), isNotNull(t.companyName)));
+  const moved: Array<{ from: string; to: string }> = [];
+  for (const d of docs) {
+    if (symbols.has(d.symbol!.toUpperCase())) continue;
+    const targets = [...(byName.get(normalizeCompanyName(d.companyName!)) ?? [])];
+    if (targets.length !== 1) continue;
+    await getDb().update(t).set({ symbol: targets[0] }).where(eq(t.id, d.id));
+    moved.push({ from: d.symbol!, to: targets[0] });
+  }
+  return moved;
+}
+
 export interface IpoDrhpStatus {
   symbol: string;
   state: 'READY' | 'PROCESSING' | 'FAILED' | 'NOT_STARTED' | 'NO_DOCUMENT';
@@ -130,8 +178,12 @@ export async function getIpoDrhpStatus(symbol: string): Promise<IpoDrhpStatus> {
   const wanted = ipo ? effectiveOfferDocument(ipo, docs) : null;
   const analyses = await analysesFor(docs.map((d) => d.id));
 
-  const current = wanted ? docs.find((d) => d.sourceUrl === wanted.url) : docs[0];
-  let currentAnalysis = current ? analyses.find((a) => a.documentId === current.id) : undefined;
+  const readyIds = new Set(analyses.filter((a) => a.status === 'READY').map((a) => a.documentId));
+  const covering = coveringDocument(wanted, docs, (id) => readyIds.has(id));
+  let current = covering ?? (wanted ? docs.find((d) => d.sourceUrl === wanted.url) : docs[0]);
+  let currentAnalysis = current
+    ? analyses.find((a) => a.documentId === current!.id && (!covering || a.status === 'READY'))
+    : undefined;
   // A run that died mid-way (server restart) stays RUNNING: after 15 minutes treat it as failed.
   if (currentAnalysis?.status === 'RUNNING' && Date.now() - currentAnalysis.createdAt.getTime() > STALE_RUNNING_MS) {
     currentAnalysis = { ...currentAnalysis, status: 'FAILED', error: 'The previous analysis did not finish; it will be retried.' };
@@ -146,6 +198,14 @@ export async function getIpoDrhpStatus(symbol: string): Promise<IpoDrhpStatus> {
   else if (current?.status === 'FAILED' || currentAnalysis?.status === 'FAILED') state = 'FAILED';
   else if (current) state = current.status === 'READY' && !currentAnalysis ? 'NOT_STARTED' : 'PROCESSING';
   else state = 'NOT_STARTED';
+
+  // The newer document could not be read (e.g. an exchange refused the download): keep showing the
+  // finished analysis, labelled with its own document. The background queue retries the newer one.
+  if (state === 'FAILED' && newestReady) {
+    current = docs.find((d) => d.id === newestReady.documentId) ?? current;
+    currentAnalysis = newestReady;
+    state = 'READY';
+  }
 
   let stage: IpoDrhpStatus['stage'] = null;
   if (state === 'PROCESSING') {
@@ -226,6 +286,10 @@ export async function analyseIpo(symbol: string, opts: { force?: boolean } = {})
     if (!offerDocumentsFor(ipo).length) return getIpoDrhpStatus(sym);
 
     const docs = await docsFor(sym);
+    if (!opts.force) {
+      const readyIds = new Set((await analysesFor(docs.map((d) => d.id))).filter((a) => a.status === 'READY').map((a) => a.documentId));
+      if (coveringDocument(offerDocumentFor(ipo), docs, (id) => readyIds.has(id))) return getIpoDrhpStatus(sym);
+    }
     let doc: Awaited<ReturnType<typeof docsFor>>[number] | null = null;
     // RHP first, then DRHP: a document that cannot be used (e.g. not a PDF, host not allowed) is
     // recorded as FAILED so later runs go straight to the next one.
@@ -363,6 +427,7 @@ export async function pendingCandidates(now = new Date()): Promise<IpoRecord[]> 
       sourceUrl: schema.drhpDocumentsTable.sourceUrl,
       status: schema.drhpDocumentsTable.status,
       error: schema.drhpDocumentsTable.error,
+      fileName: schema.drhpDocumentsTable.fileName,
       updatedAt: schema.drhpDocumentsTable.updatedAt,
     })
     .from(schema.drhpDocumentsTable)
@@ -374,7 +439,6 @@ export async function pendingCandidates(now = new Date()): Promise<IpoRecord[]> 
   for (const a of allAnalyses) {
     if (!latestAnalysisByDoc.has(a.documentId)) latestAnalysisByDoc.set(a.documentId, a);
   }
-  const done = new Set(docRows.filter((d) => ready.has(d.id)).map((d) => `${d.symbol}|${d.sourceUrl}`));
 
   const queued: Array<{ ipo: IpoRecord; failedAt: number | null }> = [];
   for (const r of eligible) {
@@ -382,8 +446,8 @@ export async function pendingCandidates(now = new Date()): Promise<IpoRecord[]> 
     // effectiveOfferDocument already excludes URLs that failed for a lasting reason while keeping transient errors retryable.
     const eff = effectiveOfferDocument(r, docsOfIpo);
     if (!eff) continue;
-    const key = `${r.symbol}|${eff.url}`;
-    if (done.has(key)) continue;
+    if (docsOfIpo.some((d) => d.sourceUrl === eff.url && ready.has(d.id))) continue;
+    if (coveringDocument(eff, docsOfIpo, (id) => ready.has(id))) continue;
 
     const matchingDoc = docsOfIpo.find((d) => d.sourceUrl === eff.url);
     const matchingAnalysis = matchingDoc ? latestAnalysisByDoc.get(matchingDoc.id) : undefined;

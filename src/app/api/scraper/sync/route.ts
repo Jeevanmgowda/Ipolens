@@ -15,7 +15,7 @@ import { importSnapshot, type SnapshotFile } from '@/lib/ingestion/json-import';
 import { recordSyncRun, readSyncHealth } from '@/lib/ingestion/sync-health';
 import { refreshListedQuotes } from '@/lib/ingestion/quotes';
 import { clearSupabaseIpoCache } from '@/services/supabaseIpoProvider';
-import { analyseIpo, analysesStartedToday, pendingCandidates, runAutoAnalyses } from '@/lib/services/drhp/pipeline';
+import { adoptRenamedDocuments, analyseIpo, analysesStartedToday, pendingCandidates, runAutoAnalyses } from '@/lib/services/drhp/pipeline';
 import { env as drhpEnv } from '@/lib/services/drhp/config';
 
 /**
@@ -116,10 +116,15 @@ export async function POST(req: Request) {
   try {
     if (mode === 'live') {
       const ingestion = await runIpoIngestion();
+      // The exchange may just have assigned a ticker: keep finished prospectus analyses with the IPO.
+      const renamedDocuments = await adoptRenamedDocuments().catch((err) => {
+        logger.warn('Could not move renamed DRHP documents', { route: '/api/scraper/sync', err });
+        return [];
+      });
       const quotes = await refreshListedQuotes({ deadlineMs: routeDeadlineMs }).catch((err) => ({
         error: (err as Error).message,
       }));
-      const report = { ...ingestion, quotes };
+      const report = { ...ingestion, renamedDocuments, quotes };
       const ok = ingestion.upserted > 0 || ingestion.errors.length === 0;
       await recordSyncRun({ mode, startedAt, ok, summary: report });
       clearSupabaseIpoCache();

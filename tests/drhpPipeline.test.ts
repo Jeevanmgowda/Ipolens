@@ -81,6 +81,56 @@ describe('DRHP pipeline', () => {
     expect((await getIpoDrhpStatus('NOSUCHIPO')).state).toBe('NO_DOCUMENT');
   });
 
+  describe('finished analyses survive ticker and link changes', () => {
+    const addDoc = async (d: { id: string; symbol: string; companyName: string; kind: 'RHP' | 'DRHP'; url: string; status?: string; error?: string; analysed?: boolean }) => {
+      const { getDb, schema } = await import('@/db');
+      await getDb().insert(schema.drhpDocumentsTable).values({
+        id: d.id, userId: 'system', symbol: d.symbol, companyName: d.companyName, fileName: d.kind, sourceUrl: d.url,
+        sha256: d.id.padEnd(64, '0'), status: d.status ?? 'READY', error: d.error ?? null, pageCount: 400,
+      });
+      if (d.analysed) await getDb().insert(schema.drhpAnalysesTable).values({ documentId: d.id, model: 'm', status: 'READY', result: { documentId: d.id } });
+    };
+    const dates = { openDate: '2020-01-01', closeDate: '2099-01-01', listingDate: '2099-01-05' };
+
+    it('moves the documents when the exchange assigns the ticker, and does not analyse them again', async () => {
+      const { adoptRenamedDocuments, getIpoDrhpStatus, pendingCandidates, latestRatings } = await import('@/lib/services/drhp/pipeline');
+      await seedIpo({ id: 'ig_c', symbol: 'CONCEPTIA', companyName: 'Conceptia Technologies Ltd.', ...dates, extra: { rhpUrl: 'https://nsearchives.nseindia.com/RHP_CONCEPTIA.zip' } });
+      await addDoc({ id: 'old_rhp', symbol: 'CONCEPTIATECHNOLOGIE', companyName: 'Conceptia Technologies Limited', kind: 'RHP', url: 'https://www.conceptia.in/rhp.pdf', analysed: true });
+      expect((await getIpoDrhpStatus('CONCEPTIA')).state).toBe('NOT_STARTED');
+
+      expect(await adoptRenamedDocuments()).toEqual([{ from: 'CONCEPTIATECHNOLOGIE', to: 'CONCEPTIA' }]);
+      const status = await getIpoDrhpStatus('CONCEPTIA');
+      expect(status).toMatchObject({ state: 'READY', documentId: 'old_rhp', documentKind: 'RHP' });
+      expect((await pendingCandidates()).map((r) => r.symbol)).toEqual([]);
+      expect(await latestRatings(['CONCEPTIA'])).toBeInstanceOf(Map);
+      expect(await adoptRenamedDocuments()).toEqual([]); // running it again changes nothing
+    });
+
+    it('leaves documents alone when their symbol still exists or the name is ambiguous', async () => {
+      const { adoptRenamedDocuments } = await import('@/lib/services/drhp/pipeline');
+      await seedIpo({ id: 'ig_1', symbol: 'ALPHA', companyName: 'Alpha Ltd.' });
+      await seedIpo({ id: 'ig_2', symbol: 'TWINA', companyName: 'Twin Foods Ltd.' });
+      await seedIpo({ id: 'ig_3', symbol: 'TWINB', companyName: 'Twin Foods Ltd.' });
+      await addDoc({ id: 'd_alpha', symbol: 'ALPHA', companyName: 'Twin Foods Ltd.', kind: 'RHP', url: 'https://a.example/1.pdf' });
+      await addDoc({ id: 'd_twin', symbol: 'TWINFOODS', companyName: 'Twin Foods Ltd.', kind: 'RHP', url: 'https://a.example/2.pdf' });
+      await addDoc({ id: 'd_none', symbol: 'GONE', companyName: 'Unknown Ltd.', kind: 'RHP', url: 'https://a.example/3.pdf' });
+      expect(await adoptRenamedDocuments()).toEqual([]);
+    });
+
+    it('still analyses the RHP when only the DRHP has been analysed, and shows the DRHP result if the RHP cannot be read', async () => {
+      const { getIpoDrhpStatus, pendingCandidates } = await import('@/lib/services/drhp/pipeline');
+      const rhpUrl = 'https://nsearchives.nseindia.com/RHP_UPCO.zip';
+      await seedIpo({ id: 'ig_u', symbol: 'UPCO', companyName: 'Up Co Ltd.', ...dates, extra: { rhpUrl, drhpUrl: 'https://www.sebi.gov.in/new.html' } });
+      await addDoc({ id: 'u_drhp', symbol: 'UPCO', companyName: 'Up Co Ltd.', kind: 'DRHP', url: 'https://www.sebi.gov.in/old.html', analysed: true });
+      expect((await getIpoDrhpStatus('UPCO')).state).toBe('NOT_STARTED');
+      expect((await pendingCandidates()).map((r) => r.symbol)).toEqual(['UPCO']);
+
+      await addDoc({ id: 'u_rhp', symbol: 'UPCO', companyName: 'Up Co Ltd.', kind: 'RHP', url: rhpUrl, status: 'FAILED', error: 'Could not download the document (Request timed out).' });
+      expect(await getIpoDrhpStatus('UPCO')).toMatchObject({ state: 'READY', documentId: 'u_drhp', documentKind: 'DRHP' });
+      expect((await pendingCandidates()).map((r) => r.symbol)).toEqual(['UPCO']); // the RHP is retried in the background
+    });
+  });
+
   it('queues open IPOs first, skips undated/old ones, and respects the daily cap', async () => {
     const { pendingCandidates, runAutoAnalyses } = await import('@/lib/services/drhp/pipeline');
     const today = new Date().toISOString().slice(0, 10);
