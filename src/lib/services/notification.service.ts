@@ -128,13 +128,14 @@ export function isWebPushConfigured(): boolean {
 export const defaultSenders: ChannelSenders = {
   async webPush(sub, payload) {
     if (!isWebPushConfigured()) throw new Error('Web Push is not configured (VAPID keys).');
-    const webpush = (await import('web-push')).default;
-    webpush.setVapidDetails(
+    // web-push 4 has named exports only (no default export).
+    const { setVapidDetails, sendNotification } = await import('web-push');
+    setVapidDetails(
       process.env.VAPID_SUBJECT || 'mailto:alerts@ipolens.invalid',
       process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY as string,
       process.env.VAPID_PRIVATE_KEY as string
     );
-    await webpush.sendNotification(sub, payload, { TTL: 24 * 3600 });
+    await sendNotification(sub, payload, { TTL: 24 * 3600 });
   },
 };
 
