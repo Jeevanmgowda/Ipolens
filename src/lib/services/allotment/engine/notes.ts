@@ -113,9 +113,21 @@ export async function setAutoAllotmentCheck(userId: string, enabled: boolean): P
   return updated.length > 0;
 }
 
+const isFinal = (status: string) => status === 'ALLOTTED' || status === 'NOT_ALLOTTED';
+
+/** Error codes of a check that never reached the registrar, or has nothing to report yet. */
+const NOT_ASKED = new Set(['NOT_PUBLISHED', 'LOCKED', 'DIRECT_QUERY_DISABLED', 'UNSUPPORTED_REGISTRAR', USER_RECORDED]);
+
+/** A recorded application's status in saved-PAN terms (null while the registrar has not been asked). */
+function applicationOutcome(app: { allotmentStatus: string; lastErrorCode: string | null }): string | null {
+  if (isFinal(app.allotmentStatus)) return app.allotmentStatus;
+  if (!app.lastErrorCode || NOT_ASKED.has(app.lastErrorCode)) return null;
+  return app.lastErrorCode === 'NO_APPLICATION' ? 'NO_RECORD' : 'MANUAL_VERIFICATION_REQUIRED';
+}
+
 /**
- * The user's saved PANs with the automatic registrar look-up for one IPO: the outcome once looked up,
- * or null while not yet checked. PANs are masked. `enabled` is the user's own on/off choice; `autoCheck`
+ * The user's saved PANs with the registrar look-up for one IPO: the outcome once looked up, or null while
+ * not yet checked. A PAN with a recorded application shows that application's status. PANs are masked. `enabled` is the user's own on/off choice; `autoCheck`
  * is false where automatic look-ups are not available for this IPO's registrar, so the page can point to
  * the registrar link instead.
  */
@@ -123,7 +135,7 @@ export async function savedPansForResults(userId: string, symbol: string) {
   const pans = schema.familyPansTable;
   const scans = schema.panAllotmentScansTable;
   const sym = symbol.toUpperCase();
-  const [rows, ipo, enabled] = await Promise.all([
+  const [rows, ipo, enabled, applications] = await Promise.all([
     getDb()
       .select({
         panId: pans.id,
@@ -133,6 +145,7 @@ export async function savedPansForResults(userId: string, symbol: string) {
         outcome: scans.outcome,
         sharesAllotted: scans.sharesAllotted,
         checkedAt: scans.checkedAt,
+        errorCode: scans.lastErrorCode,
       })
       .from(pans)
       .leftJoin(scans, and(eq(scans.panId, pans.id), eq(scans.ipoSymbol, sym)))
@@ -140,20 +153,29 @@ export async function savedPansForResults(userId: string, symbol: string) {
       .orderBy(asc(pans.createdAt), asc(pans.id)),
     IpoRepository.getBySymbol(sym),
     getAutoAllotmentCheck(userId),
+    listUserApplications(userId, sym),
   ]);
   const autoCheck = ipo ? new AllotmentGatewayService().canQuery(effectiveRegistrarSlug(ipo.registrarSlug, ipo.registrar)) : false;
   return {
     enabled,
     autoCheck,
-    pans: rows.map((r) => ({
-      panId: r.panId,
-      holderName: r.holderName,
-      relationship: r.relationship,
-      panNumber: maskPan(r.panNumber),
-      outcome: r.outcome ?? null,
-      sharesAllotted: r.sharesAllotted ?? 0,
-      checkedAt: r.checkedAt ? r.checkedAt.toISOString() : null,
-    })),
+    pans: rows.map((r) => {
+      const own = applications.filter((a) => a.panId === r.panId);
+      const app = own.find((a) => isFinal(a.allotmentStatus)) ?? own[0];
+      const found = app
+        ? { outcome: applicationOutcome(app), sharesAllotted: app.allottedShares ?? 0, checkedAt: app.checkedAt, errorCode: app.lastErrorCode }
+        : r;
+      return {
+        panId: r.panId,
+        holderName: r.holderName,
+        relationship: r.relationship,
+        panNumber: maskPan(r.panNumber),
+        outcome: found.outcome ?? null,
+        sharesAllotted: found.sharesAllotted ?? 0,
+        checkedAt: found.checkedAt ? found.checkedAt.toISOString() : null,
+        errorCode: found.errorCode ?? null,
+      };
+    }),
   };
 }
 

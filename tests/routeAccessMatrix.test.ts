@@ -72,6 +72,7 @@ const MATRIX: Record<string, Access> = {
   'PATCH /api/applications': 'user',
   'DELETE /api/applications': 'user',
   'POST /api/allotment/check': 'user',
+  'POST /api/allotment/check-all': 'user', // the user's own saved PANs only, read server-side
   'GET /api/allotment/follow': 'user',
   'POST /api/allotment/follow': 'user',
   'DELETE /api/allotment/follow': 'user',

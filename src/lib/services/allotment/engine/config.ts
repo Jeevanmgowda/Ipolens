@@ -16,6 +16,9 @@ export const LOCK_TTL_MS = 30_000;
 export const BREAKER_THRESHOLD = 5;
 export const BREAKER_WINDOW_SECONDS = 300;
 export const MAX_ATTEMPTS = 40;
+/** After this many attempts a scheduled check is repeated at most every RETRY_BACKOFF_MS, so MAX_ATTEMPTS lasts for days. */
+export const FREQUENT_ATTEMPTS = 20;
+export const RETRY_BACKOFF_MS = 2 * 3600 * 1000;
 
 export const BASE_HEADERS: Record<string, string> = {
   'User-Agent': BROWSER_UA,

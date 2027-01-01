@@ -46,7 +46,7 @@ after 15 idle minutes.
 | :--- | :--- | :--- | :--- |
 | `/api/scraper/sync` | every 15 min 03:00–11:59 Mon–Fri, hourly otherwise | GitHub Actions | IPO data from InvestorGain/BSE into Supabase |
 | `/api/scraper/sync?mode=drhp` | every 2 h at :30 | GitHub Actions | DRHP analyst queue (daily cap `DRHP_AUTO_DAILY_LIMIT`) |
-| `/api/cron/allotment` | every 30 min 02:00–18:59 | GitHub Actions | "allotment out" alerts (from 10:00 IST on the allotment date) and pending application checks |
+| `/api/cron/allotment` | every 15 min 04:00–17:45 (Supabase); every 30 min 02:00–18:59 as a backup (GitHub, which skips most runs) | Supabase `pg_cron`, GitHub Actions | "allotment out" alerts (from 10:00 IST on the allotment date), saved-PAN look-ups for users who opted in, and pending application checks |
 | `/api/cron/allotment-prep` | 01:45 daily | GitHub Actions | registrar company-id pre-resolution, listing-day P&L refresh, removal of expired sessions |
 
 All require `Authorization: Bearer $CRON_SECRET`. GitHub needs the repository secret `CRON_SECRET` (Settings → Secrets
@@ -75,6 +75,33 @@ select cron.unschedule('keep-site-awake');
 
 `scripts/slim-build.mjs` runs after each build on Render and removes files the running app does not need, so that a
 sleeping service has less to load when it wakes.
+
+### Checking allotments on time
+
+GitHub starts only two or three of the 34 allotment runs scheduled each day, so the database calls the job as well.
+Both may run: alerts go out once and a PAN is never looked up twice at the same time. This needs the same extensions as
+the keep-awake job and the `CRON_SECRET` in Supabase Vault (Project Settings → Vault, or the first statement below).
+Run it in the SQL editor of the production project:
+
+```sql
+-- store the secret once (same value as CRON_SECRET in Render); never write it into the schedule itself
+select vault.create_secret('<CRON_SECRET>', 'ipolens_cron_secret');
+-- every 15 minutes, 09:30 to 23:15 IST
+select cron.schedule('allotment-cycle', '*/15 4-17 * * *', $$
+  select net.http_get(
+    url := 'https://ipolens.onrender.com/api/cron/allotment',
+    headers := jsonb_build_object('Authorization', 'Bearer ' ||
+      (select decrypted_secret from vault.decrypted_secrets where name = 'ipolens_cron_secret')),
+    timeout_milliseconds := 300000)
+$$);
+-- see the latest answers
+select status_code, left(content, 200) as answer, error_msg, created from net._http_response order by created desc limit 5;
+-- stop it
+select cron.unschedule('allotment-cycle');
+```
+
+`"directQueryEnabled":false` in the answer means `REGISTRAR_DIRECT_QUERY` is not `true`, so only alerts are sent and no
+PAN is looked up. After rotating `CRON_SECRET`, update the Vault secret too.
 
 ### Running a job by hand
 
