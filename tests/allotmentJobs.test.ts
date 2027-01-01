@@ -6,6 +6,7 @@ import { AllotmentGatewayService } from '@/lib/services/allotment/engine/gateway
 import {
   announceAllotmentOut,
   announcementKey,
+  checkAllSavedPans,
   linkLiveKey,
   runAllotmentCycle,
   scanSavedPans,
@@ -15,6 +16,7 @@ import {
 import { notifyAllotmentOutcome, type ChannelSenders } from '@/lib/services/notification.service';
 import { followIpo } from '@/lib/services/allotment/engine/notes';
 import { getRegistrarHealth, recordRegistrarHealth } from '@/lib/services/allotment/engine/health';
+import { hashPan, lockKey } from '@/lib/services/allotment/engine/helpers';
 import type { AdapterOutcome, RegistrarAdapter } from '@/lib/services/allotment/engine/types';
 import { allotmentPhase, canStillAlert, isAllotmentPublished, isInAllotmentWindow, todayInIst } from '@/lib/allotmentWindow';
 import { effectiveRegistrarSlug } from '@/lib/registrars';
@@ -55,6 +57,37 @@ describe('allotment cron jobs', () => {
     await seedApplication(userId, { id: 'a1', pan: 'AAAAA1111A' });
     expect((await selectDueApplications(50, NOW)).map((r) => r.id)).toEqual(['a1']);
     expect(await selectDueApplications(50, new Date('2026-11-02T06:00:00Z'))).toHaveLength(0);
+  });
+
+  it('waits for the link or 18:00 IST on allotment day before checking recorded bids', async () => {
+    await seedApplication(userId, { id: 'a1', pan: 'AAAAA1111A' });
+    const noon = new Date('2026-11-04T06:30:00Z'); // 12:00 IST on the allotment date
+    const evening = new Date('2026-11-04T12:31:00Z'); // 18:01 IST
+    expect(await selectDueApplications(50, noon)).toHaveLength(0);
+    expect(await selectDueApplications(50, evening)).toHaveLength(1);
+    await getDb().update(schema.iposTable).set({ allotmentLinkLiveAt: noon });
+    expect(await selectDueApplications(50, noon)).toHaveLength(1);
+  });
+
+  it('spaces out retries after 20 attempts and stops at 40', async () => {
+    await seedApplication(userId, { id: 'a1', pan: 'AAAAA1111A' });
+    const attempted = (attemptCount: number, minutesAgo: number) =>
+      getDb().update(schema.ipoApplicationsTable).set({ attemptCount, checkedAt: new Date(NOW.getTime() - minutesAgo * 60_000) });
+    await attempted(19, 15);
+    expect(await selectDueApplications(50, NOW)).toHaveLength(1);
+    await attempted(20, 15);
+    expect(await selectDueApplications(50, NOW)).toHaveLength(0);
+    await attempted(20, 121);
+    expect(await selectDueApplications(50, NOW)).toHaveLength(1);
+    await attempted(40, 600);
+    expect(await selectDueApplications(50, NOW)).toHaveLength(0);
+  });
+
+  it('reports whether registrar look-ups are switched on', async () => {
+    const off = await runAllotmentCycle({ now: NOW, gateway: gatewayReturning({}, { directQuery: false }) });
+    expect(off.directQueryEnabled).toBe(false);
+    const on = await runAllotmentCycle({ now: NOW, gateway: gatewayReturning({}) });
+    expect(on.directQueryEnabled).toBe(true);
   });
 
   it('announces "allotment out" once per user and IPO, with the registrar link', async () => {
@@ -458,5 +491,73 @@ describe('saved-PAN allotment scan', () => {
     };
     const gw = new AllotmentGatewayService({ adapters: { linkintime: adapter }, redis: globalMemoryFallback as never, linkWatch: true, now: () => t });
     expect(await watchAllotmentLinks(t, gw)).toBe(1);
+  });
+
+  it('spaces out saved-PAN retries after 20 attempts', async () => {
+    await seedPan(userId, { id: 'p1', pan: 'AAAAA1111A' });
+    const gw = gatewayReturning({});
+    await scanSavedPans(NOW, gw, { jitter: false });
+    await getDb().update(schema.panAllotmentScansTable).set({ attemptCount: 20 });
+    expect((await scanSavedPans(NOW, gw, { jitter: false })).scanned).toBe(0);
+    const later = new Date(NOW.getTime() + 121 * 60_000);
+    expect((await scanSavedPans(later, gw, { jitter: false })).scanned).toBe(1);
+  });
+
+  describe('checkAllSavedPans (the "Check all now" button)', () => {
+    const answers: Record<string, AdapterOutcome> = {
+      AAAAA1111A: { status: 'ALLOTTED', sharesAllotted: 150, sharesApplied: 150, message: 'ok' },
+      BBBBB2222B: { status: 'NOT_ALLOTTED', sharesAllotted: 0, sharesApplied: 150, message: 'no' },
+    };
+
+    it('checks every saved PAN, with or without a recorded bid, even with automatic checks off', async () => {
+      await optIn(userId, false);
+      const other = (await seedUser('usr_other', 'other@example.com')).id;
+      await seedPan(other, { id: 'q1', pan: 'DDDDD4444D' });
+      await seedApplication(userId, { id: 'a1', pan: 'AAAAA1111A' }); // recorded bid
+      await seedPan(userId, { id: 'p2', pan: 'BBBBB2222B' });
+      await seedPan(userId, { id: 'p3', pan: 'CCCCC3333C' }); // registrar cannot be read
+      const calls: string[] = [];
+      const gw = gatewayReturning(answers, { calls });
+
+      expect(await checkAllSavedPans(userId, 'testipo', { now: NOW, gateway: gw, jitter: false })).toEqual({ checked: 3, finals: 2, remaining: 0 });
+      expect([...calls].sort()).toEqual(['AAAAA1111A', 'BBBBB2222B', 'CCCCC3333C']);
+      const apps = await getDb().select().from(schema.ipoApplicationsTable);
+      expect(Object.fromEntries(apps.map((a) => [a.panId, a.allotmentStatus]))).toEqual({ pan_a1: 'ALLOTTED', p2: 'NOT_ALLOTTED' });
+      expect(await getDb().select().from(schema.notificationsTable)).toHaveLength(2);
+
+      // Known results are not asked again.
+      calls.length = 0;
+      expect((await checkAllSavedPans(userId, 'TESTIPO', { now: NOW, gateway: gw, jitter: false })).checked).toBe(1);
+      expect(calls).toEqual(['CCCCC3333C']);
+    });
+
+    it('works for an IPO the scheduled scan no longer covers', async () => {
+      await seedPan(userId, { id: 'p1', pan: 'AAAAA1111A' });
+      const later = new Date('2026-12-20T06:00:00Z');
+      const gw = gatewayReturning(answers, { now: later });
+      expect((await checkAllSavedPans(userId, 'TESTIPO', { now: later, gateway: gw, jitter: false })).finals).toBe(1);
+    });
+
+    it('checks at most 20 PANs a call, the least recently checked first', async () => {
+      for (let i = 0; i < 22; i++) await seedPan(userId, { id: `p${i}`, pan: `AAAAA${1000 + i}B` });
+      const calls: string[] = [];
+      // Only a registrar that answers "no record" keeps every PAN open without tripping the circuit breaker.
+      const noRecord: AdapterOutcome = { status: 'NOT_ALLOTTED', errorCode: 'NO_APPLICATION', sharesAllotted: 0, message: 'none' };
+      const gw = gatewayReturning(Object.fromEntries(Array.from({ length: 22 }, (_, i) => [`AAAAA${1000 + i}B`, noRecord])), { calls });
+      expect(await checkAllSavedPans(userId, 'TESTIPO', { now: NOW, gateway: gw, jitter: false })).toMatchObject({ checked: 20, remaining: 2 });
+      const first = new Set(calls);
+      calls.length = 0;
+      await checkAllSavedPans(userId, 'TESTIPO', { now: new Date(NOW.getTime() + 60_000), gateway: gw, jitter: false });
+      expect(calls.filter((c) => !first.has(c))).toHaveLength(2);
+    });
+
+    it('does not overwrite a result while another check of the same PAN is running', async () => {
+      await seedPan(userId, { id: 'p1', pan: 'AAAAA1111A' });
+      const gw = gatewayReturning({});
+      await checkAllSavedPans(userId, 'TESTIPO', { now: NOW, gateway: gw, jitter: false });
+      await globalMemoryFallback.set(lockKey('TESTIPO', hashPan('AAAAA1111A')), '1', 'PX', 30_000, 'NX');
+      await checkAllSavedPans(userId, 'TESTIPO', { now: NOW, gateway: gw, jitter: false });
+      expect((await scanRows())[0]).toMatchObject({ outcome: 'MANUAL_VERIFICATION_REQUIRED', attemptCount: 1 });
+    });
   });
 });

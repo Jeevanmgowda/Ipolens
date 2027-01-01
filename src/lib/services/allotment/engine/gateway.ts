@@ -90,7 +90,8 @@ interface IpoForCheck {
 export class AllotmentGatewayService {
   private readonly adapters: Record<string, RegistrarAdapter>;
   private readonly redis: RedisLike;
-  private readonly directQuery: boolean;
+  /** Whether direct registrar queries are switched on (REGISTRAR_DIRECT_QUERY). */
+  readonly directQuery: boolean;
   private readonly linkWatch: boolean;
   private readonly now: () => Date;
 
