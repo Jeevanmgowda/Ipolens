@@ -118,6 +118,27 @@ describe('allotment follows and noted results', () => {
     expect(r.enabled).toBe(false);
   });
 
+  it("shows a recorded bid's own result for its saved PAN, and undo clears it", async () => {
+    const { panId } = await seedApplication(userId, { id: 'a1', pan: 'AAAAA1111A' });
+    const row = async () => (await savedPansForResults(userId, 'TESTIPO')).pans[0];
+    expect(await row()).toMatchObject({ panId, outcome: null, checkedAt: null });
+
+    // A scan row from before the bid was recorded does not hide the bid's own status.
+    await getDb().insert(schema.panAllotmentScansTable).values({ id: 's1', userId, panId, ipoSymbol: 'TESTIPO', outcome: 'NO_APPLICATION' });
+    const note = await saveNote(userId, { symbol: 'TESTIPO', applicationId: 'a1', outcome: 'ALLOTTED', sharesAllotted: 150 });
+    expect(await row()).toMatchObject({ outcome: 'ALLOTTED', sharesAllotted: 150 });
+    await deleteNote(userId, note.id);
+    expect(await row()).toMatchObject({ outcome: null, sharesAllotted: 0 });
+
+    const failed = (lastErrorCode: string) => getDb().update(schema.ipoApplicationsTable).set({ lastErrorCode, checkedAt: new Date() });
+    await failed('NO_APPLICATION');
+    expect((await row()).outcome).toBe('NO_RECORD');
+    await failed('TIMEOUT');
+    expect(await row()).toMatchObject({ outcome: 'MANUAL_VERIFICATION_REQUIRED', errorCode: 'TIMEOUT' });
+    await failed('DIRECT_QUERY_DISABLED');
+    expect((await row()).outcome).toBeNull();
+  });
+
   it('keeps automatic saved-PAN checks off until the user turns them on', async () => {
     expect(await getAutoAllotmentCheck(userId)).toBe(false);
     expect(await setAutoAllotmentCheck(userId, true)).toBe(true);
