@@ -1,6 +1,6 @@
 import { createCipheriv } from 'crypto';
 import { REGISTRAR_CONFIG, BASE_HEADERS } from './config';
-import { AdapterHttpError, companyKey, fetchWithTimeout, manualOutcome, normalizeRecord, readJsonPayload } from './helpers';
+import { AdapterHttpError, companyKey, cookiesOf, fetchWithTimeout, manualOutcome, normalizeRecord, readJsonPayload } from './helpers';
 import type { AdapterOutcome, RegistrarAdapter } from './types';
 
 const cfg = REGISTRAR_CONFIG.linkintime;
@@ -11,12 +11,6 @@ export function encryptMufgToken(value: string): string {
   const key = Buffer.from(cfg.tokenKey, 'utf8');
   const cipher = createCipheriv('aes-128-cbc', key, key);
   return Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]).toString('base64');
-}
-
-/** Session cookies from a response, as one Cookie header value. */
-function cookiesOf(res: Response): string {
-  const list = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
-  return list.map((c) => c.split(';')[0]).join('; ');
 }
 
 /** MUFG Intime (formerly Link Intime) public-issue allotment lookup. */

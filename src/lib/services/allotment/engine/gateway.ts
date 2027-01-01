@@ -9,6 +9,8 @@ import { PnLCalculationService } from '@/lib/services/pnl.service';
 import { LinkIntimeAdapter } from './linkintime.adapter';
 import { KFintechAdapter } from './kfintech.adapter';
 import { BigshareAdapter } from './bigshare.adapter';
+import { MaashitlaAdapter } from './maashitla.adapter';
+import { SkylineAdapter } from './skyline.adapter';
 import { BREAKER_THRESHOLD, BREAKER_WINDOW_SECONDS, CACHE_TTL_SECONDS, LOCK_TTL_MS, isAutomatedRegistrar } from './config';
 import { breakerKey, cacheKey, hashPan, isValidPan, lockKey, maskPan, normalizePan, manualOutcome } from './helpers';
 import { recordRegistrarHealth } from './health';
@@ -56,6 +58,8 @@ const defaultAdapters = (): Record<string, RegistrarAdapter> => ({
   linkintime: new LinkIntimeAdapter(),
   kfintech: new KFintechAdapter(),
   bigshare: new BigshareAdapter(),
+  maashitla: new MaashitlaAdapter(),
+  skyline: new SkylineAdapter(),
 });
 
 /** Registrars with authorized B2B credentials may be queried even when the public-endpoint flag is off. */

@@ -15,7 +15,7 @@ IPOLENS is a web platform for Indian retail investors in the IPO (primary) marke
 | **IPO discovery (Radar)** | Every upcoming, open, closed and recently listed IPO on NSE/BSE (mainboard and SME), with price band, lot size, issue size, grey-market premium (GMP) history, category-wise subscription and live price after listing. |
 | **AI research (DRHP analyst)** | A 0–10 rating of each IPO built from its real offer document (RHP, or DRHP before the RHP is filed): offer structure, 3-year financials, valuation against listed peers, and risks and growth, each with page citations. Signed-in users can ask questions answered only from the document. |
 | **Family PANs and applications** | Save family members' PANs (encrypted), record bids per PAN, get warned about SEBI duplicate-bid rules, and get a suggested allocation across PANs. |
-| **Allotment** | Check allotment for your own PAN or a saved family PAN through the registrar (Link Intime, KFintech, Bigshare), with alerts when allotment is out. |
+| **Allotment** | Check allotment for your own PAN or a saved family PAN through the registrar (Link Intime, KFintech, Maashitla, Skyline; a link for the others), with alerts when allotment is out. |
 | **Portfolio** | Import broker CSVs, see holdings, listing-day P&L and tax impact. |
 | **Live market** | Quotes, candlestick charts and a live tick stream for listed IPO stocks (Upstox, falling back to Yahoo Finance). The IPO Details pop-up refreshes while open and labels each quote LIVE, DELAYED, LAST CLOSE or STORED. |
 | **Watchlist** | Saved IPOs with their real stored data and live quotes. |
@@ -57,7 +57,7 @@ flowchart TB
     subgraph ext["External systems"]
         nse["NSE / BSE public endpoints"]
         ig["InvestorGain (IPO details, GMP, subscription)"]
-        reg["Registrars: Link Intime, KFintech, Bigshare"]
+        reg["Registrars: Link Intime, KFintech, Maashitla, Skyline"]
         gemini["Groq / Google Gemini"]
         mkt["Market data: Upstox, Yahoo Finance"]
         sebi["SEBI / exchange offer documents (RHP/DRHP PDFs)"]
@@ -292,9 +292,12 @@ sequenceDiagram
 
 It is a **dual-path** engine:
 
-- **Path A, direct query:** a registrar adapter (`linkintime.adapter.ts`, `kfintech.adapter.ts`, `bigshare.adapter.ts`) behind a timeout, cache, per-PAN lock and per-registrar circuit breaker (Redis). Only enabled when `REGISTRAR_DIRECT_QUERY=true` or authorized credentials exist, and only for registrars marked `automated` in `config.ts`:
+- **Path A, direct query:** a registrar adapter (`linkintime.adapter.ts`, `kfintech.adapter.ts`, `bigshare.adapter.ts`, `maashitla.adapter.ts`, `skyline.adapter.ts`) behind a timeout, cache, per-PAN lock and per-registrar circuit breaker (Redis). Only enabled when `REGISTRAR_DIRECT_QUERY=true` or authorized credentials exist, and only for registrars marked `automated` in `config.ts`:
   - **MUFG Intime:** `GetDetails` (issuer list), then `generateToken` and `SearchOnPan` in one session, the token AES-encrypted as the page does. Checked live on 2026-12-07.
   - **KFintech:** issuer list embedded in the `ipostatus.kfintech.com` script bundle; `GET …execute-api…/prod/api/query?type=pan` with `reqparam` / `client_id` headers; 404 = no record. Read from the page's code; the API host could not be reached from the build environment.
+  - **Maashitla:** `GET api.maashitla.com/api/company-directory` (company slugs), then `GET …execute-api…/prod/check/<slug>?pan=`; `{}` = no record, also for an unknown slug. Directory and "no record" answer checked live on 2027-01-01; record fields are read from the page's code.
+  - **Skyline:** company ids from the `ipo.php` list; `POST display_application.php` twice in one session (company, then the search with the form's `csrf_token`). "No record found" checked live on 2027-01-01. A real record page has not been captured, so only one clear allotted figure is accepted and anything else uses the deep link.
+  - **Purva:** not automated; its search form requires a CAPTCHA (seen 2027-01-01), so it always uses the deep link.
   - **Bigshare:** not automated; its site refuses automated requests (HTTP 403), so it always uses the deep link.
 - **"No record" is never trusted alone:** MUFG Intime answers a failed request (bad token or company id) exactly like "no record". So a "no record" answer is never cached, never closes a recorded bid (it stays pending), is shown on the single check as "check on the registrar site", and in the saved-PAN scan becomes "didn't apply" only once the registrar has returned a real record for that IPO (until then `NO_RECORD`, asked again).
 - **Path B, deep link:** whenever Path A is not possible or fails, the user gets `MANUAL_VERIFICATION_REQUIRED` with the registrar's allotment page link (`src/lib/registrars.ts`).
@@ -313,7 +316,7 @@ flowchart TD
     Can -- no --> Link["MANUAL_VERIFICATION_REQUIRED<br/>+ registrar deep link"]
     Can -- yes --> Lock["Per-PAN lock (Redis)"]
     Lock --> CID["Resolve registrar company id"]
-    CID --> Adapter["Registrar adapter<br/>Link Intime / KFintech / Bigshare"]
+    CID --> Adapter["Registrar adapter<br/>Link Intime / KFintech / Maashitla / Skyline"]
     Adapter -- error or parse failure --> Breaker["Record failure, open breaker"] --> Link
     Adapter -- ALLOTTED / NOT_ALLOTTED --> Persist["Persist once on ipo_applications<br/>+ allotment_notes, notify once"] --> Done
     Adapter -- PENDING --> Done

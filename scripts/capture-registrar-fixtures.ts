@@ -6,7 +6,7 @@
  *
  *   CAPTURE_PAN=ABCDE1234F npx tsx scripts/capture-registrar-fixtures.ts linkintime "Company name as listed"
  *
- * Registrars: linkintime (MUFG Intime), kfintech, bigshare. Run it once per registrar, ideally for a
+ * Registrars: linkintime (MUFG Intime), kfintech, bigshare, maashitla, skyline. Run it once per registrar, ideally for a
  * PAN that was allotted, one that was not allotted, and an IPO the PAN did not apply to.
  *
  * The PAN is read from the environment, never written anywhere. Every request and response is redacted
@@ -18,20 +18,36 @@ import path from 'node:path';
 import { LinkIntimeAdapter } from '@/lib/services/allotment/engine/linkintime.adapter';
 import { KFintechAdapter } from '@/lib/services/allotment/engine/kfintech.adapter';
 import { BigshareAdapter } from '@/lib/services/allotment/engine/bigshare.adapter';
+import { MaashitlaAdapter } from '@/lib/services/allotment/engine/maashitla.adapter';
+import { SkylineAdapter } from '@/lib/services/allotment/engine/skyline.adapter';
 import type { RegistrarAdapter } from '@/lib/services/allotment/engine/types';
 
 const ADAPTERS: Record<string, () => RegistrarAdapter> = {
   linkintime: () => new LinkIntimeAdapter(),
   kfintech: () => new KFintechAdapter(),
   bigshare: () => new BigshareAdapter(),
+  maashitla: () => new MaashitlaAdapter(),
+  skyline: () => new SkylineAdapter(),
 };
 
 const MAX_BODY_CHARS = 20_000;
 const NAME_KEYS = 'name|applicant|applicantname|holder|holdername|firstname|first_name|investorname|investor_name';
 
+const LABEL_WORDS = /\b(shares?|allott?ed|allotment|appli\w*|name|pan|dp\s?id|client|company|record|amount|refund|status|category|limited|session)\b/i;
+
+/** For HTML pages: keeps the main content only, and blanks any text that is neither a label nor a number. */
+function trimHtml(text: string): string {
+  const start = text.indexOf('id="main-content"');
+  if (start < 0) return text;
+  return text
+    .slice(start)
+    .split('<footer')[0]
+    .replace(/>([^<]+)</g, (m, t: string) => (!/[a-z]/i.test(t) || LABEL_WORDS.test(t) ? m : '>REDACTED<'));
+}
+
 /** Removes personal details from a request or response body. */
 function redact(text: string, pan: string): string {
-  let out = text;
+  let out = trimHtml(text);
   if (pan) out = out.replace(new RegExp(pan, 'gi'), 'ABCDE1234F');
   out = out
     // Any other PAN-shaped value.
@@ -59,7 +75,7 @@ async function main() {
   const [registrar, company] = process.argv.slice(2);
   const pan = (process.env.CAPTURE_PAN ?? '').trim().toUpperCase();
   if (!registrar || !ADAPTERS[registrar] || !company) {
-    console.error('Usage: CAPTURE_PAN=ABCDE1234F npx tsx scripts/capture-registrar-fixtures.ts <linkintime|kfintech|bigshare> "<company name>"');
+    console.error('Usage: CAPTURE_PAN=ABCDE1234F npx tsx scripts/capture-registrar-fixtures.ts <linkintime|kfintech|bigshare|maashitla|skyline> "<company name>"');
     process.exit(1);
   }
   if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) {

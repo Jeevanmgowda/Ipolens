@@ -32,6 +32,12 @@ export async function fetchWithTimeout(url: string, init: RequestInit = {}, time
   }
 }
 
+/** Session cookies from a response, as one Cookie header value. */
+export function cookiesOf(res: Response): string {
+  const list = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+  return list.map((c) => c.split(';')[0]).join('; ');
+}
+
 /** Reads a JSON body, rejecting HTML/CAPTCHA pages. Handles ASP.NET `{ d: "<json string>" }` wrappers. */
 export async function readJsonPayload(res: Response): Promise<unknown> {
   const text = await res.text();
@@ -68,7 +74,7 @@ function unwrap(value: unknown): unknown {
 }
 
 /** Decodes the XML entities registrars use in names ("Foodlink F&amp;B" -> "Foodlink F&B"). */
-function decodeXmlEntities(s: string): string {
+export function decodeXmlEntities(s: string): string {
   return s
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')

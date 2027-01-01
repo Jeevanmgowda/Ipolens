@@ -2,6 +2,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { LinkIntimeAdapter, encryptMufgToken } from '@/lib/services/allotment/engine/linkintime.adapter';
 import { KFintechAdapter, parseKfintechIssuers } from '@/lib/services/allotment/engine/kfintech.adapter';
 import { BigshareAdapter } from '@/lib/services/allotment/engine/bigshare.adapter';
+import { MaashitlaAdapter } from '@/lib/services/allotment/engine/maashitla.adapter';
+import { SkylineAdapter } from '@/lib/services/allotment/engine/skyline.adapter';
+import { AllotmentGatewayService } from '@/lib/services/allotment/engine/gateway';
 import * as fx from './fixtures/registrars';
 
 const json = (body: unknown, status = 200) =>
@@ -182,5 +185,116 @@ describe('Bigshare adapter', () => {
   it('keeps a "not allotted" message as a plain NOT_ALLOTTED', async () => {
     mockFetch(json({ d: [{ Name: 'X', Remark: 'Not Allotted' }] }));
     expect((await new BigshareAdapter().checkStatus('bs1', PAN)).errorCode).toBeUndefined();
+  });
+});
+
+describe('Maashitla adapter', () => {
+  const m = new MaashitlaAdapter();
+  it('finds the company slug in the public directory', async () => {
+    const fetchFn = mockFetch(json(fx.maashitlaDirectory), json(fx.maashitlaDirectory));
+    expect(await m.resolveCompanyId('Watrana Rentals Ltd.')).toBe('watrana-rentals-limited');
+    expect(String(fetchFn.mock.calls[0][0])).toBe('https://api.maashitla.com/api/company-directory');
+    expect(await m.resolveCompanyId('Airpro Technology India Ltd.')).toBeNull();
+  });
+  it('does not match any company when the name has no usable words', async () => {
+    mockFetch(json(fx.maashitlaDirectory));
+    expect(await m.resolveCompanyId('IPO Limited')).toBeNull();
+  });
+  it('queries by PAN and parses an allotted record', async () => {
+    const fetchFn = mockFetch(json(fx.maashitlaAllotted));
+    expect(await m.checkStatus('watrana-rentals-limited', PAN)).toMatchObject({ status: 'ALLOTTED', sharesAllotted: 1000, sharesApplied: 2000 });
+    expect(String(fetchFn.mock.calls[0][0])).toBe(
+      `https://z1dpqsxxrj.execute-api.ap-south-1.amazonaws.com/prod/check/watrana-rentals-limited?pan=${PAN}`
+    );
+  });
+  it('parses a not-allotted record as a plain NOT_ALLOTTED', async () => {
+    mockFetch(json(fx.maashitlaNotAllotted));
+    const r = await m.checkStatus('watrana-rentals-limited', PAN);
+    expect(r.status).toBe('NOT_ALLOTTED');
+    expect(r.errorCode).toBeUndefined();
+  });
+  it('reads the real empty answer, and 404, as NO_APPLICATION', async () => {
+    mockFetch(json(fx.maashitlaNoRecord), new Response('{}', { status: 404 }));
+    expect((await m.checkStatus('watrana-rentals-limited', PAN)).errorCode).toBe('NO_APPLICATION');
+    expect((await m.checkStatus('watrana-rentals-limited', PAN)).errorCode).toBe('NO_APPLICATION');
+  });
+  it('falls back to manual verification when the answer is not readable, without leaking the PAN', async () => {
+    mockFetch(json({ name: 'TEST HOLDER' }), new Response('down', { status: 503 }), new Error(`connect failed ?pan=${PAN}`));
+    for (const code of ['MALFORMED_RESPONSE', 'HTTP_ERROR', 'HTTP_ERROR']) {
+      const r = await m.checkStatus('watrana-rentals-limited', PAN);
+      expect(r).toMatchObject({ status: 'MANUAL_VERIFICATION_REQUIRED', errorCode: code });
+      expect(r.message).not.toContain(PAN);
+    }
+  });
+});
+
+describe('Skyline adapter', () => {
+  const s = new SkylineAdapter();
+  const html = (body: string, cookie?: string) =>
+    new Response(body, { status: 200, headers: { 'Content-Type': 'text/html', ...(cookie ? { 'Set-Cookie': cookie } : {}) } });
+  const check = async (result: string) => {
+    mockFetch(html(fx.skylineForm), html(result));
+    return s.checkStatus('3218', PAN);
+  };
+
+  it('finds a company id in the page list, whatever the spacing of the name', async () => {
+    mockFetch(html(fx.skylineList), html(fx.skylineList), html(fx.skylineList), html(fx.skylineList), html(fx.skylineList));
+    expect(await s.resolveCompanyId('Aten Papers & Foam Ltd')).toBe('2832');
+    expect(await s.resolveCompanyId('Ecofuel Systems India Ltd.')).toBe('3218');
+    expect(await s.resolveCompanyId('Silky Overseas Limited')).toBe('389');
+    expect(await s.resolveCompanyId('Airpro Technology India Ltd.')).toBeNull();
+    expect(await s.resolveCompanyId('IPO Limited')).toBeNull();
+  });
+  it("posts the search with the form's token in the same session", async () => {
+    const fetchFn = mockFetch(html(fx.skylineForm, 'PHPSESSID=abc; path=/; HttpOnly'), html(fx.skylineNoRecord));
+    await s.checkStatus('3218', PAN);
+    expect(Object.fromEntries(new URLSearchParams(fetchFn.mock.calls[0][1].body))).toEqual({ company: '3218' });
+    const [url, init] = fetchFn.mock.calls[1];
+    expect(String(url)).toBe('https://www.skylinerta.com/display_application.php');
+    expect(init.headers.Cookie).toBe('PHPSESSID=abc');
+    expect(Object.fromEntries(new URLSearchParams(init.body))).toEqual({
+      client_id: '', application_no: '', pan: PAN, csrf_token: 'b6e443479d9e', company: '3218', action: 'search',
+    });
+  });
+  it('reads the real "No record found" page as NO_APPLICATION', async () => {
+    expect(await check(fx.skylineNoRecord)).toMatchObject({ status: 'NOT_ALLOTTED', errorCode: 'NO_APPLICATION' });
+  });
+  it('never reads an expired session as an answer', async () => {
+    expect((await check(fx.skylineExpired)).status).toBe('MANUAL_VERIFICATION_REQUIRED');
+  });
+  it('reads a clear allotted figure from a table with a header row', async () => {
+    const r = await check(fx.skylineRecord('<table><tr><th>Name</th><th>Shares Applied</th><th>Shares Allotted</th></tr><tr><td>TEST</td><td>2,000</td><td>1,000</td></tr></table>'));
+    expect(r).toMatchObject({ status: 'ALLOTTED', sharesAllotted: 1000, sharesApplied: 2000 });
+  });
+  it('reads a clear zero from label and value rows', async () => {
+    const r = await check(fx.skylineRecord('<table><tr><td>Shares Applied</td><td>2000</td></tr><tr><td>Shares Alloted :</td><td>0</td></tr></table>'));
+    expect(r).toMatchObject({ status: 'NOT_ALLOTTED', sharesAllotted: 0, sharesApplied: 2000 });
+    expect(r.errorCode).toBeUndefined();
+  });
+  it.each([
+    ['no result at all', ''],
+    ['a blank figure', '<table><tr><td>Shares Allotted</td><td></td></tr></table>'],
+    ['an amount, not a share count', '<table><tr><td>Allotted Amount</td><td>0</td></tr></table>'],
+    ['figures that disagree', '<table><tr><th>Shares Allotted</th></tr><tr><td>0</td></tr><tr><td>1000</td></tr></table>'],
+    ['a CAPTCHA', '<div class="g-recaptcha"></div>'],
+  ])('sends %s to the deep link', async (_what, result) => {
+    expect((await check(fx.skylineRecord(result))).status).toBe('MANUAL_VERIFICATION_REQUIRED');
+  });
+});
+
+describe('Which registrars the gateway checks automatically', () => {
+  const gateway = (directQuery: boolean) => new AllotmentGatewayService({ directQuery, linkWatch: true, redis: {} as never });
+  it('covers Maashitla once direct queries are on', () => {
+    expect(gateway(true).canQuery('maashitla')).toBe(true);
+    expect(gateway(true).canWatchList('maashitla')).toBe(true);
+    expect(gateway(false).canQuery('maashitla')).toBe(false);
+  });
+  it('covers Skyline once direct queries are on', () => {
+    expect(gateway(true).canQuery('skyline')).toBe(true);
+    expect(gateway(false).canQuery('skyline')).toBe(false);
+  });
+  it('keeps registrars behind a CAPTCHA or bot rules on the deep link', () => {
+    expect(gateway(true).canQuery('purva')).toBe(false);
+    expect(gateway(true).canQuery('bigshare')).toBe(false);
   });
 });

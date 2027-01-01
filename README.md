@@ -112,8 +112,8 @@ Only the **Required** rows are needed to run the app; everything else turns a fe
 
 | Variable | Needed for | Default |
 | :--- | :--- | :--- |
-| `REGISTRAR_LINK_WATCH` | Every 30 min on allotment day (from 10:00 IST), check the public company lists of MUFG Intime, KFintech and Bigshare (issuer names only, no PAN) and alert followers when an IPO appears, meaning its allotment link is open. `false` sends only the 6 PM IST fallback alert. | `true` |
-| `REGISTRAR_DIRECT_QUERY` | `true` lets IPOLENS fetch results from MUFG Intime (Link Intime) and KFintech: **Check all now** in My results looks up all of a user's saved PANs, and users who opt in get it done automatically once results are out. Other registrars, Bigshare included, stay on their link. Compare the first results with the registrar's site. | `false` (registrar deep links) |
+| `REGISTRAR_LINK_WATCH` | Every 30 min on allotment day (from 10:00 IST), check the public company lists of MUFG Intime, KFintech, Maashitla and Skyline (issuer names only, no PAN) and alert followers when an IPO appears, meaning its allotment link is open. `false` sends only the 6 PM IST fallback alert. | `true` |
+| `REGISTRAR_DIRECT_QUERY` | `true` lets IPOLENS fetch results from MUFG Intime (Link Intime), KFintech, Maashitla and Skyline: **Check all now** in My results looks up all of a user's saved PANs, and users who opt in get it done automatically once results are out. Other registrars, Bigshare and Purva included, stay on their link. Compare the first results with the registrar's site. | `false` (registrar deep links) |
 | `ALLOTMENT_SCAN_BUDGET` | Saved-PAN registrar look-ups per allotment cycle (every 15 minutes, see `docs/operations.md`), across all users. `0` turns the saved-PAN scan off. | `200` |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Browser push alerts (private key is *secret*). Generate with `npx web-push generate-vapid-keys`. | push off |
 | `VAPID_SUBJECT` | Contact for push services (`mailto:` or URL). | `mailto:alerts@ipolens.invalid` |
