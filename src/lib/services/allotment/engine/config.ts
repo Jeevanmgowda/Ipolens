@@ -59,6 +59,29 @@ export const REGISTRAR_CONFIG = {
       dpId: ['dp_clid', 'dpid'],
     },
   },
+  maashitla: {
+    automated: true,
+    /** Public directory of { company_name, company_slug }. */
+    companyListUrl: 'https://api.maashitla.com/api/company-directory',
+    /** GET /<company_slug>?pan=<PAN>. `{}` (also for an unknown slug) means no record. Read from the page's script on 2027-01-01. */
+    queryUrl: 'https://z1dpqsxxrj.execute-api.ap-south-1.amazonaws.com/prod/check',
+    referer: 'https://maashitla.com/',
+    origin: 'https://maashitla.com',
+    fields: {
+      allotted: ['shares_allotted'],
+      applied: ['shares_applied'],
+      applicationNo: ['application_no'],
+      dpId: ['dpid_client_id'],
+    },
+  },
+  skyline: {
+    automated: true,
+    /** The page whose <select> lists the companies. */
+    pageUrl: 'https://www.skylinerta.com/ipo.php',
+    /** POST company=<id> returns the search form with a session token; posting that form returns the result page. */
+    searchUrl: 'https://www.skylinerta.com/display_application.php',
+    origin: 'https://www.skylinerta.com',
+  },
   bigshare: {
     /** ipo.bigshareonline.com refuses automated requests (HTTP 403), so Bigshare stays on the deep link. */
     automated: false,
